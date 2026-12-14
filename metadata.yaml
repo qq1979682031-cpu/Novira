@@ -9,6 +9,11 @@ version: 1.4.14
 author: "李予一"
 
 repo: "https://github.com/qq1979682031-cpu/Novira"
+category: ai_context
+tags:
+  - 记忆
+  - 情绪
+  - 日记
 
 entry: main.py
 
