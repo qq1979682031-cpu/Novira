@@ -51,7 +51,7 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 
 ## 遇到问题
 
-遇到兼容错误、依赖报错，或使用中有疑问，可以加 QQ：**1979682031**（备注来意；最好附上 AstrBot 版本、报错日志和复现步骤）。
+遇到兼容错误、依赖报错，或使用中有疑问，可以加 QQ：**1979682031**（备注来意；最好附上 AstrBot 版本、报错日志和复现步骤），也可以加群：**1087886032**（AstrBot [星芽·Novira]）。
 
 ## 许可
 
