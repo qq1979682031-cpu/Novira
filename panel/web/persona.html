@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<meta charset="utf-8"><script src="/web/js/net-guard.js?v=1"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星芽 · 人格</title>
+<style>
+:root{--bg:#05080f;--ink:#e6efff;--dim:#7f96b6;--faint:#4d647f;--line:rgba(96,140,200,.18);--glow:#7fd0ff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:30px 26px 70px;color:var(--ink);
+  font:14px/1.75 "Microsoft YaHei",system-ui,sans-serif;
+  background:radial-gradient(1100px 700px at 74% -10%,#101f3c 0%,#070c16 46%,#04070d 100%)}
+.wrap{max-width:1040px;margin:0 auto}
+header{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+h1{margin:0;font:300 22px/1.2 "Microsoft YaHei",sans-serif;letter-spacing:.06em;color:#e6f1ff}
+header a{color:var(--glow);text-decoration:none;font-size:12px;margin-left:auto}
+.sub{color:var(--dim);font-size:12px;margin:0 0 22px}
+.note{border:1px solid rgba(255,200,90,.24);background:rgba(255,200,90,.07);color:#ffd479;
+  border-radius:10px;padding:10px 14px;font-size:12px;margin-bottom:20px}
+.hero{background:rgba(12,20,36,.7);border:1px solid var(--line);border-radius:15px;padding:20px 22px;margin-bottom:16px}
+.hero h2{margin:0 0 6px;font:300 26px/1.3 "Microsoft YaHei",sans-serif;color:#eaf4ff}
+.hero .from{color:var(--dim);font-size:12px}
+.stats{display:flex;gap:26px;flex-wrap:wrap;margin-top:14px}
+.stats div{display:flex;flex-direction:column;gap:3px}
+.stats span{font-size:11px;color:var(--faint);letter-spacing:.1em}
+.stats b{font:500 15px/1.2 ui-monospace,"Cascadia Mono",monospace;color:#cfe6ff}
+.panel{background:rgba(12,20,36,.7);border:1px solid var(--line);border-radius:15px;padding:18px 20px;margin-bottom:16px}
+.panel h3{margin:0 0 12px;font:600 12px/1 "Microsoft YaHei",sans-serif;letter-spacing:.16em;color:#7f9cc4}
+.pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.card{position:relative;text-align:left;appearance:none;border:1px solid var(--line);background:rgba(8,14,26,.7);
+  color:#c6d8ef;border-radius:12px;padding:14px 15px;cursor:pointer;transition:.18s;font:13px/1.6 "Microsoft YaHei",sans-serif}
+.card:hover{border-color:rgba(127,208,255,.42);background:rgba(16,28,48,.85)}
+.card.on{border-color:rgba(127,208,255,.7);background:rgba(20,40,70,.9);box-shadow:0 0 22px rgba(95,182,255,.18)}
+.card .name{display:block;font-weight:600;color:#e6f1ff;margin-bottom:4px}
+.card .meta{display:block;font:11px/1.5 ui-monospace,"Cascadia Mono",monospace;color:#6f8cb4}
+.card .builtin{font-style:normal;font-size:10px;color:#8b6a3a;background:rgba(255,200,90,.14);border:1px solid rgba(255,200,90,.28);border-radius:999px;padding:1px 7px;margin-left:6px}
+.card .tag{position:absolute;right:12px;top:12px;font-size:10px;color:#0a1526;background:var(--glow);
+  border-radius:999px;padding:2px 8px;letter-spacing:.08em}
+.preview{white-space:pre-wrap;font-size:12.5px;line-height:1.95;color:#b9cde8;max-height:56vh;overflow:auto;
+  background:rgba(6,11,20,.6);border:1px solid rgba(96,140,200,.12);border-radius:11px;padding:14px 16px}
+.actions{display:flex;gap:10px;align-items:center;margin-top:14px}
+button.primary{appearance:none;border:1px solid rgba(127,208,255,.55);background:linear-gradient(180deg,#2f6fb8,#24548c);
+  color:#f2f9ff;border-radius:10px;padding:10px 20px;font:13px/1 "Microsoft YaHei",sans-serif;cursor:pointer}
+button.primary:hover{filter:brightness(1.1)}
+.ok{color:#7dffb0;font-size:12px}
+.hint{color:var(--faint);font-size:12px}
+</style>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>人格</h1>
+    
+  </header>
+  <p class="sub">这里选的是 AstrBot 里真实存在的人格，改完下一条回复就用新的。</p>
+  <div class="note">人格内容本身不在这里编辑——要改设定请去 AstrBot 的「人格」页，这里只负责选。</div>
+
+  <section class="hero">
+    <h2 id="heroName">读取中…</h2>
+    <p class="from" id="heroFrom">—</p>
+    <div class="stats">
+      <div><span>来源</span><b id="statSource">AstrBot</b></div>
+      <div><span>字数</span><b id="statChars">—</b></div>
+      <div><span>版本时间</span><b id="statUpdated">—</b></div>
+      <div><span>可选</span><b id="statCount">—</b></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h3>选择人格</h3>
+    <div class="pick" id="pick"></div>
+    <div class="actions">
+      <button class="primary" id="apply">保存并生效</button>
+      <span class="ok" id="savedMsg"></span>
+      <span class="hint" id="pendingHint"></span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h3>当前人格内容（只读）</h3>
+    <p class="hint" id="detailInfo" style="margin:0 0 10px"></p>
+    <div class="preview" id="detail">读取中…</div>
+  </section>
+</div>
+<script>
+(() => {
+  let state = { items: [], current: '', detail: '' };
+  let picked = '';
+
+  const esc = (s) => String(s ?? '');
+  const $ = (id) => document.getElementById(id);
+
+  function render() {
+    const cur = state.items.find((x) => x.persona_id === state.current);
+    $('heroName').textContent = cur ? `「${cur.persona_id}」` : '还没有选择';
+    $('heroFrom').textContent = cur
+      ? '人设来自 AstrBot 的 personas 表，改那边这里就会变'
+      : '选一个，选中后她的每一条回复都会用这份设定';
+    $('statChars').textContent = cur ? cur.chars + ' 字' : '—';
+    $('statUpdated').textContent = cur ? String(cur.updated_at).slice(0, 10) : '—';
+    $('statCount').textContent = state.items.length + ' 个';
+
+    $('pick').innerHTML = state.items.map((x) => `
+      <button class="card ${x.persona_id === picked ? 'on' : ''}" data-id="${esc(x.persona_id)}">
+        ${x.persona_id === state.current ? '<span class="tag">当前</span>' : ''}
+        <span class="name">${esc(x.persona_id)}${x.builtin ? ' <em class="builtin">AstrBot 自带的通用助手</em>' : ''}</span>
+        <span class="meta">${x.chars} 字 · ${String(x.updated_at).slice(0, 10)}</span>
+      </button>`).join('');
+
+    const target = state.items.find((x) => x.persona_id === picked);
+    $('detail').textContent =
+      (target && target.content) || state.detail || '读取中…';
+    $('detailInfo').textContent = target
+      ? `${target.chars} 字 · 来自 AstrBot personas 表 · 版本 ${String(target.updated_at).slice(0, 10)}`
+      : '';
+    $('pendingHint').textContent =
+      picked && picked !== state.current ? `将切换到「${picked}」` : '';
+  }
+
+  $('pick').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-id]');
+    if (!b) return;
+    picked = b.dataset.id;
+    render();
+  });
+
+  $('apply').onclick = async () => {
+    if (!picked || picked === state.current) return;
+    try {
+      const r = await fetch('/api/persona/switch', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({persona_id: picked}),
+      });
+      if (!r.ok) { alert(await r.text()); return; }
+      $('savedMsg').textContent = '已生效';
+      setTimeout(() => { $('savedMsg').textContent = ''; }, 2500);
+      await load();
+    } catch (err) { alert(err); }
+  };
+
+  async function load() {
+    try {
+      const d = await (await fetch('/api/persona', {cache: 'no-store'})).json();
+      state = d;
+      if (!picked) picked = d.current || (d.items[0] && d.items[0].persona_id) || '';
+      render();
+    } catch (err) {
+      $('detail').textContent = '读取失败：' + err;
+    }
+  }
+  load();
+})();
+</script>
+<section class="card" id="selfEdits">
+  <h2>她自己改过的版本</h2>
+  <div class="note">她想改的时候，会先说清「为什么想改」「可能对她有什么坏处」「她怕你不喜欢哪点」，再来问你；你答应了才动手。每次改之前都留一份，可以退回去。</div>
+  <div id="editList" class="note">读取中…</div>
+</section>
+<script>
+(async () => {
+  const box = document.getElementById('editList');
+  if (!box) return;
+  async function loadEdits() {
+    try {
+      const d = await (await fetch('/api/persona-history', {cache: 'no-store'})).json();
+      const vs = d.versions || [];
+      if (!vs.length) { box.textContent = '她还没改过自己的人设。'; return; }
+      box.innerHTML = vs.map(v => `
+        <div style="display:flex;gap:12px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+          <span class="mono">#${v.id}</span>
+          <span>${new Date(v.at * 1000).toLocaleString()}</span>
+          <span>${v.reason || '-'}</span>
+          <span class="note">她怕：${v.risk || '-'} / ${v.his_feel || '-'} · 他当时说：${v.his_words || '-'}</span>
+          <button data-id="${v.id}" class="restore">退回这一版</button>
+        </div>`).join('');
+      box.querySelectorAll('button.restore').forEach(b => {
+        b.onclick = async () => {
+          if (!confirm('确定退回这一版？当前这版也会留一份。')) return;
+          const r = await fetch('/api/persona-restore', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id: Number(b.dataset.id)}),
+          });
+          const j = await r.json();
+          if (!j.ok) { alert(j.why || '没退成'); return; }
+          await loadEdits();
+        };
+      });
+    } catch (err) {
+      box.textContent = '读取失败：' + err;
+    }
+  }
+  loadEdits();
+})();
+</script>
+<script src="/web/js/brand.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>相处调整 · 星芽</title>
+<script src="/web/js/net-guard.js?v=1"></script>
+<style>
+:root{color-scheme:dark;--bg:#0b0d12;--panel:#12151c;--raised:#191d26;--line:#252a35;--text:#eceef4;--muted:#929aab;--accent:#b6b9ff;--green:#91cbb0;--red:#efa5ad}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}button,input,select,textarea{font:inherit}button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}a{color:inherit;text-decoration:none}a:hover{color:var(--accent)}button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:4px}[hidden]{display:none!important}
+.topbar{height:65px;border-bottom:1px solid #20242d;display:flex;align-items:center;padding:0 max(28px,calc((100% - 1080px)/2));gap:15px;font-size:13px}.topbar a{color:#a9b1c2}.topbar .divider{color:#4d5564}.topbar .back{margin-left:auto}.shell{max-width:1080px;margin:0 auto;padding:45px 0 72px}.heading{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:34px}h1{margin:0;font-size:30px;line-height:1.4;font-weight:600;letter-spacing:-.7px}.description{margin:9px 0 0;color:var(--muted);font-size:13px}.mode{display:inline-flex;align-items:center;gap:8px;color:#a5cbb8;font-size:12px;white-space:nowrap}.mode:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}.mode.paused{color:var(--muted)}
+.tabs{display:flex;gap:30px;border-bottom:1px solid var(--line);margin-bottom:24px}.tab{border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);padding:0 1px 15px;font-size:14px;display:flex;align-items:center;gap:10px}.tab[aria-selected=true]{color:var(--text);border-color:var(--accent)}.tab-count{font-size:11px;line-height:20px;min-width:23px;padding:0 6px;text-align:center;border-radius:5px;background:#1e222d;color:#a4adbd;font-variant-numeric:tabular-nums}.tab[aria-selected=true] .tab-count{background:#292b43;color:#cbcaff}
+.list{display:grid;gap:12px}.rule{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.rule-main{padding:22px 24px 18px}.rule-title-row{display:flex;gap:18px;align-items:flex-start}.rule-title{font-size:15px;line-height:1.9;font-weight:500;margin:0;flex:1;min-width:0;overflow-wrap:anywhere}.detail-toggle{background:transparent;border:0;color:var(--muted);padding:5px;display:flex;align-items:center;gap:9px;font-size:12px;white-space:nowrap;margin-top:1px}.chevron{width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin:0 2px 4px 0}.detail-toggle[aria-expanded=true] .chevron{transform:rotate(225deg);margin-top:5px}.rule-bottom{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-top:15px}.metrics{display:flex;flex-wrap:wrap;gap:5px 18px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.metrics strong{font-weight:500;color:#c5cbd8}.metrics .pass strong{color:var(--green)}.metrics .fail strong{color:var(--red)}.evidence-toggle{background:#2b2028;border:1px solid #49303c;color:#efb1b8;font-size:12px;padding:4px 10px;border-radius:6px;white-space:nowrap}.evidence-toggle:hover{background:#382730}.evidence-toggle[aria-expanded=true]{border-color:#aa6777}.history-state{font-size:12px;color:var(--muted);white-space:nowrap}
+.rule-details{border-top:1px solid var(--line);padding:22px 24px;background:#101319}.details-meta{display:flex;gap:18px;color:var(--muted);font-size:12px;margin-bottom:16px}.definition{margin:0;display:grid;grid-template-columns:100px 1fr;gap:14px 18px;font-size:13px}.definition dt{color:var(--muted)}.definition dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:#c5ccdb}.source{margin-top:21px;border-top:1px solid var(--line);padding-top:15px;color:var(--muted);font-size:12px}.source summary{cursor:pointer}.quote{padding-left:14px;margin:14px 0;border-left:2px solid #43465b;color:#b9c3d3;white-space:pre-wrap;overflow-wrap:anywhere}.source-meta{font-size:11px;overflow-wrap:anywhere;color:#737f92}.rule-actions{display:flex;align-items:center;gap:10px;margin-top:22px}.button{border:1px solid #343b4b;border-radius:7px;padding:7px 13px;color:#c4cbd8;background:var(--raised);font-size:12px}.button:hover{background:#242a37}.primary{background:#bbbaff;border-color:#bbbaff;color:#171729}.primary:hover{background:#cecdff}.danger{color:var(--red);background:none;border-color:#50313e}.danger:hover{background:#302029}.rule-actions .danger{margin-left:auto}
+.evidence{padding:0 24px 20px;border-top:1px solid var(--line);background:#101319}.evidence-heading{font-size:12px;color:var(--muted);padding:17px 0 0;margin:0}.case{padding:18px 0;border-bottom:1px solid var(--line)}.case:last-child{border-bottom:0;padding-bottom:0}.case time{color:#858fa2;font-size:11px;font-variant-numeric:tabular-nums}.utterance{display:grid;grid-template-columns:38px 1fr;gap:12px;margin-top:12px;font-size:13px}.speaker{color:var(--muted)}.speech{white-space:pre-wrap;overflow-wrap:anywhere;color:#cbd2df}.case-actions{display:flex;align-items:center;gap:12px;margin:14px 0 0 50px}.case .button{font-size:11px;padding:5px 10px}.feedback{font-size:12px;color:var(--red)}.rule>.feedback:not(:empty){padding:0 24px 18px}.footnote{margin:22px 0 0;font-size:12px;color:#737d90}.empty{padding:65px 24px;text-align:center;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.empty p{margin:8px 0 0;color:var(--muted);font-size:13px}.page-error{display:flex;justify-content:space-between;align-items:center;padding:22px 24px;border:1px solid #51303c;border-radius:12px;color:var(--red)}
+.edit-form{padding-top:24px;margin-top:22px;border-top:1px solid var(--line)}.edit-form label{display:grid;gap:7px;margin-bottom:15px;color:var(--muted);font-size:12px}.edit-form textarea,.edit-form select{width:100%;padding:10px 12px;border:1px solid #353c4c;border-radius:7px;background:#0d1017;color:var(--text);resize:vertical}.edit-form textarea{min-height:78px}.edit-form .form-actions{display:flex;align-items:center;gap:10px}.notice{font-size:12px;color:var(--muted);margin:0 0 18px}
+dialog{background:#171b24;color:var(--text);border:1px solid #343a49;border-radius:14px;padding:26px;width:min(430px,calc(100vw - 32px));box-shadow:0 24px 80px #0008}dialog::backdrop{background:#02040ab3;backdrop-filter:blur(3px)}dialog h2{font-size:18px;margin:0 0 12px;font-weight:500}dialog p{color:#a7b0c0;font-size:13px;margin:0 0 24px}dialog .dialog-actions{display:flex;justify-content:flex-end;gap:10px}
+@media(max-width:1140px){.shell{margin:0 28px}}@media(max-width:600px){.topbar{height:56px;padding:0 20px}.shell{margin:0 18px;padding-top:28px}.heading{align-items:flex-start;flex-direction:column;gap:12px;margin-bottom:27px}h1{font-size:26px}.tabs{gap:24px;margin-bottom:18px}.rule-main{padding:17px 18px}.rule-title{font-size:14px}.rule-title-row{gap:12px}.detail-toggle .detail-label{display:none}.rule-bottom{align-items:flex-start;flex-direction:column;gap:12px;margin-top:12px}.metrics{gap:5px 12px}.rule-details{padding:18px}.definition{grid-template-columns:1fr;gap:5px}.definition dd{margin-bottom:10px}.evidence{padding:0 18px 18px}.utterance{grid-template-columns:30px 1fr;gap:8px}.case-actions{margin-left:38px}.rule-actions{flex-wrap:wrap}.mode{font-size:11px}.footnote{line-height:1.9}.topbar .divider,.topbar .current{display:none}}
+@media(prefers-reduced-motion:no-preference){button,a{transition:color .15s,background .15s,border-color .15s}}
+.understanding{color:var(--quiet);font-size:14px;line-height:1.9;margin:12px 0 0}.understanding span{color:var(--gold-bright);margin-right:8px}
+</style>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+<body>
+<nav class="topbar" aria-label="页面导航"><span class="divider">/</span><span class="current">相处调整</span></nav>
+<main class="shell">
+  <header class="heading"><div><h1>相处调整</h1><p class="description">管理你希望记住的相处要求。</p></div><span id="mode" class="mode paused">正在读取</span></header>
+  <div class="tabs" role="tablist" aria-label="规则状态">
+    <button class="tab" role="tab" id="tab-active" data-tab="active" aria-selected="true" aria-controls="rules">相处要求<span class="tab-count" id="count-active">—</span></button>
+    <button class="tab" role="tab" id="tab-review" data-tab="review" aria-selected="false" aria-controls="rules" tabindex="-1">新要求<span class="tab-count" id="count-review">—</span></button>
+    <button class="tab" role="tab" id="tab-history" data-tab="history" aria-selected="false" aria-controls="rules" tabindex="-1">历史<span class="tab-count" id="count-history">—</span></button>
+  </div>
+  <div id="rules" class="list" role="tabpanel" aria-labelledby="tab-active" aria-busy="true"><p class="footnote">正在读取相处规则…</p></div>
+  <p id="footnote" class="footnote" hidden>已生效的要求会轮流用于后续对话。你可以查看、修改或撤回自己的要求。</p>
+</main>
+<dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+  <h2 id="confirm-title"></h2><p id="confirm-message"></p>
+  <form method="dialog" class="dialog-actions"><button class="button" value="cancel">取消</button><button id="confirm-submit" class="button danger" value="confirm">确认</button></form>
+</dialog>
+<script>
+const $ = selector => document.querySelector(selector);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const stateNames = {active:'已确认', review:'待确认', withdrawn:'已撤回', rejected:'已拒绝', superseded:'已替代'};
+let rules = [], mode = 'off', selected = 'active';
+let loading = false;
+
+async function readData(path, options){
+  const response = await fetch(path, {cache:'no-store', ...options});
+  let data;
+  try { data = await response.json(); } catch { throw new Error('返回数据无法读取，请稍后重试。'); }
+  if(!response.ok || data.ok === false) throw new Error(({invalid_supersession:'要替换的旧要求已失效，请刷新后重新选择。',not_reviewable:'这条要求已处理，请刷新后查看。'})[data.detail] || data.detail || data.reason || '操作未完成，请稍后重试。');
+  return data;
+}
+
+function confirmAction(title, message, label){
+  const dialog = $('#confirm-dialog');
+  $('#confirm-title').textContent = title;
+  $('#confirm-message').textContent = message;
+  $('#confirm-submit').textContent = label;
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), {once:true});
+    dialog.returnValue = 'cancel';
+    dialog.showModal();
+  });
+}
+
+function card(rule){
+  const p = rule.payload || {}, source = p.source || {};
+  const title = p.desired_change || source.quote || '尚未填写调整要求';
+  const fields = [['applies_when','什么时候适用'],['does_not_mean','不适用的范围'],['misunderstanding','当时的误解'],['success_check','这项要求的意思']];
+  const active = rule.state === 'active', pending = rule.state === 'review';
+  return `<article class="rule" id="rule-${Number(rule.id)}" data-rule="${Number(rule.id)}">
+    <div class="rule-main"><div class="rule-title-row"><h2 class="rule-title">${esc(title)}</h2><button type="button" class="detail-toggle" aria-label="展开规则 ${Number(rule.id)} 的详情" aria-expanded="false" aria-controls="detail-${Number(rule.id)}"><span class="detail-label">详情</span><span class="chevron" aria-hidden="true"></span></button></div>
+      ${active && rule.understanding ? `<p class="understanding"><span>相处要点</span> ${esc(rule.understanding)}</p>` : ''}
+      ${pending && rule.replaces_id ? `<p class="notice">这是对原要求的修改，启用后会替换旧版，历史记录保留。</p>` : ''}
+      ${pending ? `<div class="rule-actions"><button type="button" class="button primary" data-action="approve">确认启用</button><button type="button" class="button" data-action="edit">修改范围</button><button type="button" class="button danger" data-action="reject">拒绝</button></div>` : ''}
+    </div>
+    <div class="rule-details" id="detail-${Number(rule.id)}" hidden><div class="details-meta"><span>规则 #${Number(rule.id)}</span><span>${esc(rule.scope === 'private' ? '私聊' : rule.scope === 'group' ? '群聊' : rule.scope)}</span><span>${esc(stateNames[rule.state] || rule.state)}</span></div>
+      <dl class="definition">${fields.map(([key,label]) => p[key] ? `<dt>${label}</dt><dd>${esc(p[key])}</dd>` : '').join('')}</dl>
+      <details class="source"><summary>你的原话</summary><blockquote class="quote">${esc(source.quote || '原话未留存')}</blockquote><div class="source-meta">${esc(source.platform || '')} · 消息 ${esc(source.message_id || source.seq || '未留存')} · 会话 ${esc(source.session_id || '未留存')}</div></details>
+      ${active ? `<div class="rule-actions"><button type="button" class="button danger" data-action="withdraw">撤回这条规则</button></div>` : ''}
+    </div>
+    
+    <div class="feedback" role="status"></div>
+  </article>`;
+}
+
+function render(){
+  const counts = {active:0,review:0,history:0};
+  for(const rule of rules) counts[rule.state === 'active' || rule.state === 'review' ? rule.state : 'history']++;
+  for(const [key,count] of Object.entries(counts)) $('#count-'+key).textContent = count;
+  const modes = {assist:'已确认规则生效中',shadow:'观察模式',off:'规则已停用'};
+  $('#mode').textContent = modes[mode] || '状态未知';
+  $('#mode').classList.toggle('paused',mode !== 'assist');
+  const list = rules.filter(r => selected === 'history' ? !['active','review'].includes(r.state) : r.state === selected);
+  if(selected === 'active') list.sort((a,b) => a.id-b.id);
+  const empty = {active:['还没有生效规则','在待确认中核对新记录的要求，再决定是否启用。'],review:['没有待确认的调整','新的相处要求会显示在这里。'],history:['还没有历史记录','已撤回、已拒绝和被替代的规则会保留在这里。']}[selected];
+  $('#rules').innerHTML = list.length ? list.map(card).join('') : `<div class="empty"><div>${empty[0]}</div><p>${empty[1]}</p></div>`;
+  $('#rules').setAttribute('aria-busy','false');
+  $('#rules').setAttribute('aria-labelledby','tab-'+selected);
+  $('#footnote').hidden = selected !== 'active' || !list.length;
+  for(const tab of document.querySelectorAll('.tab')){
+    const on = tab.dataset.tab === selected;
+    tab.setAttribute('aria-selected',on);
+    tab.tabIndex = on ? 0 : -1;
+  }
+}
+
+async function load(){
+  if(loading) return;
+  loading = true;
+  $('#rules').setAttribute('aria-busy','true');
+  try{
+    const data = await readData('/api/behavior');
+    if(!Array.isArray(data.items)) throw new Error('相处要求读取失败，请稍后重试。');
+    rules = data.items;
+    mode = data.mode;
+    render();
+  }catch(error){
+    $('#rules').innerHTML = `<div class="page-error"><span>${esc(error.message)}</span><button type="button" class="button" data-retry>重试</button></div>`;
+    $('#rules').setAttribute('aria-busy','false');
+  }finally{ loading = false; }
+}
+
+function openEditor(article, rule){
+  let form = article.querySelector('.edit-form');
+  if(form){form.hidden=!form.hidden;return;}
+  const p = rule.payload || {};
+  form = document.createElement('form');form.className='edit-form';
+  form.innerHTML = `<p class="notice">修改后会生成一条待确认记录，启用前请核对适用范围。</p><label>类型<select name="intent"><option value="recall_basis">回忆依据</option><option value="personal_fact">相处要求</option><option value="self_check">自我检查</option></select></label>${[['applies_when','适用场景'],['does_not_mean','不适用的范围']].map(([key,label]) => `<label>${label}<textarea name="${key}">${esc(p[key] || '')}</textarea></label>`).join('')}<div class="form-actions"><button class="button primary" type="submit">提交修改</button><button type="button" class="button" data-cancel-edit>取消</button><span class="feedback" role="status"></span></div>`;
+  if(['recall_basis','personal_fact','self_check'].includes(p.intent)) form.elements.intent.value=p.intent;
+  form.querySelector('[data-cancel-edit]').onclick=()=>{form.hidden=true;};
+  article.querySelector('.rule-main').append(form);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const button=form.querySelector('[type=submit]');button.disabled=true;
+    try{
+      await readData(`/api/behavior/${rule.id}/revise`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({intent:form.elements.intent.value,applies_when:form.elements.applies_when.value,does_not_mean:form.elements.does_not_mean.value,note:'网页修改'})});
+      await load();
+    }catch(error){form.querySelector('.feedback').textContent=error.message;button.disabled=false;}
+  };
+  form.elements.applies_when.focus();
+}
+
+$('#rules').addEventListener('click',async event=>{
+  const button=event.target.closest('button');if(!button) return;
+  if(button.hasAttribute('data-retry')){await load();return;}
+  const article=button.closest('.rule');if(!article) return;
+  if(button.classList.contains('detail-toggle')){
+    const details=article.querySelector('.rule-details');details.hidden=!details.hidden;
+    button.setAttribute('aria-expanded',!details.hidden);return;
+  }
+  const rule=rules.find(r=>r.id===Number(article.dataset.rule));
+  const action=button.dataset.action;if(!rule || !action) return;
+  if(action==='edit'){openEditor(article,rule);return;}
+  const confirmations={approve:['启用这条相处规则？','采用后会在后续对话中结合你的原意使用。','确认启用'],withdraw:['撤回这条规则？','撤回后将停止选用这条规则，原记录会保留在历史中。','撤回规则'],reject:['拒绝这条调整？','这条候选会移入历史。原话和来源会保留。','确认拒绝']};
+  if(action==='approve' && rule.replaces_id) confirmations.approve[1]='启用后将替换原要求，历史版本会保留。';
+  if(!confirmations[action] || !await confirmAction(...confirmations[action])) return;
+  button.disabled=true;
+  try{
+    await readData(`/api/behavior/${rule.id}/${action}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:'网页'+({approve:'确认',withdraw:'撤回',reject:'拒绝'}[action])})});
+    await load();
+  }catch(error){article.querySelector(':scope > .feedback').textContent=error.message;button.disabled=false;}
+});
+
+document.querySelectorAll('.tab').forEach(tab=>{
+  tab.onclick=()=>{selected=tab.dataset.tab;render();};
+  tab.onkeydown=event=>{
+    const tabs=[...document.querySelectorAll('.tab')];
+    let index=tabs.indexOf(tab);
+    if(event.key==='ArrowRight') index=(index+1)%tabs.length;
+    else if(event.key==='ArrowLeft') index=(index+tabs.length-1)%tabs.length;
+    else if(event.key==='Home') index=0;
+    else if(event.key==='End') index=tabs.length-1;
+    else return;
+    event.preventDefault();tabs[index].focus();tabs[index].click();
+  };
+});
+load();
+</script>
+</body>
+</html>

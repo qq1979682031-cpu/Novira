@@ -1,0 +1,187 @@
+<!doctype html>
+
+<html lang="zh-CN">
+
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+
+<meta charset="utf-8"><script src="/web/js/net-guard.js?v=1"></script>
+
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<title>自检 · 星芽</title>
+
+<style>
+
+  :root{--ink:#dbeaff;--sub:#7d97b8;--line:rgba(90,140,210,.16)}
+
+  *{box-sizing:border-box}
+
+  body{margin:0;padding:26px 22px 60px;color:var(--ink);font:14px/1.6 "Microsoft YaHei",system-ui,sans-serif;
+
+    background:radial-gradient(1100px 700px at 70% -10%,#101f3c 0%,#070c16 46%,#04070d 100%);min-height:100vh}
+
+  .wrap{max-width:900px;margin:0 auto}
+
+  h1{font-size:22px;margin:0 0 6px}
+
+  .sub{color:var(--sub);font-size:12px;margin:0 0 18px}
+
+  a{color:#8fe4ff;text-decoration:none}
+
+  .card{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:rgba(12,20,36,.6);margin-bottom:14px}
+
+  .verdict{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:600}
+
+  .pill{padding:2px 10px;border-radius:999px;font-size:12px}
+
+  .ok{background:rgba(70,200,140,.16);color:#7dffb0}
+
+  .warn{background:rgba(240,190,80,.16);color:#ffd479}
+
+  .fail{background:rgba(240,90,90,.16);color:#ff9a9a}
+
+  .item{display:grid;grid-template-columns:18px 1fr;gap:10px;padding:11px 0;border-top:1px solid var(--line)}
+
+  .item:first-of-type{border-top:0}
+
+  .item .name{font-weight:600}
+
+  .item .detail{color:#a8c1e0;font-size:13px}
+
+  .item .hint{color:var(--sub);font-size:12px;margin-top:2px}
+
+  button{appearance:none;border:1px solid var(--line);background:rgba(90,150,230,.14);color:#cfe6ff;
+
+    padding:8px 16px;border-radius:10px;font:13px "Microsoft YaHei",sans-serif;cursor:pointer}
+
+  button:hover{background:rgba(90,150,230,.24)}
+
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+
+</style>
+
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+
+<body>
+<main class="wrap" id="health">
+<header><div><h1>自检与修复</h1><div id="meta" class="note"></div></div>
+<div class="actions"><button id="copy">复制诊断报告</button><button id="run">重新检查</button></div></header>
+<section id="summary" aria-live="polite"><div><div id="verdict">正在检查…</div><div id="counts"></div></div>
+<button id="safe" hidden>修复全部安全项</button></section>
+<div id="result" role="status"></div>
+<div id="list"></div>
+<details id="history"><summary>修复历史</summary><div id="events"></div></details>
+<textarea id="manual" readonly hidden aria-label="脱敏报告"></textarea>
+<dialog id="confirm"><h2>确认修复</h2><p id="impact"></p><form method="dialog" class="actions">
+<button value="no">取消</button><button value="yes">继续</button></form></dialog>
+</main>
+<style>
+#health {--edge:color-mix(in srgb,var(--gold) 20%,transparent);max-width:1150px;margin-inline:auto;overflow-wrap:anywhere}
+#health :is(header,section,.checkRow,.actions){display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+#health h1{margin:0 0 6px;font-size:28px}#health header{margin-bottom:20px!important;padding:0 0 18px!important;min-height:0!important}
+#health .note,#counts,#events{font-size:13px;opacity:.8}
+#health section,#health details,#health .problem,#confirm {background:color-mix(in srgb,var(--surface,#121826) 84%,transparent);border:1px solid var(--edge);border-radius:16px;margin:14px 0;padding:20px 24px;color:inherit}
+#health section {background:linear-gradient(112deg,color-mix(in srgb,var(--gold) 13%,var(--surface)),color-mix(in srgb,var(--surface) 60%,transparent))}
+#health button{color:inherit;border:1px solid var(--edge);background:color-mix(in srgb,var(--gold) 6%,transparent);padding:9px 14px;font:inherit}
+#health button:hover{border-color:var(--gold)}
+#health :is(#safe,button[value=yes],.fix){background:var(--gold)!important;color:var(--night,#10121b)!important;font-weight:600}
+#health [hidden]{display:none!important}
+#verdict{font-weight:600;font-size:21px;margin:0 0 6px}
+#health .checkRow{flex-wrap:nowrap;padding-block:16px;border-bottom:1px solid var(--edge)}
+#health .checkRow:last-child{border:none;padding-bottom:0}
+#health .checkRow .body{flex:1;min-width:0}
+#health summary{padding:0!important}
+#health [data-state=fail]>summary,#health .bad{color:#ffaca7}
+#health [data-state=warn]>summary{color:#efc992}
+#health [data-state=ok]>summary{color:#8dd5b6}
+#health .name{margin-bottom:5px}
+#health .guide,#result{color:var(--gold-bright,var(--gold));margin-top:8px}
+#health summary{cursor:pointer;font-weight:600}
+#health .actions{gap:9px}
+#health #confirm{background:var(--surface);margin:auto;max-width:min(380px,75vw)}
+#confirm::backdrop{background:#050611ad}
+#events>div{margin-top:12px}#health #manual{width:100%;min-height:160px}
+@media(max-width:630px){#health :is(section,details,.problem){padding:16px}#health .checkRow{align-items:stretch;flex-direction:column;gap:9px}#health button{min-height:42px}#health h1{font-size:24px}#health .actions{justify-content:flex-start}}
+</style>
+<script>
+const $=id=>document.getElementById(id), labels={ok:'正常',warn:'注意',fail:'异常',wait:'等待积累',off:'未启用'},outcomes={ok:'复查通过',failed:'尚未恢复',pending:'已请求，稍后复查'};
+let report=null,busy=false;
+function node(tag,text,cls=''){const e=document.createElement(tag);e.className=cls;e.textContent=text;return e}
+function lock(v){busy=v;document.querySelectorAll('#health button').forEach(b=>b.disabled=v);$('copy').disabled=v||!report}
+function when(t){return new Date(t*1000).toLocaleString('zh-CN',{hour12:false})}
+function render(data){
+ report=data;
+ const c=data.counts;
+ $('verdict').textContent=(c.fail+c.warn)?'有 '+(c.fail+c.warn)+' 项需要关注':'未发现异常';
+ $('counts').textContent=Object.keys(labels).map(k=>labels[k]+' '+(c[k]||0)).join('　');
+ $('meta').textContent='最近检查　'+when(data.at);
+ $('safe').hidden=!data.items.some(i=>i.safe);
+ const list=$('list');list.replaceChildren();
+ for(const state of ['fail','warn','wait','off','ok']){
+  const rows=data.items.filter(i=>i.state===state);if(!rows.length)continue;
+  const group=node('details','');group.dataset.state=state;group.dataset.state=state;group.open=['warn','fail'].includes(state);group.append(node('summary',labels[state]+'　'+rows.length));list.append(group);
+  for(const item of rows){
+   const row=node('div','','checkRow');row.dataset.state=state;const body=node('div','','body'),h=node('div','','name');
+   h.append(node('strong',item.name));body.append(h,node('div',item.detail,'note'));row.append(body);
+   if(['warn','fail'].includes(state)){
+    body.append(node('div',item.hint||'请重新检查，若仍有异常可复制诊断报告。','guide'));
+    const btn=node('button',item.action?'尝试修复':'查看处理办法',item.action?'fix':'');row.append(btn);
+    if(item.action){btn.title=item.action_label;btn.onclick=()=>repair(item.action,item.safe)}
+    else {const more=node('div','', 'actions');more.hidden=true;const again=node('button','重新检查'),copy=node('button','复制本项报告');again.onclick=()=>run();copy.onclick=()=>copyReport([item]);more.append(again,copy);body.append(more);
+    btn.onclick=()=>{more.hidden=!more.hidden;btn.textContent=more.hidden?'查看处理办法':'收起'}}
+   }
+   group.append(row)
+  }
+ }
+ $('events').replaceChildren();for(const r of data.repairs||[])$('events').append(node('div',when(r.at)+'　'+r.label+' · '+outcomes[r.outcome]));
+ if(!data.repairs?.length)$('events').append(node('div','暂无修复记录'));
+}
+async function check(){
+ const r=await fetch('/api/selfcheck',{cache:'no-store'}),data=await r.json();
+ if(!r.ok||!data.ok)throw Error();render(data);
+}
+async function run(){
+ if(busy)return;lock(true);$('result').textContent='正在检查…';
+ try{await check();$('result').textContent=''}catch{$('result').textContent='检查未完成，请检查面板连接并重试。'}finally{lock(false)}
+}
+function repair(action,safe){
+ if(busy)return;
+ if(!safe){
+ $('impact').textContent={schema:'先校验并备份当前记忆库，再补建辅助表。此操作无法恢复已经丢失的历史内容。',pact:'使用当前模型重新核对表达要求，可能产生模型用量。',loops:'只重启已经退出的后台任务。正在运行和主动关闭的功能保持原状。'}[action];
+ const d=$('confirm');d.returnValue='no';d.onclose=()=>{if(d.returnValue==='yes')submitFix(action,true)};d.showModal();return}
+ submitFix(action,false)
+}
+async function submitFix(action,confirm){
+ lock(true);$('result').textContent='正在核对当前状态并尝试修复…';
+ try{
+ const r=await fetch('/api/selfcheck/repair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,confirm}),nebulaFeedbackHandled:true});
+ const d=await r.json();if(!r.ok||!d.ok){$('result').textContent=d.reason||d.detail||'请在安装星芽的电脑上操作。';return}
+ $('result').textContent='正在重新检查…';await check();
+ $('result').textContent=d.results.map(x=>x.label+' · '+outcomes[x.outcome]).join('　')||'已重新检查，没有需要执行的修复。';
+ }catch{$('result').textContent='暂时无法确认修复结果，请重新检查。'}finally{lock(false)}
+}
+async function copyReport(rows){
+ if(!report||busy)return;
+ const text=['星芽 · 诊断报告 '+report.version,when(report.at),...rows.map(x=>labels[x.state]+' · '+x.code+' · '+x.name),
+ ...(report.repairs||[]).slice(0,4).map(r=>when(r.at)+' · '+r.label+' · '+outcomes[r.outcome])].join('\n');
+ try{await navigator.clipboard.writeText(text);$('result').textContent='已复制脱敏报告，仅包含版本、时间、检查项目和结果。'}
+ catch{$('manual').hidden=false;$('manual').value=text;$('manual').select();$('result').textContent='请复制下方已选中的脱敏报告。'}
+}
+$('copy').onclick=()=>copyReport(report.items);$('run').onclick=run;$('safe').onclick=()=>repair('safe',true);run();
+</script></body></html>

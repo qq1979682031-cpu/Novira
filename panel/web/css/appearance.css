@@ -1,0 +1,147 @@
+/* One world palette, separate artwork for the overview and quiet page backgrounds. */
+html[data-appearance]{
+  --nv-scene:var(--nv-art);--nv-light:linear-gradient(transparent,transparent);--nv-filter:none;--nv-position:66%;
+  --nv-frame:color-mix(in srgb,var(--night) 95%,var(--appearance-mist));
+  --nv-sheen:linear-gradient(125deg,#fff8e308,transparent 58%);
+  --nv-glass:var(--nv-sheen),color-mix(in srgb,var(--surface) 95%,transparent);
+  --nv-edge:inset 0 1px #ffffff08,0 7px 24px #0001;
+  --nv-font-title:"Segoe UI Variable","Microsoft YaHei",sans-serif;
+  --nv-bloom:radial-gradient(ellipse at 72% 12%,color-mix(in srgb,var(--appearance-mist) 19%,transparent),transparent 69%);
+  scrollbar-color:color-mix(in srgb,var(--quiet) 36%,var(--night)) var(--night)
+}
+html[data-appearance="dust"]{--nv-font-title:"Songti SC",SimSun,serif;--nv-edge:inset 0 1px #e2b97524,0 6px 24px #03040920}
+html[data-appearance="galaxy"]{--nv-sheen:radial-gradient(ellipse at 102% -10%,#487bc345,transparent 71%);--nv-edge:inset 0 1px 1px #b2d9fb2e,0 6px 25px #04081938}
+html[data-appearance="nebula"]{--nv-sheen:linear-gradient(125deg,#dd92d219,#9f67f108 46%,#ad7fd21a);--nv-edge:inset 0 1px #ffe7ff30,0 9px 22px #0d041e40;--nv-font-title:"STKaiti","KaiTi","Songti SC",serif}
+html[data-appearance="constellation"]{--nv-sheen:linear-gradient(165deg,#84ead817,transparent 68%);--nv-edge:inset 0 1px #a2eed933,0 6px 20px #0002}
+html[data-nv-light="dawn"]{--nv-light:linear-gradient(#6156c255,#fa9cf34b 44%,#ffcca864 62%,transparent)}
+html[data-nv-light="day"]{--nv-light:linear-gradient(165deg,#4e84b456,#73abe07a 38%,#c4eaff55 62%,#43638913)}
+html[data-nv-light="dusk"]{--nv-light:linear-gradient(#6c3f8600,#d76b784f 40%,#fc986492 59%,#9d455944 79%)}
+html[data-appearance=constellation]:not([data-nv-light=night]){--nv-scene:url(/web/assets/nv-sun.webp)}
+html[data-appearance=constellation][data-nv-light=day]{--nv-light:linear-gradient(transparent,transparent)}
+html[data-appearance=constellation][data-nv-light=dusk]{--nv-filter:brightness(.81) sepia(.48) saturate(1.45)}
+html[data-appearance] body.novira{--nv-radius:13px;--nv-margin:max(32px,calc((100vw - var(--nv-rail,0px) - var(--nv-width))/2));--nv-height:clamp(186px,min(19vw,26dvh),288px)}
+html[data-appearance=galaxy] body.novira{--nv-radius:16px}
+html[data-appearance=nebula] body.novira{--nv-radius:22px}
+html[data-appearance=constellation] body.novira{--nv-radius:11px}
+html[data-appearance] body.nocturne::before{content:none!important}
+html[data-appearance] body.nocturne:not(.nocturne-immersive){background:var(--nv-bloom),var(--night)!important;background-attachment:fixed!important}
+#nv-atmosphere{position:fixed;inset:var(--nv-header,0px) 0 0 var(--nv-rail,0px);z-index:-1;pointer-events:none!important;overflow:hidden;contain:strict}
+#nv-atmosphere::before,.nocturne-overview-header::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--nv-light),var(--nv-scene) var(--nv-position) 41%/cover no-repeat;
+  background-blend-mode:screen,normal;filter:var(--nv-filter);
+}
+#nv-atmosphere::before{bottom:auto;height:clamp(300px,33vw,660px);mask-image:linear-gradient(transparent 0%,black 1% 52%,transparent 100%);opacity:.37;background-position:0 0,72% 44%}
+html[data-appearance] body.nocturne-document #nv-atmosphere{mask-image:linear-gradient(90deg,#0002,black 86%)}
+html[data-appearance] body.nocturne-document #nv-atmosphere::before{top:0;opacity:.44;transform:translateY(-17%)}
+html[data-appearance] body.nocturne-document:is(.nocturne-diary,.nocturne-settings) #nv-atmosphere::before{opacity:.2;top:0}
+body.nocturne-dashboard #nv-atmosphere::before{display:none}
+#nebula-appearance-background{position:absolute;inset:0;width:100%;height:100%;opacity:.7;pointer-events:none!important}
+.nv-standalone-scene #nv-atmosphere{display:none!important}
+html[data-appearance] body.novira.nocturne-dashboard #overviewView.nocturne-overview{padding-top:0!important;background:transparent!important}
+html[data-appearance] #overviewView::before{display:none!important}
+html[data-appearance] body.novira #overviewView .nocturne-overview-header{
+  position:relative;isolation:isolate;overflow:clip;overflow-clip-margin:76px;min-height:var(--nv-height);margin:0 calc(-1 * var(--nv-margin))!important;
+  padding:22px var(--nv-margin) 25px!important;flex-direction:column;align-items:flex-start;justify-content:center;
+  gap:14px;border:0!important;background:none!important
+}
+html[data-appearance] .nocturne-overview-header::before{bottom:-68px;z-index:-2;mask-image:linear-gradient(black 57%,transparent)}
+@media(min-width:1001px){
+ html[data-appearance] .nocturne-overview-header::before{left:69%;right:auto;translate:-68% 0;width:calc((var(--nv-height) + 68px)*32/11);mask-image:linear-gradient(90deg,transparent,black 23% 88%,transparent),linear-gradient(black 68%,transparent);mask-composite:intersect}
+}
+html[data-appearance] .nocturne-overview-header::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(90deg,color-mix(in srgb,var(--night) 86%,transparent),transparent 54%);mask-image:linear-gradient(black 55%,transparent)}
+html[data-appearance] .nocturne-overview-header .ov-head{display:flex;flex-direction:column;gap:8px}
+html[data-appearance] body.novira .nocturne-overview-header h1{font:600 clamp(30px,2.6vw,43px)/1.35 var(--nv-font-title)!important;letter-spacing:.05em!important;text-shadow:0 1px 15px var(--night)}
+html[data-appearance] .nocturne-overview-header #ovKicker{order:-1;font-size:12px!important;opacity:1;color:var(--gold-bright)!important;margin:0!important;text-shadow:0 1px 7px var(--night)}
+html[data-appearance] .nocturne-overview-header #ovTitle{display:none!important}
+html[data-appearance] body.novira .nocturne-overview-explore{color:var(--gold-bright)!important;background:color-mix(in srgb,var(--surface) 68%,transparent)!important;border-color:var(--border)!important}
+html[data-nv-motion=on] .nocturne-overview-header::before{animation:nv-sky-drift 33s ease-in-out infinite alternate;transform-origin:67% 35%}
+@keyframes nv-sky-drift{to{transform:scale(1.035)}}
+html[data-appearance] body.novira :is(#rail,#nocturne-rail,.nv-header-row,.nv-subnav,#nocturne-menu){background:var(--nv-frame)!important;border-color:var(--border)!important}
+html[data-appearance] body.novira .nv-primary-link.is-active,html[data-appearance] body.novira .nv-tab.is-active{
+  background:linear-gradient(105deg,color-mix(in srgb,var(--appearance-mist) 22%,transparent),color-mix(in srgb,var(--gold) 6%,transparent))!important;
+  border-radius:calc(var(--nv-radius)*.62)!important;color:var(--gold-bright)!important
+}
+html[data-appearance] .nv-primary-link.is-active::after{background:var(--gold)!important}
+html[data-appearance] body.novira .nocturne-orbit{filter:drop-shadow(0 0 7px color-mix(in srgb,var(--gold) 40%,transparent))}
+html[data-appearance] body.novira .nocturne-orbit::before{border-color:var(--gold)}
+html[data-appearance] body.novira .nocturne-orbit::after{background:linear-gradient(145deg,var(--paper),var(--gold) 68%,var(--appearance-mist));box-shadow:0 0 15px color-mix(in srgb,var(--gold) 26%,transparent)}
+html[data-appearance] body.novira :is(.card,.panel,.req,.rel,.hero,.entry,.page-error,.nocturne-overview-records>.ov-card,.nocturne-overview-metrics>.ov-card,.nocturne-overview-forgetting,.prompt-materials-card){
+ background:var(--nv-glass)!important;box-shadow:var(--nv-edge)!important;border-color:var(--border)!important;border-radius:var(--nv-radius)!important
+}
+html[data-appearance] body.novira :is(.nv-page-heading,.nocturne-menu-head) h1{text-shadow:0 1px 16px var(--night)}
+html[data-appearance] body.novira :is(input,select,textarea){accent-color:var(--gold)}
+html[data-appearance] body.novira :is(.counts span,.badge){color:var(--gold-bright)!important;background:color-mix(in srgb,var(--gold) 9%,transparent)!important;border-color:var(--border)!important}
+html[data-appearance] body.novira.nocturne-settings .bar{background:var(--surface)!important}
+html[data-appearance] body.novira #moodView.nv-emotion{--em-line:var(--border);--em-dim:var(--quiet);background:transparent!important}
+html[data-appearance] body.novira #moodView.nv-emotion .np-switch button[aria-pressed=true]{color:var(--gold-bright)!important;background:color-mix(in srgb,var(--gold) 11%,var(--night))!important;border-color:var(--border)!important}
+html[data-appearance] body#energyPage #horizon{--fg:var(--paper);--muted:var(--quiet);--rule:var(--border)}
+html[data-appearance] body#energyPage #horizon #controls{--a:color-mix(in srgb,var(--gold) 76%,#98eadf)}
+html[data-appearance] #horizon #controls :is(input[type=number],select){background:var(--surface)!important;border-color:var(--border)!important}
+html[data-appearance] #horizon #controls #modes button:is([aria-pressed=true],:hover){color:var(--a)!important;border-color:var(--border)!important;background:color-mix(in srgb,var(--gold) 10%,transparent)!important}
+html[data-appearance] #horizon #controls button.apply{color:var(--night)!important}
+html[data-appearance] body.instarmap #top{background:color-mix(in srgb,var(--surface) 88%,transparent)!important;border-color:var(--border)!important;box-shadow:var(--nv-edge)!important}
+html[data-appearance] body.instarmap #top #search{background:var(--nv-frame)!important;color:var(--paper)!important;border-color:var(--border)!important}
+html[data-appearance] body.instarmap #top #search:focus{border-color:var(--gold)!important}
+html[data-appearance] body.novira-login{background:var(--night);isolation:isolate;color:var(--paper)}
+html[data-appearance] .novira-login #nv-atmosphere::before{height:100%;opacity:.65}
+html[data-appearance] .novira-login #f{background:var(--nv-glass);border-color:var(--border);box-shadow:var(--nv-edge)}
+html[data-appearance] .novira-login #f :is(input,p){color:var(--quiet)}
+html[data-appearance] .novira-login #f button{background:var(--gold);color:var(--night)}
+/* The launcher belongs to the overview group, never to the settings tabs. */
+html[data-appearance] body.novira .nv-subnav button.nv-appearance{
+ display:inline-flex;flex:none;align-items:center;justify-content:center;gap:8px;margin-left:auto!important;white-space:nowrap;
+ min-height:34px!important;height:auto!important;padding:5px 13px!important;border-radius:20px!important;border:1px solid var(--border)!important;
+ background:var(--nv-sheen),var(--surface)!important;color:var(--paper)!important;font:500 12px/1.5 var(--nv-font)!important
+}
+html[data-appearance] body.novira .nv-subnav button.nv-appearance:hover{border-color:var(--gold)!important}
+.nv-appearance i{width:18px;height:18px;border-radius:50%;background:var(--nv-art) 72% 40%/auto 146%;box-shadow:0 0 0 1px var(--border)}
+.nv-appearance span{color:var(--gold)}
+#nv-looks{
+ position:fixed;inset:auto 0 auto var(--nv-rail,0px);top:clamp(14px,var(--pick-y),max(14px,100dvh - 306px));margin:0 auto;
+ width:min(850px,calc(100vw - var(--nv-rail,0px) - 58px));max-height:calc(100dvh - 32px);max-width:none;
+ padding:15px 20px 13px;border:1px solid var(--border);border-radius:18px;
+ background:linear-gradient(135deg,color-mix(in srgb,var(--appearance-mist) 10%,var(--nv-frame)),var(--nv-frame) 80%);color:var(--paper);
+ box-shadow:0 18px 64px #01041094,inset 0 1px #ffffff0e;overflow:auto;font:14px/1.5 var(--nv-font);overscroll-behavior:contain
+}
+body.novira dialog#nv-looks{padding:15px 20px 13px!important;background:linear-gradient(135deg,color-mix(in srgb,var(--appearance-mist) 10%,var(--nv-frame)),var(--nv-frame) 80%)!important}
+body.novira #nv-looks::backdrop{backdrop-filter:none;background:linear-gradient(transparent 30%,#01041064)}
+#nv-looks .nv-pick-head,#nv-looks .nv-lights{display:flex;align-items:center;justify-content:space-between}
+#nv-looks .nv-pick-head{margin-bottom:12px}
+#nv-looks .nv-pick-head button{display:grid;place-items:center;color:var(--quiet)!important;background:transparent!important;border:none!important;padding:0!important;width:34px!important;min-height:34px!important;height:34px!important;font-size:21px!important}
+#nv-looks .nv-picks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+#nv-looks .nv-picks button{
+ position:relative;display:flex;justify-content:flex-start;align-items:flex-end;height:clamp(85px,9vw,119px)!important;
+ background:linear-gradient(transparent 39%,#06091aea),var(--pic) 72% center/cover!important;
+ color:#f5f5ff!important;padding:9px 12px!important;border:1px solid var(--border)!important;
+ font-size:13px!important;font-weight:500!important;border-radius:11px!important
+}
+#nv-looks .nv-picks button:is([aria-pressed=true],:hover,:focus-visible){border-color:var(--gold)!important;box-shadow:0 0 0 1px var(--gold)!important}
+#nv-looks .nv-picks button[aria-pressed=true]::after{content:'✓';position:absolute;right:10px}
+#nv-looks .nv-lights{margin-top:14px;padding-top:11px;border-top:1px solid var(--border)}
+#nv-looks .nv-lights label{position:relative;display:inline-flex;align-items:center;gap:12px;min-height:40px;color:var(--paper)!important;font-size:13px!important;cursor:pointer}
+#nv-looks .nv-lights input[type=checkbox]{position:absolute;inset:0;width:100%!important;height:100%!important;opacity:0;margin:0;cursor:pointer;z-index:2}
+#nv-looks .nv-lights i{display:block;border-radius:18px;background:var(--surface-raised);padding:3px;width:33px}
+#nv-looks .nv-lights i:before{content:'';display:block;width:14px;height:14px;border-radius:50%;background:var(--paper)}
+#nv-looks .nv-lights input:checked+i{background:var(--gold)}
+#nv-looks .nv-lights input:checked+i:before{background:var(--night);transform:translateX(13px)}
+#nv-looks .nv-lights input:focus-visible+i{outline:2px solid var(--paper);outline-offset:4px}
+#nv-looks .nv-lights select{width:auto!important;height:auto!important;background:var(--surface-raised)!important;color:var(--gold-bright)!important;border-color:var(--border)!important;padding:6px 12px!important;font-size:13px!important}
+#nv-looks output:not(:empty){display:block;margin:8px 0;color:var(--gold);font-size:13px}
+@media(max-width:1000px){html[data-appearance] body.novira{--nv-margin:24px}}
+@media(max-width:680px){
+ html[data-appearance] body.novira{--nv-margin:18px;--nv-height:174px;--nv-position:61%}
+ html[data-appearance] body.novira .nv-subnav:has(.nv-appearance){padding:0 11px!important;gap:2px!important}
+ html[data-appearance] body.novira .nv-subnav:has(.nv-appearance) .nv-tab{padding-inline:7px!important}
+ html[data-appearance] body.novira .nv-subnav button.nv-appearance{border:0!important;background:none!important;min-height:44px!important;padding:0 3px!important;gap:6px}
+ .nv-appearance span{display:none}
+ html[data-appearance] body.novira #overviewView .nocturne-overview-header{padding-block:16px!important;gap:10px}
+ html[data-appearance] .nocturne-overview-header::after{background:linear-gradient(90deg,#030b19e3,transparent 76%)}
+ html[data-appearance] .nocturne-overview-header #ovKicker{max-width:157px;font-size:11px!important}
+ html[data-appearance] body.nocturne-document #nv-atmosphere::before{top:-64px;opacity:.22}
+ body.novira dialog#nv-looks{inset:auto 0 0;width:100%;max-height:92dvh;border-radius:20px 20px 0 0!important;padding:14px 16px calc(14px + env(safe-area-inset-bottom))!important}
+ #nv-looks .nv-picks{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+ #nv-looks .nv-lights label,#nv-looks .nv-lights select,#nv-looks .nv-pick-head button{min-height:44px!important}
+ #nv-looks .nv-lights select{font-size:16px!important}
+}
+@media(prefers-reduced-motion:reduce){html[data-appearance] .nocturne-overview-header::before{animation:none!important}}

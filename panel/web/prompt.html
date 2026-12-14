@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<meta charset="utf-8"><script src="/web/js/net-guard.js?v=1"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星芽 · 聊天偏好</title>
+<style>
+:root{--bg:#05080f;--ink:#e6efff;--dim:#7f96b6;--faint:#4d647f;--line:rgba(96,140,200,.18);--glow:#7fd0ff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:30px 26px 90px;color:var(--ink);
+  font:14px/1.75 "Microsoft YaHei",system-ui,sans-serif;
+  background:radial-gradient(1100px 700px at 74% -10%,#101f3c 0%,#070c16 46%,#04070d 100%)}
+.wrap{max-width:1000px;margin:0 auto}
+header{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+h1{margin:0;font:300 22px/1.2 "Microsoft YaHei",sans-serif;letter-spacing:.06em;color:#e6f1ff}
+header a{color:var(--glow);text-decoration:none;font-size:12px;margin-left:auto}
+.sub{color:var(--dim);font-size:12px;margin:0 0 20px}
+.card{background:rgba(12,20,36,.7);border:1px solid var(--line);border-radius:15px;padding:18px 20px;margin-bottom:16px}
+.card h2{margin:0 0 4px;font:600 13px/1.4 "Microsoft YaHei",sans-serif;letter-spacing:.1em;color:#dcebff}
+.card .note{margin:0 0 14px;font-size:12px;color:var(--dim)}
+.opts{display:flex;gap:8px;flex-wrap:wrap}
+.opts button{appearance:none;border:1px solid var(--line);background:rgba(8,14,26,.7);color:#c6d8ef;
+  border-radius:10px;padding:10px 15px;font:12.5px/1.4 "Microsoft YaHei",sans-serif;cursor:pointer;transition:.16s;text-align:left}
+.opts button:hover{border-color:rgba(127,208,255,.4)}
+.opts button.on{border-color:rgba(127,208,255,.7);background:rgba(20,40,70,.9);
+  box-shadow:0 0 18px rgba(95,182,255,.18);color:#eaf4ff}
+.slider{display:grid;grid-template-columns:1fr 60px;gap:12px;align-items:center}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:5px;border-radius:3px;
+  background:linear-gradient(90deg,rgba(143,228,255,.6) var(--pct,40%),rgba(120,160,220,.16) var(--pct,40%));outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;
+  background:var(--glow);box-shadow:0 0 10px rgba(127,208,255,.8);cursor:grab}
+.val{font:12px ui-monospace,"Cascadia Mono",monospace;color:#cfe6ff;text-align:right}
+.bars{margin-top:6px}
+.bar-row{display:grid;grid-template-columns:70px 1fr 130px;gap:12px;align-items:center;padding:6px 0;font-size:12px}
+.bar-row .name{color:var(--dim)}
+.bar-row .track{height:8px;border-radius:4px;background:rgba(120,160,220,.14);overflow:hidden}
+.bar-row .track i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#3f7bff,#8fe4ff)}
+.bar-row .num{text-align:right;font-family:ui-monospace,monospace;color:#cfe6ff}
+.total{margin-top:14px;font-size:13px;color:#b9cde8}
+.total b{color:#eaf4ff;font-family:ui-monospace,monospace}
+button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:linear-gradient(180deg,#2f6fb8,#24548c);
+  color:#f2f9ff;border-radius:10px;padding:10px 22px;font:13px/1 "Microsoft YaHei",sans-serif;cursor:pointer}
+.msg{font-size:12px;color:#7dffb0;margin-left:12px}
+</style>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+<link rel="stylesheet" href="/web/css/prompt-gap.css?v=20261206a">
+<script src="/web/js/prompt-gap.js?v=20261207a"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>聊天偏好</h1>
+    
+  </header>
+  <p class="sub" id="sub">调整带入回复的背景材料。字符比例用于观察，不能当作模型的心理权重。</p>
+
+  <section class="card">
+    <h2>人格分量</h2>
+    <p class="note">人设越完整，越像她本人；越精简，留给情绪和记忆的空间越大。</p>
+    <div class="opts" id="personaOpts"></div>
+  </section>
+
+  <section class="card">
+    <h2>情绪分量</h2>
+    <p class="note">主要心情带入最明显的一项，详细心情最多带入三项。系统情绪模式须为assist才会用于回复。</p>
+    <div class="opts" id="affectOpts"></div>
+  </section>
+
+  <section class="card">
+    <h2>精力分量</h2><p class="note">体力单独影响表达节奏，与情绪分开控制。作息曲线在精力页面调整。</p>
+    <div class="opts" id="energyOpts"></div>
+  </section><section class="card"><h2>记忆与历史</h2>
+    <p class="note">带得多，她更记得住事，但也更啰嗦、更贵。</p>
+    <div style="display:grid;gap:14px;margin-top:6px">
+      <div>
+        <div class="slider"><input type="range" id="memTop" min="3" max="30" step="1"><span class="val" id="memVal"></span></div>
+        <div class="note" style="margin:4px 0 0">每次检索的候选数；最终最多带 6 条，并一起受字符预算限制</div>
+      </div>
+      <div>
+        <div class="slider"><input type="range" id="histTop" min="4" max="60" step="1"><span class="val" id="histVal"></span></div>
+        <div class="note" style="margin:4px 0 0">带上最近几轮对话</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>输出要求</h2>
+    <p class="note">完整版有六条约束（含禁止虚构、身体细节克制）；精简版只有三条。</p>
+    <div class="opts" id="rulesOpts"></div>
+  </section>
+
+  <section class="card">
+    <h2>输出里的符号</h2>
+    <p class="note">emoji 图标（😊 这种）默认去掉；括号颜文字（(=・ω・=)、(≧▽≦)）默认留着。</p>
+    <div class="opts" id="cleanOpts"></div>
+  </section>
+
+  <section class="card">
+    <h2>配置预览的字符比例</h2><p class="note">仅用于比较配置，不包含每轮完整材料。文本比例不代表模型影响权重，实际用量以模型服务返回为准。</p>
+    <div class="bars" id="bars"></div>
+    <div class="total" id="total"></div><p class="note" id="auxiliaryUsage"></p><p class="note" id="actualComposition">尚无新版真实请求记录</p>
+    <div style="margin-top:16px;display:flex;align-items:center">
+      <button class="save" id="save">保存</button>
+      <span class="msg" id="msg"></span>
+    </div>
+  </section>
+</div>
+<script>
+(() => {
+  let state = null;
+  let draft = null;
+  let previewSeq = 0;
+  const $ = (id) => document.getElementById(id);
+
+  const NAMES = {persona: '人格', affect: '情绪', memory: '记忆', history: '历史', rules: '要求', energy: '精力'};
+
+  function render() {
+    if (!state) return;
+    const cfg = draft;
+    const labels = state.labels || {};
+
+    $('personaOpts').innerHTML = Object.entries(labels.persona || {}).map(([k, label]) =>
+      `<button data-k="persona" data-v="${k}" class="${cfg.persona === k ? 'on' : ''}">${label}</button>`).join('');
+    $('affectOpts').innerHTML = Object.entries(labels.affect || {}).map(([k, label]) =>
+      `<button data-k="affect" data-v="${k}" class="${cfg.affect === k ? 'on' : ''}">${label}</button>`).join('');
+    $('energyOpts').innerHTML = Object.entries(labels.energy || {}).map(([k, label]) => `<button data-k="energy" data-v="${k}" class="${cfg.energy === k ? 'on' : ''}">${label}</button>`).join('');
+    $('cleanOpts').innerHTML = [
+      ['clean_emoji', '去掉 emoji 图标', cfg.clean_emoji !== false],
+      ['clean_kaomoji', '去掉括号颜文字', cfg.clean_kaomoji === true],
+    ].map(([k, label, on]) =>
+      `<button data-k="${k}" data-v="${on ? 'false' : 'true'}" class="${on ? 'on' : ''}">`
+      + `${label}：${on ? '开' : '关'}</button>`).join('');
+
+    $('rulesOpts').innerHTML = [['full', '完整六条'], ['brief', '精简三条']].map(([k, label]) =>
+      `<button data-k="rules" data-v="${k}" class="${cfg.rules === k ? 'on' : ''}">${label}</button>`).join('');
+
+    $('memTop').value = cfg.memory_top;
+    $('memTop').style.setProperty('--pct', Math.max(0, Math.min(100, ((cfg.memory_top - 3) / 27) * 100)) + '%');
+    $('memVal').textContent = cfg.memory_top + ' 条';
+    $('histTop').value = cfg.history_turns;
+    $('histTop').style.setProperty('--pct', Math.max(0, Math.min(100, ((cfg.history_turns - 4) / 56) * 100)) + '%');
+    $('histVal').textContent = cfg.history_turns + ' 轮';
+
+    preview();
+  }
+
+  async function preview() {
+    const seq = ++previewSeq;
+    try {
+      const r = await fetch('/api/prompt/preview', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(draft),
+      });
+      const d = await r.json();
+      if (!d.ok || seq !== previewSeq) return;
+      const share = d.share || {}, parts = d.parts || {};
+      const actual = d.last_request || {};
+      const lastTokens=Math.round((Number(actual.total)||0)*0.59);
+      $('actualComposition').textContent=Number(actual.total)>0
+        ? '上次请求文本：'+actual.total+' 字，约 '+lastTokens+' tokens（估算）'
+          +(actual.at?' · '+new Date(Number(actual.at)*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'')
+          +'。仅文本估算，非实际账单。'
+        : '尚无聊天请求记录；下次聊天后显示上次请求的文本估算。';
+      $('bars').innerHTML = Object.keys(NAMES).map((k) =>
+        `<div class="bar-row"><span class="name">${NAMES[k]}</span>`
+        + `<div class="track"><i style="width:${share[k] || 0}%"></i></div>`
+        + `<span class="num">${parts[k] || 0} 字 · ${share[k] || 0}%</span></div>`).join('');
+      $('total').innerHTML = `配置预览：<b>${d.total}</b> 字，约 <b>${Math.round(Number(d.total)*0.59)}</b> tokens（粗估）`;
+      const usage=d.judge_usage||{};
+      $('auxiliaryUsage').textContent=usage.available===false
+        ? '今日辅助理解与判断用量暂时无法读取'
+        : '今日辅助理解与判断：'+Number(usage.calls||0).toLocaleString('zh-CN')+' 次'
+          +(Number(usage.known_calls)>0?' · 服务返回计数 '+Number(usage.known_tokens||0).toLocaleString('zh-CN')+' tokens':'')
+          +(Number(usage.estimated_calls)>0?' · 未返回计数部分约 '+Number(usage.estimated_tokens||0).toLocaleString('zh-CN')+' tokens（文本估算）':'');
+      let gap=$('settingsPromptGap');
+      if(!gap){gap=document.createElement('div');gap.id='settingsPromptGap';$('actualComposition').after(gap);}
+      NebulaPromptGap.render(gap,d);
+    } catch (e) {}
+  }
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-k]');
+    if (!b) return;
+    const _k = b.dataset.k;
+    draft[_k] = (_k === 'clean_emoji' || _k === 'clean_kaomoji')
+      ? (b.dataset.v === 'true')
+      : b.dataset.v;
+    render();
+  });
+
+  ['memTop', 'histTop'].forEach((id) => {
+    $(id).addEventListener('input', () => {
+      if (id === 'memTop') draft.memory_top = Number($('memTop').value);
+      else draft.history_turns = Number($('histTop').value);
+      render();
+    });
+  });
+
+  $('save').onclick = async () => {
+    try {
+      const r = await fetch('/api/prompt', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(draft),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.detail || '保存失败');
+      if (d.ok) { state = d; draft = {...d.config}; render(); }
+      $('msg').textContent = '已保存，下一条回复生效';
+      setTimeout(() => { $('msg').textContent = ''; }, 2500);
+    } catch (err) { $('msg').textContent = '保存失败：' + err; }
+  };
+
+  async function load() {
+    try {
+      const d = await (await fetch('/api/prompt', {cache: 'no-store'})).json();
+      if (!d.ok) { $('sub').textContent = '读取失败：' + d.reason; return; }
+      state = d;
+      draft = {...d.config};
+      render();
+    } catch (err) { $('sub').textContent = '读取失败：' + err; }
+  }
+  load();
+  setInterval(() => { if (!document.hidden && state && JSON.stringify(draft) === JSON.stringify(state.config)) load(); }, 15000);
+})();
+</script>
+<script src="/web/js/brand.js?v=1"></script>
+</body>
+</html>

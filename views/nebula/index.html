@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<script src="/api/plugin/page/bridge-sdk.js"></script>
+<title>星芽 · Novira</title>
+<style>
+  html,body{margin:0;height:100%;background:#03050c;overflow:hidden}
+  iframe{width:100%;height:100%;border:0;display:block}
+  #status{color:#dce6f6;font:14px/1.7 system-ui,sans-serif;padding:24px}
+</style>
+</head>
+<body>
+<div id="status">正在打开星云…</div>
+<iframe hidden title="星芽 · Novira" style="display:none"></iframe>
+<script>
+(async () => {
+  const status=document.getElementById('status');
+  const frame=document.querySelector('iframe');
+  try {
+    const bridge=window.AstrBotPluginPage;
+    if(!bridge) throw new Error('页面连接未就绪，请刷新重试。');
+    await Promise.race([bridge.ready(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('页面连接超时，请刷新重试。')),12000))]);
+    const session=await bridge.apiPost('api/action',{action:'panel_session'});
+    if(!session.token) throw new Error('无法建立星云连接，请刷新重试。');
+    const url=new URL('http://127.0.0.1:3220/');
+    url.hostname=location.hostname;
+    url.searchParams.set('__nebula_embed',session.token);
+    frame.src=url.href;
+    // 连不上时给一句人话（远程访问最常见：面板只对本机开放）
+    setTimeout(async()=>{
+      try{
+        await fetch(url.origin+'/health',{mode:'no-cors',cache:'no-store'});
+      }catch(e){
+        if(!document.getElementById('panelHint')){
+          const hint=document.createElement('div');
+          hint.id='panelHint';
+          hint.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);'
+            +'max-width:520px;padding:18px 20px;border:1px solid #2a3b52;border-radius:12px;'
+            +'background:#0f1622;color:#cfe0f5;font-size:13.5px;line-height:1.7;z-index:9';
+          hint.innerHTML='面板没连上。<br>面板默认只允许本机访问；你现在是从另一台设备打开的，'
+            +'请在 AstrBot 所在电脑上：面板 → 设置 → 联网与面板 → 打开「允许局域网访问面板」，'
+            +'重启 AstrBot 后再刷新本页。';
+          document.body.append(hint);
+        }
+      }
+    },4000);
+    frame.hidden=false;frame.style.display='block';status.remove();
+    window.addEventListener('message',async event=>{
+      if(event.source===frame.contentWindow && event.data?.channel==='novira-emotion-view'){
+        const requestId=event.data.requestId;
+        if(typeof requestId!=='string'||requestId.length>80||!['get','set'].includes(event.data.action))return;
+        try{
+          const result=await bridge.apiPost('api/action',{action:'emotion_view',...(event.data.action==='set'?{design:event.data.design}:{})});
+          frame.contentWindow.postMessage({channel:'novira-emotion-view',requestId,result},'*');
+        }catch{
+          frame.contentWindow.postMessage({channel:'novira-emotion-view',requestId,result:{ok:false,error:'外观偏好保存未确认'}},'*');
+        }
+        return;
+      }
+      if(event.source!==frame.contentWindow || event.data?.channel!=='nebula-embed-session' || event.data.action!=='refresh') return;
+      try {
+        const renewed=await bridge.apiPost('api/action',{action:'panel_session'});
+        if(renewed.token)frame.contentWindow.postMessage({channel:'nebula-embed-session',token:renewed.token},'*');
+      } catch {}
+    });
+  } catch(error) {status.textContent=error.message;}
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,164 @@
+<!doctype html>
+
+<html lang="zh-CN">
+
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+
+<meta charset="utf-8"><script src="/web/js/net-guard.js?v=1"></script>
+
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<title>星芽 · 记忆总览</title>
+
+<style>
+
+  :root{--bg:#080c18;--panel:#101a2e;--line:#243654;--text:#dce8ff;--muted:#7f93b4;--cyan:#62d9ff}
+
+  *{box-sizing:border-box}
+
+  body{margin:0;background:radial-gradient(circle at 50% 0,#12233d,#080c18 60%);color:var(--text);font:14px/1.6 "Microsoft YaHei",system-ui,sans-serif}
+
+  main{max-width:1180px;margin:auto;padding:26px 22px 50px}
+
+  header{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:18px}
+
+  h1{font-size:20px;margin:0;letter-spacing:.04em}
+
+  a{color:var(--cyan);text-decoration:none}
+
+  .cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:16px 0}
+
+  @media(max-width:1100px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+  .card{background:linear-gradient(160deg,#122039,#0c1426);border:1px solid var(--line);border-radius:12px;padding:13px}
+
+  .card b{display:block;font-size:22px;color:var(--cyan);margin-top:4px}
+
+  .muted{color:var(--muted);font-size:12px}
+
+  .filters{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+
+  select,button{background:#101c32;color:var(--text);border:1px solid #33486b;border-radius:8px;padding:8px 10px;font:inherit}
+
+  button{cursor:pointer}
+
+  table{width:100%;border-collapse:collapse;background:#0c1426;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #1c2b47;vertical-align:top;font-size:13px}
+
+  th{color:#9fb4d8;font-weight:500;background:#101c32}
+
+  tr:last-child td{border-bottom:0}
+
+  .pill{display:inline-block;border:1px solid #36527d;border-radius:999px;padding:1px 7px;margin:1px;font-size:11px;color:#bcd2f2}
+
+  .rel{background:#0c1426;border:1px solid var(--line);border-radius:12px;padding:14px;margin:16px 0}
+
+  @media(max-width:800px){.cards{grid-template-columns:repeat(2,1fr)}th:nth-child(4),td:nth-child(4){display:none}}
+
+td .badge,td .tag,td span.badge,td small{display:inline-block;margin-right:6px}
+
+td .badge+ .badge{margin-top:0}
+
+</style>
+
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+
+<body>
+
+<main>
+
+  <header><h1>星芽 · 记忆总览</h1></header>
+
+  <div class="cards" id="cards"><div class="card muted">读取中…</div></div>
+
+  <div class="muted" id="semanticHint"></div>
+
+  <div class="rel" id="relationship">关系状态读取中…</div>
+
+  <div class="filters">
+
+    <select id="kind"><option value="">全部类型</option><option value="fact">事实</option><option value="self">自我</option><option value="habit">习惯</option><option value="event">事件</option><option value="pref">喜好</option><option value="manner">相处</option><option value="affection">疼爱</option><option value="promise">约定</option><option value="boundary">底线</option><option value="relation">关系</option></select>
+
+    <select id="level"><option value="">全部等级</option><option value="core">永久</option><option value="slow">长期</option><option value="fast">短暂</option><option value="short">短期</option><option value="unknown">待归类</option></select>
+
+    <select id="status"><option value="active">active</option><option value="archived">archived</option><option value="consolidated">consolidated</option><option value="">全部状态</option></select>
+
+    <button id="refresh">刷新</button>
+
+  </div>
+
+  <table><thead><tr><th>#</th><th>内容</th><th>类型/等级</th><th>来源</th></tr></thead><tbody id="rows"><tr><td colspan="4" class="muted">读取中…</td></tr></tbody></table>
+
+</main>
+
+<script>
+
+const labels={fact:'事实',self:'自我',habit:'习惯',event:'事件',pref:'喜好',manner:'相处',affection:'疼爱',promise:'约定',boundary:'底线',relation:'关系',emotion:'情绪',unknown:'未分类'};
+
+const levels={core:'永久',slow:'长期',fast:'中期',short:'短期',unknown:'待归类'};
+
+const STAGE_CN={early:'刚开始',building:'在加深',stable:'稳定',deep:'很深'};
+
+const TREND_CN={steady:'平稳',rising:'在升温',falling:'在降温'};
+
+const $=id=>document.getElementById(id);
+
+async function load(){
+
+  const q=new URLSearchParams({kind:$('kind').value,level:$('level').value,status:$('status').value,limit:'300'});
+
+  const [o,r,l]=await Promise.all([fetch('/api/overview').then(x=>x.json()),fetch('/api/relationship').then(x=>x.json()),fetch('/api/memory/list?'+q).then(x=>x.json())]);
+
+  $('cards').innerHTML=[
+
+    ['可用',o.active],['永久',o.levels?.core||0],['快忘',(o.levels?.fast||0)+(o.levels?.short||0)],['重复组',o.duplicates||0],['证据缺失',o.evidence_missing||0],['待复核',o.review||0]
+
+  ].map(([k,v])=>`<div class="card"><span class="muted">${k}</span><b>${v}</b></div>`).join('');
+
+  $('relationship').innerHTML=r.available?`<b>关系状态</b> · ${r.address} · 亲密度 ${r.closeness} · ${STAGE_CN[r.stage]||r.stage||'刚开始'} · ${TREND_CN[r.trend]||r.trend||'平稳'} · 来源 #${r.source_memory_id||'—'}<div class="muted">${r.summary||'暂无关系摘要'}</div>${(r.events&&r.events.length)?`<div class="muted" style="margin-top:8px">最近变化：${r.events.slice(0,3).map(e=>`#${e.source_memory_id}（${(e.closeness||0).toFixed(2)}${e.delta?` / ${e.delta>0?'+':''}${e.delta.toFixed(2)}`:''}）`).join(' · ')}</div>`:''}`:'暂无关系状态';
+
+  $('rows').innerHTML=l.items.length?l.items.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.text)}</td><td><span class="pill">${labels[x.kind]||'未分类'}</span><span class="pill">${levels[x.mem_level]||'待归类'}</span></td><td class="muted">${x.source} · ${x.created_at||''}</td></tr>`).join(''):'<tr><td colspan="4" class="muted">没有符合条件的记忆</td></tr>';
+
+}
+
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+async function showSemantic(){
+  try{
+    const i=await fetch('/api/panel/info').then(x=>x.json());
+    const s=i.semantic||{};
+    const el=$('semanticHint');
+    if(!el)return;
+    el.textContent = s.reachable
+      ? `语义检索：已索引 ${s.count} 条`
+      : '语义检索没启动：记忆多起来后她会明显忘事（启动 02_语义检索）';
+  }catch(e){}
+}
+
+for(const id of ['kind','level','status'])$(id).onchange=load;$('refresh').onclick=load;load();showSemantic();setInterval(()=>{if(!document.hidden)load().catch(()=>{});},15000);
+
+</script>
+
+<script src="/web/js/brand.js?v=1"></script>
+
+</body>
+
+</html>
+

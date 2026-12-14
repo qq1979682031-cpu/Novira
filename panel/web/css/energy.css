@@ -1,0 +1,112 @@
+/* Page-local accents keep the horizon independent of global appearance controls. */
+html body#energyPage.novira.nocturne-document{
+  padding:var(--nv-header) 0 calc(72px + env(safe-area-inset-bottom)) var(--nv-rail,0px)!important;
+}
+#horizon,#horizon *{box-sizing:border-box}
+#horizon{--a:#98eadf;--fg:#e6effb;--muted:#aabbd1;--rule:#2b394c;--edge:clamp(25px,3.1vw,48px);
+  color:var(--fg);font:14px/1.6 var(--nv-font);font-variant-numeric:tabular-nums;color-scheme:dark;isolation:isolate}
+body#energyPage.novira>main#horizon{max-width:calc(var(--nv-width) + 2 * var(--edge))!important}
+#horizon [hidden]{display:none!important}
+#horizon p,#horizon fieldset,#horizon h1,#horizon h2,#horizon dd{margin:0!important;padding:0!important;border:none!important;min-width:0}
+#horizon #controls{padding:0 var(--edge)!important}
+#horizon .sky{position:relative;isolation:isolate;height:clamp(300px,30vw,404px);background:#0a111d;overflow:hidden}
+#horizon canvas{display:block;position:absolute;inset:0;width:100%;height:100%;z-index:-2;pointer-events:none}
+#horizon .sky::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#040d1dd6,transparent 58%),linear-gradient(0deg,#0a111d,transparent 22%)}
+#horizon .sky{mask-image:linear-gradient(180deg,black 88%,transparent)}
+#horizon .caption{position:absolute;top:14%;left:var(--edge);color:#f1f7ff;text-shadow:0 2px 10px #07112255}
+#horizon .caption h1{display:flex;align-items:center;gap:12px;font-size:15px!important;font-weight:500!important;letter-spacing:.09em!important;color:#e8f7ff!important}
+#horizon .caption h1 small{font-size:11px;letter-spacing:.21em;font-weight:400;color:#bcdbdf}
+#horizon #clock{display:block;line-height:1.14;font-weight:250;font-size:clamp(54px,7vw,90px);letter-spacing:-.055em;margin:12px 0}
+#horizon .caption p{display:flex;align-items:baseline;gap:12px;color:#edf8fb!important;font-size:14px}
+#horizon .caption p b{font-size:20px;font-weight:500}
+#horizon #phase{border-right:1px solid #b2d6f36b;padding-right:12px}
+#horizon .line,#horizon .current,#horizon .bottom{display:flex;align-items:center;justify-content:space-between;gap:14px}
+#horizon .line{margin-top:12px;color:var(--muted);font-size:13px}
+#horizon h2{font-size:16px!important;font-weight:520!important;color:var(--fg)!important;letter-spacing:.025em!important}
+#horizon #columns{display:block;width:100%;height:clamp(144px,13vw,186px);touch-action:none;user-select:none;cursor:ew-resize;margin:8px 0}
+#horizon #columns text{font:13px var(--nv-font);fill:var(--muted);pointer-events:none}
+#horizon #columns text.selected{fill:var(--a);font-weight:600}
+#horizon .rhythm-tools{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+#horizon label{font-size:13px;color:var(--muted);display:grid;gap:7px;min-width:0}
+#horizon .rhythm-tools label{grid-template-columns:auto 97px;align-items:center;gap:11px}
+#horizon #reset{margin-left:auto}
+#horizon :is(input[type=number],select){background:#101a2b!important;color:var(--fg)!important;font-size:13px!important;
+  border:1px solid var(--rule)!important;border-radius:8px!important;width:100%!important;min-width:0!important;
+  margin:0!important;padding:7px 10px!important;min-height:39px!important;line-height:1.4!important;font-variant-numeric:tabular-nums}
+#horizon button{background:#112131!important;border:1px solid #354b5c!important;border-radius:8px!important;color:var(--fg)!important;
+  font:13px/1.45 var(--nv-font)!important;min-height:39px!important;min-width:0!important;margin:0;padding:7px 14px!important;cursor:pointer;white-space:nowrap;width:auto!important}
+#horizon button.flat{background:transparent!important;border-color:transparent!important;color:var(--muted)!important;padding:7px 0!important}
+#horizon button.apply{color:#102629!important;background:var(--a)!important;border-color:transparent!important;font-weight:600!important}
+#horizon button:hover:enabled{border-color:var(--a)!important}
+#horizon button.flat:hover:enabled,#horizon button#now:enabled{color:var(--a)!important;border-color:transparent!important}
+#horizon :disabled:is(input,button,select){cursor:not-allowed;opacity:.48}
+#horizon .block{margin-top:25px;padding-top:25px;border-top:1px solid var(--rule)}
+#horizon .block .line{margin-top:0}
+#horizon #currentTime{font-size:13px;font-weight:400;color:var(--muted)}
+#horizon .reading{display:flex;align-items:baseline;gap:10px;color:var(--muted);font-size:13px;white-space:nowrap}
+#horizon .reading b{font-size:44px;font-weight:350;color:var(--fg);letter-spacing:-.045em;line-height:1.45}
+#horizon #state,#horizon #duration{font-size:14px;color:var(--a)}
+#horizon .adjust{flex:1;display:grid;max-width:540px;gap:12px;align-items:center;grid-template-columns:minmax(60px,1fr) 86px auto}
+#horizon .adjust label{grid-column:1/-1}
+#horizon #range{appearance:none;background:transparent!important;border:0!important;margin:0!important;padding:0!important;width:100%;min-width:0;height:36px;accent-color:var(--a);cursor:grab}
+#horizon #range::-webkit-slider-runnable-track{height:3px;background:linear-gradient(to right,var(--a) var(--fill,0%),#344057 var(--fill,0%));border-radius:3px}
+#horizon #range::-webkit-slider-thumb{appearance:none;width:13px;height:13px;margin-top:-5px;border:0;border-radius:50%;background:var(--a)!important;box-shadow:0 0 12px #98eadf44}
+#horizon #range::-moz-range-track{height:3px;background:#344057}
+#horizon #range::-moz-range-progress{height:3px;background:var(--a)}
+#horizon dl{display:grid;grid-template-columns:repeat(5,1fr);margin:19px 0 0;gap:18px}
+#horizon dl div+div{padding-left:clamp(14px,2.5vw,42px);border-left:1px solid var(--rule)}
+#horizon dt,#horizon details,#horizon .bottom{font-size:13px;color:var(--muted)}
+#horizon dd{margin-top:5px!important;font-size:15px;color:var(--fg)}
+#horizon details{margin-top:18px}
+#horizon summary{cursor:pointer;width:fit-content}
+#horizon details p{margin-top:8px!important;max-width:65ch}
+#horizon #modes{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+#horizon #modes button{background:transparent!important;border-color:transparent!important;color:var(--muted)!important}
+#horizon #modes button:is([aria-pressed=true],:hover){background:#98eadf12!important;color:var(--a)!important;border-color:#98eadf38!important}
+#horizon .fields{display:grid;grid-template-columns:1fr 1fr 1.65fr;gap:20px;align-items:end}
+#horizon .nap label{display:flex;align-items:center;margin:0 0 7px;gap:9px}
+#horizon #nap{width:16px;height:16px;margin:0;accent-color:var(--a)}
+#horizon .nap div{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#horizon .bottom{margin-top:22px;flex-wrap:wrap}
+#horizon #scheduleNote{margin-right:auto}
+#horizon #feedback{position:fixed;bottom:24px;right:24px;z-index:105;max-width:calc(100% - 48px);
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--a);background:#101e30;border:1px solid #394c63;border-radius:12px;padding:12px 18px;box-shadow:0 6px 22px #05091555}
+#horizon #feedback[data-kind=error]{color:#ffc7b2}
+@media(max-width:900px){
+  #horizon .rhythm-tools{gap:14px}
+  #horizon .rhythm-tools label{grid-template-columns:auto 88px;gap:7px}
+  #horizon .fields{gap:14px;grid-template-columns:1fr 1fr 1.5fr}
+  #horizon dl{gap:8px}
+  #horizon dt{font-size:12px}
+}
+@media(max-width:760px){
+  #horizon{--edge:18px}
+  #horizon .rhythm-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}
+  #horizon .rhythm-tools label{grid-template-columns:1fr}
+  #horizon #now{justify-self:start}
+  #horizon .fields{grid-template-columns:1fr 1fr}
+  #horizon .nap{grid-column:1/-1}
+  #horizon .current{display:grid;grid-template-columns:1fr;gap:14px}
+  #horizon .adjust{max-width:none;grid-template-columns:minmax(48px,1fr) 80px auto;gap:10px}
+  #horizon .adjust .apply{padding:8px 10px!important}
+  #horizon dl{grid-template-columns:1fr 1fr;gap:18px}
+  #horizon dl div:nth-child(odd){border:0;padding:0}
+  #horizon .line,#horizon .bottom{font-size:12px;gap:6px}
+  #horizon #scheduleNote{width:100%}
+  #horizon .bottom{justify-content:flex-end}
+  #horizon #modes button{padding:6px 9px!important}
+  #horizon #feedback{bottom:calc(76px + env(safe-area-inset-bottom));right:12px;max-width:calc(100% - 24px)}
+  #horizon #columns{height:152px}
+  #horizon :is(input[type=number],select){font-size:16px!important;min-height:44px!important}
+  #horizon button{min-height:44px!important}
+  #horizon .nap label{min-height:34px}
+}
+@media(max-width:540px){
+  #horizon .sky{height:330px}
+  #horizon .caption{top:24px}
+  #horizon .caption h1 small{display:none}
+  #horizon #clock{font-size:50px;margin:6px 0}
+  #horizon .caption p{display:grid;gap:2px;font-size:13px}
+  #horizon #phase{border:0}
+  #horizon .caption p b{font-size:16px}
+}

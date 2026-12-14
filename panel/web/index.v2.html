@@ -1,0 +1,542 @@
+<!doctype html>
+
+
+<html lang="zh">
+
+
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<script src="/web/js/ui-labels.js?v=20261203a"></script>
+
+
+<meta charset="utf-8">
+
+
+<title>星芽 · Novira</title>
+
+
+<link rel="stylesheet" href="/web/css/tokens.css?v=v2a">
+
+
+<link rel="stylesheet" href="/web/css/layout.css?v=v2a">
+
+
+<link rel="stylesheet" href="/web/css/graph.css?v=v2a">
+
+
+<link rel="stylesheet" href="/web/css/panels.css?v=v2a">
+
+
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/sources-panel.css?v=20261206a">
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+
+
+<body>
+
+
+<canvas id="c"></canvas>
+
+
+<header id="top" aria-label="记忆星河工具栏">
+
+
+  <div class="brand-group">
+
+
+    <div class="brand-title"><span class="brand-orbit" aria-hidden="true">✦</span><h1>记忆星河</h1></div>
+
+
+    <details id="overviewMenu" class="header-popover overview-menu">
+
+
+      <summary id="stats" title="展开记忆概览">正在读取记忆…</summary>
+
+
+      <div class="popover-card overview-card">
+
+
+        <div class="popover-title">记忆概览</div>
+
+
+        <dl>
+
+
+          <div><dt>可用于聊天</dt><dd id="countCurrent">—</dd></div>
+
+
+          <div><dt>每轮都会带上</dt><dd id="countAlways">—</dd></div>
+
+
+          <div><dt>长期保留</dt><dd id="countCore">—</dd></div>
+
+
+          <div><dt>慢慢淡忘</dt><dd id="countSlow">—</dd></div>
+
+
+          <div><dt>记忆之间的关联</dt><dd id="countEdges">—</dd></div>
+
+
+        </dl>
+
+
+        <p>保存多久和每轮是否带上，是两件不同的事。</p>
+
+
+        <div class="overview-filters">
+
+
+          <select id="graphKind" aria-label="按类型筛选"><option value="">全部类型</option><option value="fact">事实</option><option value="event">事件</option><option value="pref">偏好</option><option value="promise">约定</option><option value="boundary">边界</option><option value="relation">关系</option><option value="emotion">情绪</option></select>
+
+
+          <select id="graphLevel" aria-label="按等级筛选"><option value="">全部等级</option><option value="core">永久</option><option value="slow">长期</option><option value="fast">中期</option><option value="short">短期</option><option value="unknown">待归类</option></select>
+
+
+        </div>
+
+
+      </div>
+
+
+    </details>
+
+
+  </div>
+
+
+  <div class="search-field">
+
+
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.6"/><path d="m16 16 4.2 4.2"/></svg>
+
+
+    <input id="search" type="search" aria-label="搜索记忆" placeholder="找一段记忆、一个人…" autocomplete="off">
+
+
+    <span class="search-shortcut" aria-hidden="true">/</span>
+
+
+  </div>
+
+
+  <nav class="header-actions" aria-label="常用功能">
+
+
+    <button id="pendingBtn" class="quiet-action" title="查看待整理与待复核记录">待处理 0</button>
+
+
+    <button id="diaryBtn" class="quiet-action">日记</button>
+
+
+    <button id="add" class="primary-action">＋ 补充记忆</button>
+
+
+    <details id="moreMenu" class="header-popover more-menu">
+
+
+      <summary aria-label="更多功能">更多 <span aria-hidden="true">⌄</span></summary>
+
+
+      <div class="popover-card more-card">
+
+
+        <div class="menu-section-title">记录与成长</div>
+
+
+        <button id="sourcesBtn"><span>来源与历史</span><small>查看原话和旧记录</small></button>
+
+
+        <a href="/overview"><span>记忆总览</span><small>类型、等级、重复与筛选</small></a>
+
+
+        <a href="/learning"><span>相处成长</span><small>查看相处中的理解与变化</small></a>
+
+
+        <a href="/behavior"><span>已确认调整</span><small>查看已确认的相处方式</small></a>
+
+
+        <a href="/status"><span>运行状态</span><small>回复、情绪、主动、语音、能力层</small></a>
+
+
+        <div class="menu-section-title">后台</div>
+
+
+        <a href="/budget"><span>后台用量</span><small>抽取、学习和修复的用量</small></a>
+
+
+        <div class="menu-section-title">星河视图</div>
+
+
+        <div class="view-actions">
+
+
+          <button id="fly">进入记忆星河</button>
+
+
+          <button id="fullscreen" title="按 Esc 退出全屏">⛶ 全屏</button>
+
+
+          <button id="relayout">重新排列</button>
+
+
+        </div>
+
+
+      </div>
+
+
+    </details>
+
+
+  </nav>
+
+
+</header>
+
+
+<div id="pendingPanel">
+
+
+  <h2>待整理候选</h2>
+
+
+  <div id="pendingList"></div>
+
+
+  <h2 style="margin-top:18px">待评估 / 待复核</h2>
+
+
+  <div id="reviewSummary" style="font-size:12px;color:#9fb4df;margin:0 0 8px"></div>
+
+
+  <div id="reviewList"></div>
+
+
+  <div class="btns"><button id="pendingClose">关闭</button></div>
+
+
+</div>
+
+
+<section id="sourcesPanel" class="source-drawer" role="dialog" aria-labelledby="sourcesTitle" aria-describedby="sourcesDescription">
+  <header class="sources-heading">
+    <div><h2 id="sourcesTitle">来源与历史</h2><p id="sourcesDescription">查看记忆内容与当时的原话。</p></div>
+    <button id="sourcesClose" type="button" aria-label="关闭来源与历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><span>关闭</span></button>
+  </header>
+  <div class="sources-toolbar">
+    <div class="source-controls">
+      <label class="source-query"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.6"/><path d="m16 16 4.2 4.2"/></svg><input id="sourceSearch" type="search" aria-label="搜索记忆内容或编号" placeholder="搜索记忆内容或编号…" autocomplete="off"></label>
+      <select id="sourceScope" aria-label="记录范围"><option value="all">全部记录</option><option value="history">仅来源 / 历史</option><option value="current">当前可用</option></select>
+    </div>
+    <div id="sourceCount" role="status" aria-live="polite"></div>
+  </div>
+  <div id="sourcesList" aria-label="记忆记录"></div>
+</section>
+
+
+<div id="diaryPanel">
+
+
+  <h2>星芽 的日记</h2><div id="diarySchedule">正在读取睡前日记安排…</div>
+
+
+  <div id="diaryDates"></div>
+
+
+  <div id="diaryEntries"></div>
+
+
+</div>
+
+
+
+
+
+<section id="searchResults" class="interactive-panel" hidden><div class="panel-heading"><h2 id="searchCount">搜索记忆</h2><button id="searchClose">关闭</button></div><select id="searchScope"><option value="all">查全部记录</option><option value="current">只查当前记忆</option><option value="history">只查来源 / 历史</option></select><div id="searchList"></div></section>
+
+
+<section id="recordDetail" class="interactive-panel" hidden><div class="panel-heading"><h2 id="recordDetailTitle">原话与来源</h2><button id="recordDetailClose">关闭</button></div><div id="recordDetailBody"></div></section>
+
+
+<section id="manualPanel" class="interactive-panel" hidden><div class="panel-heading"><h2 id="manualTitle">补充一条记忆</h2><button id="manualClose">关闭</button></div><p class="record-meta">写清楚希望角色记住的内容。手动补充会留记录，不冒充聊天原话。</p><label for="manualText">希望留下什么</label><textarea id="manualText" maxlength="6000"></textarea><label for="manualCategory">放在哪一类</label><select id="manualCategory"></select><div id="manualModeRow"><label for="manualMode">怎么保存</label><select id="manualMode"><option value="confirmed">我确认，记住这条</option><option value="pending">只是线索，先待整理</option></select></div><div id="manualRetentionRow"><label for="manualRetention">希望记多久</label><select id="manualRetention"><option value="slow">慢慢淡忘（约三个月）</option><option value="core">长期保留</option><option value="fast">短期记着（约一周）</option><option value="short">这件事有结束时间</option></select></div><div id="manualUntilRow" hidden><label for="manualUntil">结束时间</label><input id="manualUntil" type="datetime-local"></div><label id="manualConfirmedRow"><input id="manualConfirmed" type="checkbox"> 这条内容准确，我希望角色记住它。</label><button id="manualSave">确认记住</button><div id="manualStatus" aria-live="polite"></div></section>
+
+
+<div id="notice" hidden role="status"></div>
+
+
+
+
+
+<div id="panel">
+
+
+  <h2 id="ptitle">记忆</h2>
+
+
+  <div id="pmeta" style="font-size:12px;line-height:1.8;color:#9fb4df;margin-bottom:8px"></div>
+
+
+  <label>内容</label>
+
+
+  <textarea id="ftext"></textarea>
+
+
+  <div class="row">
+
+
+    <div><label>类别</label><select id="fcat">
+
+
+      <option>身份</option><option>关系</option><option>约定</option><option>喜好</option>
+
+
+      <option>底线</option><option>事件</option><option>梗</option><option>里程碑</option><option>自我</option><option>其他</option>
+
+
+    </select></div>
+
+
+    <div><label>重要度</label><input id="fimp" type="number" min="0" max="1" step="0.05"></div>
+
+
+  </div>
+
+
+  <label><input id="flock" type="checkbox"> 长期保留（只读；每轮常驻另标记）</label>
+
+
+  <div class="btns">
+
+
+    <button class="save" id="save">保存</button>
+
+
+    <button class="del" id="del">删除</button>
+
+
+  </div>
+
+
+  <div id="plinks" style="margin-top:14px;font-size:12px;color:#8fa3d8;line-height:1.8"></div>
+
+
+</div>
+
+
+<div id="hint">滚轮向前穿行 · 拖动环绕 · 点击分类聚焦 · 点击星点靠近 · 拖动记忆星点 · 松手弹回</div>
+
+
+<div id="legend"></div>
+
+
+<div id="deleteModal" hidden role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
+
+
+  <div id="deleteCard">
+
+
+    <h2 id="deleteTitle">删除这条记忆？</h2>
+
+
+    <div id="deletePreview"></div>
+
+
+    <div id="deleteError" role="status" aria-live="polite"></div>
+
+
+    <div class="btns"><button id="deleteCancel" type="button">取消</button><button id="deleteConfirm" type="button">确认删除</button></div>
+
+
+  </div>
+
+
+</div>
+
+
+
+
+
+<script src="/web/js/three.min.js?v=r160"></script>
+
+
+<script src="/web/js/api.js?v=v2a"></script>
+
+
+<script src="/web/js/state.js?v=v2a"></script>
+
+
+<script src="/web/js/graph.v3.js?v=3"></script>
+
+
+<script src="/web/js/panels.js?v=v2a"></script>
+
+
+<script src="/web/js/app.js?v=v2a"></script>
+
+
+<script src="/web/js/nebula.js?v=v2a"></script>
+
+
+
+
+
+<script>
+
+
+/* Native disclosure controls keep the header usable by pointer and keyboard. */
+
+
+(()=>{
+
+
+  const header=document.getElementById('top'),more=document.getElementById('moreMenu'),overview=document.getElementById('overviewMenu');
+
+
+  const menus=[more,overview];
+
+
+  for(const menu of menus)menu.addEventListener('toggle',()=>{if(menu.open)for(const other of menus)if(other!==menu)other.open=false;});
+
+
+  document.addEventListener('pointerdown',event=>{for(const menu of menus)if(!menu.contains(event.target))menu.open=false;});
+
+
+  document.addEventListener('keydown',event=>{
+
+
+    if(event.key==='Escape'){const active=menus.find(menu=>menu.open);if(active){event.preventDefault();active.open=false;active.querySelector('summary').focus();}}
+
+
+    if(event.key==='/'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.repeat&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!document.activeElement.isContentEditable){event.preventDefault();document.getElementById('search').focus();}
+
+
+  });
+
+
+  more.querySelector('.more-card').addEventListener('click',event=>{if(event.target.closest('button,a'))more.open=false;});
+
+
+  function alignPanels(){
+
+
+    document.documentElement.style.setProperty('--ui-top',(Math.ceil(header.getBoundingClientRect().bottom)+16)+'px');
+
+
+    const search=document.getElementById('search').getBoundingClientRect(),panel=document.getElementById('searchResults');
+
+
+    panel.style.left=Math.max(12,Math.min(search.left,innerWidth-Math.min(430,innerWidth-40)-20))+'px';
+
+
+  }
+
+
+  new ResizeObserver(alignPanels).observe(header);addEventListener('resize',alignPanels);alignPanels();
+
+
+})();
+
+
+</script>
+
+
+
+
+
+<style>
+
+
+#xiaop-affect-panel{position:fixed;right:10px;bottom:10px;width:380px;height:360px;z-index:60;border:1px solid rgba(90,140,210,.35);border-radius:14px;background:rgba(7,12,24,.72);box-shadow:-12px -12px 40px rgba(60,130,255,.14);backdrop-filter:blur(10px);overflow:hidden}
+
+
+#xiaop-affect-panel .affect-title{height:26px;padding:0 11px;display:flex;align-items:center;justify-content:space-between;color:#a9c2e6;font:11px/1 "Microsoft YaHei",sans-serif;letter-spacing:.08em;border-bottom:1px solid rgba(90,140,210,.18);position:relative;z-index:70}
+
+
+#xiaop-affect-panel .affect-title a{color:#62d9ff;text-decoration:none;font-size:10px}
+
+
+#xiaop-affect-panel iframe{width:100%;height:calc(100% - 26px);border:0;display:block;background:transparent}
+
+
+@media(max-width:900px){#xiaop-affect-panel{display:none}}
+
+
+body:has(#recordDetail:not([hidden])) #xiaop-affect-panel{display:none}
+
+
+body:has(#moreMenu[open]) #xiaop-affect-panel,body:has(#overviewMenu[open]) #xiaop-affect-panel{display:none}
+
+
+</style>
+
+
+<div id="xiaop-affect-panel">
+
+
+  <div class="affect-title" onclick="location.href='/affect'" style="cursor:pointer"><span>七情 · 当前值</span><a href="/affect" onclick="event.stopPropagation();" style="cursor:pointer;pointer-events:auto;position:relative;z-index:80;padding:6px 4px">放大</a></div>
+
+
+  <iframe src="/affect?embed=1" title="七情七维"></iframe>
+
+
+</div>
+
+
+<script src="/web/js/selftest.js"></script>
+
+
+</body>
+
+
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

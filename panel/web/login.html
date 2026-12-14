@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>面板登录 · 星芽</title>
+<style>
+  :root{--bg:#0a0e15;--panel:#0f1622;--line:#1c2839;--text:#e7eefb;--muted:#8ba0bb;
+    --dim:#5f748f;--accent:#48d6b0}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;display:grid;place-items:center;background:
+    radial-gradient(900px 600px at 50% -10%,#12213c 0%,#070c16 55%,#04070d 100%);
+    color:var(--text);font:14px/1.7 "PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  .card{width:min(360px,90vw);background:var(--panel);border:1px solid var(--line);
+    border-radius:16px;padding:28px 24px 22px}
+  h1{font-size:17px;margin:0 0 6px;font-weight:650}
+  p{color:var(--dim);font-size:12.5px;margin:0 0 18px}
+  input{width:100%;background:#0d1520;border:1px solid var(--line);border-radius:10px;
+    padding:11px 13px;color:var(--text);font-size:14px;outline:none;font-family:inherit}
+  input:focus{border-color:#2a4a6b}
+  button{width:100%;margin-top:14px;background:var(--accent);color:#04241c;border:0;
+    border-radius:10px;padding:11px;font-size:14px;font-weight:600;cursor:pointer}
+  .msg{color:#ff6b81;font-size:12.5px;margin-top:10px;min-height:16px}
+</style>
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d"><script defer src="/web/js/appearance.js?v=149"></script></head>
+<body class="novira-login">
+  <form class="card" id="f">
+    <h1>星芽 · Novira</h1>
+    <p>输入面板密码，继续访问。</p>
+    <input id="pw" type="password" placeholder="面板密码" autocomplete="current-password" autofocus>
+    <button type="submit">进入</button>
+    <div class="msg" id="msg"></div>
+  </form>
+<script>
+const f=document.getElementById('f'), pw=document.getElementById('pw'), msg=document.getElementById('msg');
+f.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  msg.textContent='';
+  try{
+    const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({password:pw.value})});
+    if(r.ok){ location.href='/'; return; }
+    msg.textContent = (r.status===401||r.status===403) ? '密码不对，再试一次' : ('登录失败（'+r.status+'）');
+  }catch(err){ msg.textContent='连不上面板：'+err.message; }
+});
+</script>
+</body>
+</html>

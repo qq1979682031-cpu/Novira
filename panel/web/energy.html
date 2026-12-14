@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>精力 · 星芽 · Novira</title>
+  <style>html{background:#0a111d}html.novira-pending body{visibility:hidden}</style>
+  <script>
+    document.documentElement.classList.add('novira-pending');
+    setTimeout(()=>document.documentElement.classList.remove('novira-pending'),8000);
+  </script>
+  <script src="/web/js/ui-labels.js?v=20261203a"></script>
+  <script src="/web/js/net-guard.js?v=2"></script>
+  <link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+  <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+  <link rel="stylesheet" href="/web/css/energy.css?v=145">
+  <script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+  <script defer src="/web/js/novira.js?v=20261212b"></script>
+  <script defer src="/web/js/energy.js?v=145"></script>
+</head>
+<body id="energyPage">
+<main id="horizon">
+  <section class="sky" aria-label="精力时刻">
+    <canvas id="landscape" aria-hidden="true"></canvas>
+    <section class="caption">
+      <h1>昼夜地平线 <small>HORIZON</small></h1>
+      <time id="clock">--:--</time>
+      <p><span id="phase">读取中</span><span><span id="targetLabel">目标精力</span>　<b id="level">—</b></span></p>
+    </section>
+  </section>
+  <div id="feedback" hidden><span role="status" id="message"></span><button id="retry" hidden>重试</button><button id="discard" hidden>重新读取</button></div>
+  <fieldset id="controls" disabled>
+    <section aria-labelledby="dailyTitle">
+      <div class="line"><h2 id="dailyTitle">全天节律</h2><span id="guide">左右看时刻，上下调精力</span></div>
+      <svg id="columns" role="img" aria-label="各小时目标精力"></svg>
+      <div class="rhythm-tools">
+        <label>选择时刻<select id="hour"></select></label>
+        <label>目标精力<input type="number" id="point" min="0" max="100" step="0.1" inputmode="decimal"></label>
+        <button id="now" class="flat">回到此刻</button>
+        <button id="reset" class="flat">恢复默认曲线</button>
+      </div>
+    </section>
+    <section class="block">
+      <div class="current">
+        <div>
+          <h2>此刻精力　<time id="currentTime"></time></h2>
+          <div class="reading"><b id="value">—</b><span>/ 100</span><span id="state"></span></div>
+        </div>
+        <div class="adjust">
+          <label for="range" id="adjustLabel">调整当前精力</label>
+          <input type="range" id="range" min="0" max="100" step="0.1">
+          <input type="number" id="exact" min="0" max="100" step="0.1" inputmode="decimal" aria-label="当前精力精确数值">
+          <button class="apply" id="apply">应用精力</button>
+        </div>
+      </div>
+      <dl>
+        <div><dt>此刻目标</dt><dd id="target">—</dd></div>
+        <div><dt>与目标相差</dt><dd id="diff">—</dd></div>
+        <div><dt>每聊一句消耗</dt><dd id="cost">—</dd></div>
+        <div><dt>精力恢复</dt><dd>向目标靠拢</dd></div>
+        <div><dt>上次更新</dt><dd id="updated">—</dd></div>
+      </dl>
+      <details id="hintBox" hidden><summary>状态说明</summary><p id="hint"></p></details>
+    </section>
+    <section class="block">
+      <div class="line"><h2>作息</h2><span id="duration"></span></div>
+      <div id="modes"></div>
+      <div class="fields">
+        <label>起床<select id="wake"></select></label>
+        <label>睡觉<select id="sleep"></select></label>
+        <div class="nap">
+          <label><input id="nap" type="checkbox">午休</label>
+          <div><select id="napStart" aria-label="午休开始"></select><select id="napLength" aria-label="午休时长"></select></div>
+        </div>
+      </div>
+      <div class="bottom"><span id="scheduleNote">应用作息会重新生成全天节律</span><button class="flat" id="cancel" hidden>取消预览</button><button id="applySchedule">应用作息</button></div>
+    </section>
+  </fieldset>
+</main>
+</body>
+</html>

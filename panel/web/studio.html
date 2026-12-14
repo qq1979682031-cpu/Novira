@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.remove('nocturne-pending')},2600);
+</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>画室 · 星芽</title>
+<style>
+  :root{--bg:#0a0e15;--panel:#0f1622;--line:#1c2839;--text:#e7eefb;--muted:#8ba0bb;
+    --dim:#5f748f;--accent:#48d6b0;--accent2:#5aa9ff;--danger:#ff6b81}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:1480px;margin:0 auto;padding:22px 24px 60px}
+  .head{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+  .head h1{font-size:19px;margin:0;font-weight:650}
+  .head .sub{color:var(--dim);font-size:13px}
+  .head .back{margin-left:auto;color:var(--muted);font-size:13px;text-decoration:none}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:18px}
+  .panel h2{font-size:14px;margin:0 0 4px;font-weight:650}
+  .panel .hint{color:var(--dim);font-size:12.5px;margin:0 0 14px}
+  .form{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label{font-size:12.5px;color:var(--muted)}
+  .field input[type=text],.field input[type=password]{background:#0d1520;border:1px solid var(--line);
+    border-radius:9px;padding:9px 11px;color:var(--text);font-size:13.5px;outline:none;font-family:inherit}
+  .field input:focus{border-color:#2a4a6b}
+  .switch-row{display:flex;align-items:center;gap:10px;font-size:13.5px;color:#d5e3f5}
+  .switch{appearance:none;width:46px;height:24px;border-radius:999px;background:rgba(120,160,220,.22);
+    position:relative;cursor:pointer;border:1px solid var(--line);transition:.18s}
+  .switch::after{content:"";position:absolute;left:3px;top:2.5px;width:17px;height:17px;border-radius:50%;
+    background:#8da6c4;transition:.18s}
+  .switch:checked{background:rgba(95,182,255,.4);border-color:rgba(127,208,255,.6)}
+  .switch:checked::after{left:24px;background:#7fd0ff;box-shadow:0 0 10px rgba(127,208,255,.8)}
+  .actions{display:flex;gap:10px;align-items:center;margin-top:14px}
+  .actions button{background:#101a27;border:1px solid var(--line);color:var(--muted);
+    border-radius:10px;padding:9px 16px;font-size:13px;cursor:pointer}
+  .actions button.primary{background:var(--accent);color:#04241c;border:0;font-weight:600}
+  .actions .msg{font-size:12.5px;color:var(--dim)}
+  .actions .msg.ok{color:var(--accent)}
+  .actions .msg.err{color:var(--danger)}
+  .anchor{display:flex;gap:14px;align-items:center}
+  .anchor img{width:74px;height:74px;object-fit:cover;border-radius:10px;border:1px solid #223148}
+  .anchor .t{font-size:13.5px;color:#d5e3f5}
+  .anchor .d{font-size:12.5px;color:var(--dim);margin-top:3px}
+  .tools{position:sticky;top:0;z-index:5;padding:10px 0 14px;
+    background:linear-gradient(var(--bg) 70%,rgba(10,14,21,.86));
+    border-bottom:1px solid var(--line);margin-bottom:18px}
+  .searchrow{display:flex;gap:10px;align-items:center}
+  .searchrow input{flex:1;background:#0d1520;border:1px solid var(--line);border-radius:10px;
+    padding:11px 14px;color:var(--text);font-size:14px;outline:none}
+  .searchrow button{background:var(--accent);color:#04241c;border:0;border-radius:10px;
+    padding:11px 18px;font-size:14px;font-weight:600;cursor:pointer}
+  .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    transition:.18s;display:flex;flex-direction:column;cursor:zoom-in}
+  .card:hover{transform:translateY(-2px);border-color:#27405c}
+  .thumb{position:relative;aspect-ratio:1/1;background:#0b111a;overflow:hidden}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .chip{position:absolute;left:8px;top:8px;background:rgba(6,14,22,.82);
+    border:1px solid rgba(90,169,255,.35);color:#bcd9ff;border-radius:8px;padding:2px 8px;font-size:11.5px}
+  .del{position:absolute;right:8px;top:8px;background:rgba(6,14,22,.86);border:1px solid #5a2430;
+    color:#ffb3bd;border-radius:8px;padding:3px 9px;font-size:12px;cursor:pointer;opacity:0;transition:.15s}
+  .card:hover .del{opacity:1}
+  .del:hover{background:#2a1218}
+  .del.armed{background:#3a1520;border-color:#ff6b81;color:#ffd3da;opacity:1}
+  .body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:7px;flex:1}
+  .cap{font-size:12.5px;line-height:1.55;color:#d5e3f5;display:-webkit-box;
+    -webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .cap.empty{color:var(--dim)}
+  .empty{padding:60px 10px;text-align:center;color:var(--dim);font-size:14px}
+  .viewer{position:fixed;inset:0;background:rgba(3,7,12,.86);display:none;
+    align-items:center;justify-content:center;z-index:60;padding:24px}
+  .viewer.on{display:flex}
+  .viewer img{max-width:min(94vw,1100px);max-height:88vh;border-radius:14px;border:1px solid #223148}
+</style>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>画室</h1>
+    <span class="sub" id="sub"></span>
+    
+  </div>
+
+  <section class="panel">
+    <h2>画室设置</h2>
+    <p class="hint">开着、并且填了 API Key 她才会画；关掉或没 Key，她手上就没有画图这个工具。</p>
+    <div class="form">
+      <div class="field">
+        <label>画室开关</label>
+        <div class="switch-row"><input type="checkbox" id="enabled" class="switch"><span id="enabledText">开</span></div>
+      </div>
+      <div class="field">
+        <label>API Key
+          <span id="keyState" style="color:var(--dim)"></span>
+          <button type="button" id="showKey" style="margin-left:8px;background:#101a27;border:1px solid var(--line);
+            color:var(--muted);border-radius:7px;padding:1px 8px;font-size:11.5px;cursor:pointer">显示</button>
+        </label>
+        <input type="password" id="apiKey" placeholder="粘贴新 Key；留空=不改" autocomplete="off">
+        <div id="keyPreview" style="font-size:11.5px;color:var(--dim);word-break:break-all"></div>
+      </div>
+      <div class="field">
+        <label>接口地址</label>
+        <input type="text" id="baseUrl" placeholder="https://api.openai.com/v1">
+      </div>
+      <div class="field">
+        <label>模型名</label>
+        <input type="text" id="model" placeholder="gpt-image-2.5-flare">
+      </div>
+      <div class="field">
+        <label>代理（可留空，自动读系统代理）</label>
+        <input type="text" id="proxy" placeholder="127.0.0.1:7897">
+      </div>
+    </div>
+    <div class="actions">
+      <button class="primary" id="save">保存</button>
+      <button id="clearKey" type="button">清空 Key</button>
+      <span class="msg" id="msg"></span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>她的人脸参考图</h2>
+    <p class="hint">画她自己的时候会带上这张，脸才稳定。换一张：选图上传即可。</p>
+    <div class="anchor">
+      <img id="anchorImg" alt="她的人脸参考图" hidden>
+      <div>
+        <div class="t" id="anchorText">还没有设置</div>
+        <div class="d">建议正脸、光线均匀、只有她一个人。</div>
+      </div>
+      <div style="margin-left:auto">
+        <input type="file" id="anchorFile" accept="image/*" hidden>
+        <button type="button" id="anchorPick">选择图片上传</button>
+        <button type="button" id="anchorClear" hidden>取消人脸参考</button>
+      </div>
+    </div>
+    <div class="actions"><span class="msg" id="anchorMsg"></span></div>
+  </section>
+
+  <div class="tools">
+    <div class="searchrow">
+      <input id="q" placeholder="搜提示词：窗边 / 尾巴 / 自拍…">
+      <button id="go">搜索</button>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" style="display:none">还没有画过。让她画一张，这里就会出现。</div>
+</div>
+
+<div class="viewer" id="viewer"><img id="viewerImg" alt=""></div>
+
+<script>
+const grid = document.getElementById('grid');
+const empty = document.getElementById('empty');
+const sub = document.getElementById('sub');
+const q = document.getElementById('q');
+const viewer = document.getElementById('viewer');
+const viewerImg = document.getElementById('viewerImg');
+const msg = document.getElementById('msg');
+let all = [];
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function say(text, ok){ msg.textContent = text; msg.className = 'msg ' + (ok ? 'ok' : 'err'); }
+
+async function loadConfig(){
+  try{
+    const d = await (await fetch('/api/studio/config', {cache:'no-store'})).json();
+    document.getElementById('enabled').checked = !!d.enabled;
+    document.getElementById('enabledText').textContent = d.enabled ? '开' : '关';
+    document.getElementById('apiKey').value = '';
+    document.getElementById('apiKey').placeholder = d.has_key ? ('已填写（' + d.key_tail + '），留空不改') : '还没填，粘贴 Key';
+    document.getElementById('keyState').textContent = d.has_key ? '已设置' : '未设置';
+    document.getElementById('baseUrl').value = d.base_url || '';
+    document.getElementById('model').value = d.model || '';
+    document.getElementById('proxy').value = d.proxy || '';
+  }catch(e){ say('读取配置失败：' + e.message, false); }
+}
+
+async function saveConfig(){
+  const payload = {
+    enabled: document.getElementById('enabled').checked,
+    base_url: document.getElementById('baseUrl').value.trim(),
+    model: document.getElementById('model').value.trim(),
+    proxy: document.getElementById('proxy').value.trim(),
+  };
+  const key = document.getElementById('apiKey').value.trim();
+  if (key) payload.api_key = key;
+  try{
+    const r = await fetch('/api/studio/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+    const d = await r.json();
+    if (r.ok && d.ok) { say('已保存。' + (key ? '（Key 已更新，重载插件后生效）' : ''), true); loadConfig(); }
+    else say('没保存成功', false);
+  }catch(e){ say('保存失败：' + e.message, false); }
+}
+
+async function loadAnchor(){
+  try{
+    const d = await (await fetch('/api/studio/anchor', {cache:'no-store'})).json();
+    const img = document.getElementById('anchorImg');
+    if (d && (d.thumb || d.url)) {
+      img.src = d.thumb || (d.url + '&w=200&t=' + Date.now());
+      img.hidden = false;
+      document.getElementById('anchorText').textContent = '当前锚图';
+      document.getElementById('anchorClear').hidden = false;
+    } else {
+      img.hidden = true;
+      document.getElementById('anchorText').textContent = '还没有设置';
+      document.getElementById('anchorClear').hidden = true;
+    }
+  }catch(e){}
+}
+
+async function uploadAnchor(file){
+  const fd = new FormData();
+  fd.append('file', file);
+  const box = document.getElementById('anchorMsg');
+  box.className = 'msg';
+  box.textContent = '上传中…';
+  try{
+    const r = await fetch('/api/studio/anchor', {method:'POST', body: fd});
+    const d = await r.json();
+    if (r.ok && d.ok) { box.className = 'msg ok'; box.textContent = '已换成新的人脸参考图。'; loadAnchor(); }
+    else { box.className = 'msg err'; box.textContent = '上传失败'; }
+  }catch(e){ box.className = 'msg err'; box.textContent = '上传失败：' + e.message; }
+}
+
+async function clearAnchor(){
+  const box = document.getElementById('anchorMsg');
+  box.className = 'msg';
+  box.textContent = '正在取消…';
+  try{
+    const r = await fetch('/api/studio/anchor', {method:'DELETE'});
+    const d = await r.json();
+    if (r.ok && d.ok) {
+      box.className = 'msg ok';
+      box.textContent = d.cleared ? '已取消人脸参考。' : '本来就没有人脸参考。';
+      loadAnchor();
+    } else {
+      box.className = 'msg err';
+      box.textContent = '取消失败';
+    }
+  }catch(e){ box.className = 'msg err'; box.textContent = '取消失败：' + e.message; }
+}
+
+function render(){
+  const kw = q.value.trim().toLowerCase();
+  const items = kw ? all.filter(it => (it.prompt||'').toLowerCase().includes(kw) || (it.time||'').includes(kw)) : all;
+  grid.innerHTML = '';
+  empty.style.display = items.length ? 'none' : 'block';
+  sub.textContent = all.length ? ('共 ' + all.length + ' 张' + (kw ? ('，匹配 ' + items.length) : '')) : '';
+  for (const it of items) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const thumb = document.createElement('div');
+    thumb.className = 'thumb';
+    const img = document.createElement('img');
+    img.src = it.thumb || (it.url + '&w=480');
+    img.alt = it.prompt || '生成的图';
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = it.time || '';
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'del';
+    del.textContent = '删除';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!del.classList.contains('armed')) {
+        del.classList.add('armed');
+        del.textContent = '确认删除';
+        setTimeout(() => { del.classList.remove('armed'); del.textContent = '删除'; }, 4000);
+        return;
+      }
+      del.disabled = true;
+      del.textContent = '删除中…';
+      fetch('/api/studio/delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name: it.name}),
+      })
+        .then((r) => r.json().then((d) => ({ok: r.ok && d.ok, d})))
+        .then((res) => {
+          if (res.ok) {
+            all = all.filter((x) => x.name !== it.name);
+            render();
+          } else {
+            del.disabled = false;
+            del.textContent = '删除';
+            del.classList.remove('armed');
+          }
+        })
+        .catch(() => { del.disabled = false; del.classList.remove('armed'); });
+    });
+    thumb.append(img, chip, del);
+    const body = document.createElement('div');
+    body.className = 'body';
+    const cap = document.createElement('div');
+    cap.className = 'cap' + (it.prompt ? '' : ' empty');
+    cap.textContent = it.prompt || '（这张没有记录提示词）';
+    body.append(cap);
+    card.append(thumb, body);
+    card.addEventListener('click', () => { viewerImg.src = it.thumb || it.url; viewer.classList.add('on'); });
+    grid.append(card);
+  }
+}
+
+async function loadItems(){
+  try{
+    const d = await (await fetch('/api/studio/items', {cache:'no-store'})).json();
+    all = (d && d.items) || [];
+    render();
+  }catch(e){
+    empty.style.display = 'block';
+    empty.textContent = '读取失败：' + e.message;
+  }
+}
+
+document.getElementById('enabled').addEventListener('change', (e) => {
+  document.getElementById('enabledText').textContent = e.target.checked ? '开' : '关';
+});
+document.getElementById('save').addEventListener('click', saveConfig);
+document.getElementById('clearKey').addEventListener('click', async () => {
+  if (!window.__clearArmed) { window.__clearArmed = true; say('再点一次「清空 Key」确认', false); setTimeout(() => { window.__clearArmed = false; }, 4000); return; }
+  window.__clearArmed = false;
+  await fetch('/api/studio/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({clear_key: true})});
+  say('Key 已清空。', true);
+  loadConfig();
+});
+document.getElementById('anchorPick').addEventListener('click', () => document.getElementById('anchorFile').click());
+document.getElementById('anchorClear').addEventListener('click', clearAnchor);
+document.getElementById('anchorFile').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (f) uploadAnchor(f);
+});
+q.addEventListener('input', render);
+document.getElementById('go').addEventListener('click', render);
+viewer.addEventListener('click', () => viewer.classList.remove('on'));
+let keyVisible = false;
+document.getElementById('showKey').addEventListener('click', async () => {
+  const box = document.getElementById('apiKey');
+  const btn = document.getElementById('showKey');
+  if (keyVisible) {
+    box.value = '';
+    box.type = 'password';
+    btn.textContent = '显示';
+    keyVisible = false;
+    return;
+  }
+  try {
+    const d = await (await fetch('/api/studio/config?reveal=1', {cache:'no-store'})).json();
+    if (d.full_key) {
+      box.value = d.full_key;
+      box.type = 'text';
+      btn.textContent = '隐藏';
+      keyVisible = true;
+    } else {
+      box.placeholder = '还没有填过 Key';
+    }
+  } catch (e) {}
+});
+
+loadConfig(); loadAnchor(); loadItems();
+</script>
+</body>
+</html>

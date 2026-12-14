@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<meta charset="utf-8"><script src="/web/js/net-guard.js?v=1"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星芽 · 更新日志</title>
+<style>
+:root{--bg:#05080f;--ink:#e6efff;--dim:#7f96b6;--faint:#4d647f;--line:rgba(96,140,200,.18);--glow:#7fd0ff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:30px 26px 70px;color:var(--ink);
+  font:14px/1.75 "Microsoft YaHei",system-ui,sans-serif;
+  background:radial-gradient(1100px 700px at 74% -10%,#101f3c 0%,#070c16 46%,#04070d 100%)}
+.wrap{max-width:1000px;margin:0 auto}
+header{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+h1{margin:0;font:300 22px/1.2 "Microsoft YaHei",sans-serif;letter-spacing:.06em;color:#e6f1ff}
+header a{color:var(--glow);text-decoration:none;font-size:12px;margin-left:auto}
+.sub{color:var(--dim);font-size:12px;margin:0 0 24px}
+.spine{position:relative;padding-left:26px}
+.spine::before{content:"";position:absolute;left:6px;top:6px;bottom:6px;width:1px;
+  background:linear-gradient(180deg,rgba(127,208,255,.45),rgba(127,208,255,.05))}
+.day{margin-bottom:30px}
+.day-head{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+.day-date{font:500 13px/1 ui-monospace,"Cascadia Mono",monospace;color:#8fb8e8;letter-spacing:.08em}
+.day-dot{position:absolute;left:2px;width:9px;height:9px;border-radius:50%;background:var(--glow);
+  box-shadow:0 0 12px rgba(127,208,255,.7);margin-top:6px}
+.entry{position:relative;background:rgba(12,20,36,.66);border:1px solid var(--line);border-radius:13px;
+  padding:16px 18px;margin:0 0 12px}
+.entry h2{margin:0 0 10px;font:600 13px/1.4 "Microsoft YaHei",sans-serif;color:#dcebff;letter-spacing:.04em}
+.entry ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px}
+.entry li{position:relative;padding-left:16px;font-size:13px;line-height:1.8;color:#b9cde8}
+.entry li::before{content:"";position:absolute;left:2px;top:11px;width:5px;height:5px;border-radius:50%;
+  background:rgba(127,208,255,.55)}
+.empty{color:var(--faint);font-size:13px}
+.verb-pill{display:inline-block;min-width:34px;padding:0 6px;margin-right:8px;border-radius:4px;
+  font-size:12px;background:rgba(127,208,255,.13);border:1px solid rgba(127,208,255,.28);color:#9bd8ff}
+.obj{color:#e6f1ff;font-weight:600}
+.fact{color:var(--dim)}
+  .entry-section { margin: 10px 0 2px; }
+  .entry-section h3 { margin: 0 0 6px; font-size: 12px; color: #8fb4e0; letter-spacing: .08em; font-weight: 600; }
+</style>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>更新日志</h1>
+    
+  </header>
+  <p class="sub" id="sub">读取中…</p>
+  <div class="spine" id="spine"></div>
+</div>
+<script>
+(() => {
+  const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+  function renderItem(x) {
+    const s = String(x ?? '');
+    const m = s.match(/^([^·]{1,6})\s*·\s*([^—]{1,40})——\s*(.*)$/);
+    if (!m) return `<li>${esc(s)}</li>`;
+    return `<li><span class="verb-pill">${esc(m[1].trim())}</span>`
+      + `<span class="obj">${esc(m[2].trim())}</span>`
+      + `<span class="fact"> —— ${esc(m[3].trim())}</span></li>`;
+  }
+
+  async function load() {
+    const box = document.getElementById('spine');
+    try {
+      const d = await (await fetch('/web/changelog.json?t=' + Date.now(), {cache: 'no-store'})).json();
+      const entries = d.entries || [];
+      if (!entries.length) { box.innerHTML = '<p class="empty">还没有记录。</p>'; return; }
+      let version = '';
+      try {
+        const st = await (await fetch('/api/status', {cache: 'no-store'})).json();
+        version = st.version ? ` · 当前版本 v${st.version}` : '';
+      } catch (e) {}
+      const days = new Map();
+      for (const e of entries) {
+        if (!days.has(e.date)) days.set(e.date, []);
+        days.get(e.date).push(e);
+      }
+      document.getElementById('sub').textContent =
+        `${entries.length} 条改动 · ${days.size} 天 · 最后更新 ${d.updated || '—'}${version}`;
+      box.innerHTML = Array.from(days.entries()).map(([date, list]) => `
+        <section class="day">
+          <div class="day-head"><span class="day-dot"></span><span class="day-date">${esc(date)}</span></div>
+          ${list.map((e) => `
+            <article class="entry">
+              <h2>${esc(e.title)}</h2>
+              ${(e.sections || []).map((sec) => `
+                <div class="entry-section">
+                  <h3>${esc(sec.name)}</h3>
+                  <ul>${(sec.items || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+                </div>`).join('')}
+              ${(e.items || []).length && !(e.sections || []).length
+                ? `<ul>${e.items.map((x) => renderItem(x)).join('')}</ul>` : ''}
+            </article>`).join('')}
+        </section>`).join('');
+    } catch (err) {
+      box.innerHTML = `<p class="empty">读取失败：${esc(err)}</p>`;
+    }
+  }
+  load();
+})();
+</script>
+<script src="/web/js/brand.js?v=1"></script>
+</body>
+</html>

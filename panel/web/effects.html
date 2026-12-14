@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>外观 · 星芽</title>
+<style>html{background:#0a0e16;color:#eee}</style></head>
+<body><script>
+const target=new URL('/', location.href);
+target.searchParams.set('appearance','open');
+const session=new URL(location.href).searchParams.get('__nebula_embed');
+if(session) target.searchParams.set('__nebula_embed',session);
+location.replace(target);
+</script></body></html>

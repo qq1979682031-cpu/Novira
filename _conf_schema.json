@@ -1,0 +1,564 @@
+{
+  "enabled": {
+    "type": "bool",
+    "description": "启用长期记忆",
+    "default": true
+  },
+  "coexist_mode": {
+    "type": "string",
+    "description": "插件共存 · 工作模式",
+    "options": [
+      "完整模式",
+      "自由组合",
+      "插件共存"
+    ],
+    "default": "完整模式"
+  },
+  "coexist_history": {
+    "type": "bool",
+    "description": "插件共存 · 同步外部对话",
+    "hint": "保留本人私聊原文，供日记、约定和主动联系参考。仅收录发送成功的文字。",
+    "default": true
+  },
+  "coexist_memory": {
+    "type": "bool",
+    "description": "插件共存 · 向外部回复提供记忆",
+    "hint": "按记忆设置检索，包含人物背景和日记。不会替换对方的人设。",
+    "default": true
+  },
+  "coexist_record": {
+    "type": "bool",
+    "description": "插件共存 · 从聊天提取长期记忆",
+    "hint": "同时遵守记忆提取页的开关。关闭后仍可单独学习相处方式。",
+    "default": true
+  },
+  "coexist_learning": {
+    "type": "bool",
+    "description": "插件共存 · 关闭记忆提取时继续相处学习",
+    "hint": "需已开启相处学习。仅处理新对话，沿用后台用量限制。",
+    "default": false
+  },
+  "coexist_interaction": {
+    "type": "bool",
+    "description": "插件共存 · 向外部回复提供相处要求",
+    "hint": "按已生效的要求与经验提供上下文。",
+    "default": true
+  },
+  "coexist_mood": {
+    "type": "bool",
+    "description": "插件共存 · 让外部对话影响心情",
+    "hint": "根据本人说的话更新情绪，按聊天偏好传递给回复方。",
+    "default": true
+  },
+  "coexist_energy": {
+    "type": "bool",
+    "description": "插件共存 · 聊天消耗精力",
+    "hint": "每轮只扣一次。共存时按聊天偏好提供精力状态，作息曲线继续运转。",
+    "default": true
+  },
+  "coexist_promises": {
+    "type": "bool",
+    "description": "插件共存 · 跟进愿望与约定",
+    "hint": "用本人原话判断是否兑现，共存时可结合已同步的前文。",
+    "default": true
+  },
+  "coexist_proactive": {
+    "type": "bool",
+    "description": "插件共存 · 允许星芽主动联系",
+    "hint": "还需在主动消息中启用。交给其他插件时可关闭，避免重复联系。",
+    "default": true
+  },
+  "coexist_voice": {
+    "type": "bool",
+    "description": "插件共存 · 提供语音工具",
+    "hint": "仅控制星芽自己的语音工具。",
+    "default": true
+  },
+  "coexist_draw": {
+    "type": "bool",
+    "description": "插件共存 · 提供绘图工具",
+    "hint": "画室已配置时生效。",
+    "default": true
+  },
+  "coexist_meme": {
+    "type": "bool",
+    "description": "插件共存 · 提供表情与图片工具",
+    "hint": "包括查找、发送和收藏，其他插件的同名工具不受影响。",
+    "default": true
+  },
+  "inject_core": {
+    "type": "bool",
+    "description": "每轮固定注入核心/锁定记忆",
+    "default": true
+  },
+  "inject_recall": {
+    "type": "bool",
+    "description": "按当前消息检索相关记忆并注入",
+    "default": true
+  },
+  "recall_top_k": {
+    "type": "int",
+    "description": "每次最多注入几条相关记忆",
+    "default": 5
+  },
+  "db_path": {
+    "type": "string",
+    "description": "记忆数据库路径",
+    "default": ""
+  },
+  "auto_extract": {
+    "type": "bool",
+    "description": "聊完自动抽取记忆",
+    "default": true
+  },
+  "extract_min_turns": {
+    "type": "int",
+    "description": "累计多少轮后抽取",
+    "default": 3
+  },
+  "extract_idle_seconds": {
+    "type": "int",
+    "description": "安静多少秒后抽取",
+    "default": 120
+  },
+  "proactive_recall": {
+    "type": "bool",
+    "description": "偶尔递一条旧事，让她自己决定要不要提",
+    "default": true
+  },
+  "proactive_days": {
+    "type": "int",
+    "description": "超过多少天没回想的记忆算旧事",
+    "default": 7
+  },
+  "meme_archive_days": {
+    "type": "int",
+    "description": "梗的保留天数（比普通记忆长）",
+    "default": 365
+  },
+  "inject_diary": {
+    "type": "bool",
+    "description": "提到具体日期时，自动查那天的日记",
+    "default": true
+  },
+  "pending_expire_days": {
+    "type": "int",
+    "description": "待整理超过多少天没审自动清掉",
+    "default": 7
+  },
+  "diary_nudge": {
+    "type": "bool",
+    "description": "晚上提醒她可以写日记，不强制",
+    "default": true
+  },
+  "eval_enabled": {
+    "type": "bool",
+    "description": "启用记忆评估与新生命周期；关闭后停止新评估，但已有 review/pending/archived 仍隔离",
+    "default": true
+  },
+  "semantic_enabled": {
+    "type": "bool",
+    "description": "启用本地 BGE 语义候选；失败回退关键词",
+    "default": true
+  },
+  "semantic_url": {
+    "type": "string",
+    "description": "本地 BGE 服务地址",
+    "default": "http://127.0.0.1:6193"
+  },
+  "semantic_min_score": {
+    "type": "float",
+    "description": "BGE 候选最低分；低于则只走关键词",
+    "default": 0.58
+  },
+  "semantic_margin": {
+    "type": "float",
+    "description": "单一事件判定所需的候选分差；普通相关记忆不按分差清空",
+    "default": 0.02
+  },
+  "diag_enabled": {
+    "type": "bool",
+    "description": "写有界召回诊断日志（不含完整聊天）",
+    "default": true
+  },
+  "behavior_mode": {
+    "type": "string",
+    "description": "相处调整模式：默认 assist；off 关闭，shadow 仅观察，assist 执行已确认的相处要求。",
+    "default": "assist"
+  },
+  "experience_enabled": {
+    "description": "默认开启相处学习：结合人设与真实对话形成有来源的理解，不覆盖人格设定。",
+    "type": "bool",
+    "default": true
+  },
+  "experience_persona_id": {
+    "description": "相处理解身份覆盖项；留空跟随当前选中人设，修改人设会按来源指纹隔离。",
+    "type": "string",
+    "default": ""
+  },
+  "contact_events_enabled": {
+    "type": "bool",
+    "default": false,
+    "description": "有具体事情时产生联系机会；不等于自动发送"
+  },
+  "automatic_memory_processing": {
+    "type": "bool",
+    "description": "自动绑定原消息凭证、保留失败任务并后台重处理",
+    "default": true
+  },
+  "automatic_repair_daily_limit": {
+    "type": "int",
+    "description": "额外自动重处理每天最多调用次数（0关闭；程序最高24；每项最多2次，记录实际usage；正常抽取不占此限额）",
+    "default": 24
+  },
+  "dialogue_learning_enabled": {
+    "type": "bool",
+    "description": "独立判断对话风格、专属词义和互动理解；不改写人格",
+    "default": true
+  },
+  "dialogue_learning_daily_limit": {
+    "type": "int",
+    "description": "独立学习每天额外模型请求上限（0关闭额外调用；最高24；每批最多2次）",
+    "default": 12
+  },
+  "source_ledger_enabled": {
+    "description": "来源与处理台账：记录原话、任务、尝试及产物；关闭后停止台账写入，不改变已有记忆隔离。",
+    "type": "bool",
+    "default": true
+  },
+  "budget_enabled": {
+    "type": "bool",
+    "default": true,
+    "description": "记忆模型预算：关闭会暂停抽取/学习/修复及故事生成的付费请求，保留读取及原有隔离"
+  },
+  "budget_daily_tokens": {
+    "type": "int",
+    "default": 200000,
+    "description": "记忆后台每日保守token额度，包含未知与在途预留；输入为估算，不是账号费用硬上限"
+  },
+  "budget_daily_calls": {
+    "type": "int",
+    "default": 60,
+    "description": "记忆后台每日共享请求次数上限"
+  },
+  "budget_extract_calls": {
+    "type": "int",
+    "default": 40,
+    "description": "普通抽取每日次数上限"
+  },
+  "budget_learning_calls": {
+    "type": "int",
+    "default": 12,
+    "description": "学习每日次数上限，同时受原学习次数限制"
+  },
+  "budget_repair_calls": {
+    "type": "int",
+    "default": 24,
+    "description": "修复每日次数上限，同时受原修复次数限制"
+  },
+  "budget_story_calls": {
+    "type": "int",
+    "default": 4,
+    "description": "用户主动请求故事时的每日次数上限；与抽取/学习/修复共用原每日token和总次数，不新增后台定时调用"
+  },
+  "affect_mode": {
+    "type": "string",
+    "default": "assist",
+    "options": [
+      "off",
+      "shadow",
+      "assist"
+    ],
+    "description": "七情模式：默认 assist；shadow 仅观察，assist 提供受总预算约束的情绪背景和可选联系理由，不改变人格、权限或强制联系。"
+  },
+  "framework_hook_enabled": {
+    "type": "bool",
+    "default": false,
+    "description": "让 AstrBot 自己的 LLM 管线也走记忆注入（三条 on_llm_request 钩子）。关着时这些钩子只记一行日志，回复完全由 reply_handler 接管。这里显示的是初值，真正生效的是配置文件里的值；和代码不一致时自检会报「配置镜像」。"
+  },
+  "maintenance_enabled": {
+    "type": "bool",
+    "default": true,
+    "description": "每小时维护：归档旧记忆、合并重复、清理过期待整理。关掉后这些都不会自动做。"
+  },
+  "archive_after_days": {
+    "type": "int",
+    "default": 90,
+    "description": "多少天没被想起的记忆允许自动归档。"
+  },
+  "min_hits_before_archive": {
+    "type": "int",
+    "default": 3,
+    "description": "被想起次数低于这个数才允许归档；够热的记忆不归档。"
+  },
+  "memory_injection_max_chars": {
+    "type": "int",
+    "default": 2400,
+    "description": "一轮最多塞多少字记忆进 prompt，超了按优先级丢。这直接决定 prompt 里记忆能占多大。"
+  },
+  "group_record_enabled": {
+    "type": "bool",
+    "default": false,
+    "description": "群聊里是否记录「谁说了什么」。关着时群里的发言不进记忆。"
+  },
+  "owner_id": {
+    "type": "string",
+    "default": "",
+    "description": "填写你自己的 QQ 号，便于在群聊中区分你和其他成员。"
+  },
+  "group_reply_mode": {
+    "type": "string",
+    "default": "smart",
+    "enum": [
+      "mention",
+      "ask",
+      "smart"
+    ],
+    "description": "群里什么时候接话：mention 只认 @ 和名字；ask 问句也接（默认）；smart 加上刚聊过 5 分钟内也接。"
+  },
+  "group_names": {
+    "type": "string",
+    "default": "",
+    "description": "群里叫她什么算点她名，用逗号隔开（例如：小芽,芽芽）。留空＝只认 @。"
+  },
+  "persona_id": {
+    "type": "string",
+    "default": "",
+    "description": "她当前用的人格 ID，七情关联靠它区分「谁的情绪」。改名后旧情绪记录会对不上。"
+  },
+  "timezone": {
+    "type": "string",
+    "default": "Asia/Shanghai",
+    "description": "抽取记忆时告诉模型的时区。"
+  },
+  "time_gap_hint_seconds": {
+    "type": "int",
+    "default": 7200,
+    "description": "你们隔了多久没说话，才会在 prompt 里提示「隔了多久」。单位秒。"
+  },
+  "owner_always_close": {
+    "type": "bool",
+    "default": true,
+    "description": "本人直接算满熟悉度，不按聊天条数算"
+  },
+  "fam_total_1": {
+    "type": "int",
+    "default": 15,
+    "description": "熟悉度 1 级：至少多少条关于他的记忆"
+  },
+  "fam_days_1": {
+    "type": "int",
+    "default": 1,
+    "description": "熟悉度 1 级：至少相处多少天"
+  },
+  "fam_total_2": {
+    "type": "int",
+    "default": 60,
+    "description": "熟悉度 2 级：至少多少条"
+  },
+  "fam_days_2": {
+    "type": "int",
+    "default": 3,
+    "description": "熟悉度 2 级：至少多少天"
+  },
+  "fam_total_3": {
+    "type": "int",
+    "default": 150,
+    "description": "熟悉度 3 级：至少多少条"
+  },
+  "fam_days_3": {
+    "type": "int",
+    "default": 7,
+    "description": "熟悉度 3 级：至少多少天"
+  },
+  "fam_total_4": {
+    "type": "int",
+    "default": 300,
+    "description": "熟悉度 4 级：至少多少条"
+  },
+  "fam_days_4": {
+    "type": "int",
+    "default": 10,
+    "description": "熟悉度 4 级：至少多少天"
+  },
+  "fam_total_5": {
+    "type": "int",
+    "default": 800,
+    "description": "熟悉度 5 级：至少多少条"
+  },
+  "fam_days_5": {
+    "type": "int",
+    "default": 21,
+    "description": "熟悉度 5 级：至少多少天"
+  },
+  "busy_pause_proactive": {
+    "type": "bool",
+    "default": true,
+    "description": "他说在忙时，主动消息与追问一起暂停，到点自动恢复。"
+  },
+  "background_provider_id": {
+    "type": "string",
+    "default": "",
+    "description": "后台文本模型 ID；留空跟随 AstrBot 已选文本模型，不按模型名称猜测。"
+  },
+  "bot_id": {
+    "type": "string",
+    "default": "",
+    "description": "机器人自身的 QQ 账号；启动桥接与日记使用，不是主人的账号。"
+  },
+  "owner_label": {
+    "type": "string",
+    "default": "",
+    "description": "她怎么称呼本人（如「主人」「你」）。留空按「对方」处理。"
+  },
+  "draw_enabled": {
+    "type": "bool",
+    "default": true,
+    "description": "画室开关：关掉就不能画图"
+  },
+  "draw_api_key": {
+    "type": "string",
+    "default": "",
+    "description": "画图 API Key：留空=不能画；填上就能画"
+  },
+  "draw_base_url": {
+    "type": "string",
+    "default": "https://api.openai.com/v1",
+    "description": "画图接口地址，用中转就改成中转地址"
+  },
+  "draw_model": {
+    "type": "string",
+    "default": "gpt-image-1",
+    "description": "画图模型名"
+  },
+  "draw_size": {
+    "type": "string",
+    "default": "1024x1024",
+    "description": "出图尺寸"
+  },
+  "draw_face_ref": {
+    "type": "string",
+    "default": "",
+    "description": "她的人脸锚图路径：画她本人时用作参考，留空=不用"
+  },
+  "draw_proxy": {
+    "type": "string",
+    "default": "",
+    "description": "画图走哪个代理（如 127.0.0.1:7897）；留空=自动读系统代理"
+  },
+  "lesson_max_active": {
+    "type": "int",
+    "description": "最多保留几条她采纳的做法",
+    "default": 30
+  },
+  "lesson_inject_chars": {
+    "type": "int",
+    "description": "每轮最多带多少字（已采纳的做法）",
+    "default": 600
+  },
+  "panel_lan": {
+    "type": "bool",
+    "description": "允许局域网访问面板（改完重启面板生效）",
+    "default": false
+  },
+  "panel_enabled": {
+    "type": "bool",
+    "description": "插件启动时顺带运行自带面板",
+    "default": true
+  },
+  "panel_port": {
+    "type": "int",
+    "description": "面板端口",
+    "default": 3220
+  },
+  "panel_password": {
+    "type": "string",
+    "description": "面板密码（留空=只允许本机访问）",
+    "default": ""
+  },
+  "panel_public_url": {
+    "type": "string",
+    "description": "面板对外地址（可留空；域名或公网地址填这里）",
+    "default": ""
+  },
+  "breeze_tts_config": {
+    "type": "string",
+    "description": "Breeze 语音配置文件路径（留空自动探测）",
+    "default": ""
+  },
+  "recall_rerank": {
+    "type": "bool",
+    "description": "回答前先挑相关记忆",
+    "default": false
+  },
+  "recall_rerank_trigger": {
+    "type": "string",
+    "description": "挑记忆的触发方式：auto / always / off",
+    "default": "auto"
+  },
+  "semantic_trust_service": {
+    "type": "bool",
+    "description": "信任语义服务自己的相关性截断（精排版开启）",
+    "default": true
+  },
+  "coexist_policy_memory": {
+    "type": "string",
+    "description": "插件共存 · 向外部回复提供记忆分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_policy_record": {
+    "type": "string",
+    "description": "插件共存 · 从聊天提取长期记忆分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_policy_interaction": {
+    "type": "string",
+    "description": "插件共存 · 向外部回复提供相处要求分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_policy_mood": {
+    "type": "string",
+    "description": "插件共存 · 让外部对话影响心情分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_policy_energy": {
+    "type": "string",
+    "description": "插件共存 · 聊天消耗精力分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_policy_promises": {
+    "type": "string",
+    "description": "插件共存 · 跟进愿望与约定分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_policy_proactive": {
+    "type": "string",
+    "description": "插件共存 · 允许星芽主动联系分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_policy_voice": {
+    "type": "string",
+    "description": "插件共存 · 提供语音工具分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_policy_draw": {
+    "type": "string",
+    "description": "插件共存 · 提供绘图工具分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_policy_meme": {
+    "type": "string",
+    "description": "插件共存 · 提供表情与图片工具分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  }
+}

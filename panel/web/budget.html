@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+<meta charset="utf-8"><script src="/web/js/net-guard.js?v=1"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>记忆后台用量</title>
+
+<style>body{margin:0;background:#080e1b;color:#e6edf8;font:16px/1.6 system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:24px}a{color:#a7c8ff}h1{font-size:26px}button{background:#254985;color:white;border:1px solid #587db8;border-radius:8px;padding:8px 18px;cursor:pointer}.muted{color:#a6b4ce}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.card{border:1px solid #2b3d60;background:#101c31;border-radius:12px;padding:16px}.value{font-size:27px;font-weight:650}.table{overflow:auto}table{width:100%;border-collapse:collapse}th,td{padding:12px;text-align:left;border-bottom:1px solid #2b3d60;white-space:nowrap}#status{padding:12px 0}#error{color:#ffc4aa}small{display:block}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}</style><link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head><main><header><button id="refresh">刷新记录</button></header><h1>记忆后台用量</h1><p class="muted">统计预算任务及辅助理解、判断的用量。聊天回复、语音等其他服务不在这里；token 数不是金额。</p><p id="status" aria-live="polite">正在读取…</p><p id="error" role="alert"></p><div class="cards" id="cards"></div><p class="muted">未知用量按预留额保守占用原账期；跨日保留记录，不占新一天额度。输入预留采用完整请求的保守字节估算，不是供应商实际计数。</p><h2>预算任务用量</h2><div class="table"><table><thead><tr><th>用途</th><th>已知实际 token</th><th>未知预留</th><th>尚未结算预留</th><th>计入次数 / 分项上限</th></tr></thead><tbody id="purposes"></tbody></table></div><h2>辅助理解与判断</h2><p class="muted">包含表达要求的理解、更新，以及对话意图等判断。服务返回的实际计数与文本估算分别显示；辅助调用沿用独立统计，不改变现有任务预算。</p>
+<div class="table"><table><thead><tr><th>用途</th><th>实际 token</th><th>未返回计数部分的文本估算</th><th>调用次数</th></tr></thead><tbody id="auxiliary"></tbody></table></div>
+<small id="auxiliaryNote" class="muted"></small><h2>正在等待的工作</h2><p class="muted">等到额度恢复只代表可以再次判断是否处理，不保证一定成功。结果未知的请求不会自动重发。</p><div class="table"><table><thead><tr><th>工作</th><th>状态</th><th>原因</th><th>可再尝试时间</th></tr></thead><tbody id="waiting"></tbody></table></div><small id="note" class="muted"></small>
+</main>
+
+<script>
+
+const names={extract:'普通记忆抽取',learning:'相处学习',repair:'自动修复',story:'故事生成'};
+
+const reasons={budget_configured_zero:'配置额度为零，后台付费工作暂停',request_exceeds_daily_limit:'单次请求超过日额度，需调整预算或分批处理',token_budget_exhausted:'今日 token 额度不足',call_budget_exhausted:'今日请求次数已满',purpose_call_budget_exhausted:'该用途的请求次数已满',background_budget_disabled:'后台付费工作已暂停',existing_request:'已有请求，等待核对结果',interrupted_request_unknown:'中断后的请求结果未知',BudgetRequestUnknown:'请求结果未知，未自动重发',BudgetAccountingError:'记账状态不确定，未自动重发'};
+
+function cell(row,value){let c=document.createElement('td');c.textContent=String(value??'—');row.append(c)}
+
+async function load(){const button=document.getElementById('refresh');button.disabled=true;document.getElementById('error').textContent='';try{let response=await fetch('/api/budget',{cache:'no-store'});if(!response.ok)throw Error('读取失败，请稍后重试');let d=await response.json();document.getElementById('status').textContent=(d.enabled?'后台预算管理已开启':'后台付费工作已暂停')+' · 上海时间 '+d.day+(d.initialized?'':' · 尚无预算账本');let cards=document.getElementById('cards');cards.replaceChildren();for(let [label,value] of [['已知实际总用量',d.known_total_tokens??d.known_tokens],['未知用量的预留',d.unknown_reserved],['尚未结算预留',d.in_flight_reserved],['任务预算剩余',d.estimated_remaining??d.limits.tokens]]){let c=document.createElement('div');c.className='card';let l=document.createElement('div');l.textContent=label;let v=document.createElement('div');v.className='value';v.textContent=Number(value??0).toLocaleString();c.append(l,v);cards.append(c)}document.getElementById('note').textContent='预算任务说明：'+d.note+' 今日共享上限：'+d.limits.tokens.toLocaleString()+' token / '+d.limits.calls+' 次。';let tbody=document.getElementById('purposes');tbody.replaceChildren();for(let purpose of ['extract','learning','repair','story']){let v=d.purposes.find(x=>x.purpose===purpose)||{};let row=document.createElement('tr');for(let value of [names[purpose],v.known_tokens??0,v.unknown_reserved??0,v.in_flight_reserved??0,(v.counted_calls??0)+' / '+d.purpose_limits[purpose]])cell(row,value);tbody.append(row)}let waiting=document.getElementById('waiting');waiting.replaceChildren();for(let v of d.waiting){let row=document.createElement('tr');for(let value of [(names[v.budget_purpose]||v.queue)+' #'+v.id,v.state==='unknown_request'?'结果未知':'等待额度',reasons[v.budget_reason]||v.budget_reason||'等待核对',v.budget_next_at?new Date(v.budget_next_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):(v.state==='unknown_request'?'不自动重发':'等待配置或处理条件变化')])cell(row,value);waiting.append(row)}if(!d.waiting.length){let row=document.createElement('tr');cell(row,'当前没有预算等待项');waiting.append(row)};const auxiliary=d.auxiliary_usage||{},auxBody=document.getElementById('auxiliary');auxBody.replaceChildren();const auxItems=[...(auxiliary.items||[])];if(auxiliary.available!==false&&!auxItems.some(item=>item.kind==='表达理解'))auxItems.unshift({kind:'表达理解',calls:0,known_calls:0,estimated_calls:0});for(const item of auxItems){const row=document.createElement('tr');for(const value of [item.kind,Number(item.known_calls)>0?Number(item.known_tokens||0).toLocaleString('zh-CN'):'—',Number(item.estimated_calls)>0?'约 '+Number(item.estimated_tokens||0).toLocaleString('zh-CN'):'—',item.calls||0])cell(row,value);auxBody.append(row)}if(!(auxiliary.items||[]).length){const row=document.createElement('tr');cell(row,auxiliary.available===false?'辅助用量暂时无法读取':'今日暂无辅助调用记录');auxBody.append(row)}document.getElementById('auxiliaryNote').textContent=auxiliary.available===false?'辅助用量读取不完整，合计可能缺少记录。':'已知实际总用量包含两部分的已返回计数；估算不混入实际合计。新增理解调用从本次修复后记录，历史缺失计数不补造。';}catch(e){document.getElementById('error').textContent=e.message;document.getElementById('status').textContent='未能读取最新记录，不能据此判断工作已完成。'}finally{button.disabled=false}}
+
+document.getElementById('refresh').addEventListener('click',load);load();
+
+</script>
+
+<script src="/web/js/brand.js?v=1"></script>
+
+</html>

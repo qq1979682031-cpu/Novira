@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<meta charset="utf-8"><script src="/web/js/net-guard.js?v=1"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>学到的知识 · 星芽</title>
+<style>
+  :root{--ink:#dbeaff;--dim:#7d97b8;--line:rgba(90,140,210,.16)}
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 22px 60px;color:var(--ink);font:14px/1.7 "Microsoft YaHei",system-ui,sans-serif;
+    background:radial-gradient(1100px 700px at 70% -10%,#101f3c 0%,#070c16 46%,#04070d 100%);min-height:100vh}
+  .wrap{max-width:920px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 6px}
+  .sub{color:var(--dim);font-size:12px;margin:0 0 18px}
+  a{color:#8fe4ff;text-decoration:none}
+  .card{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:rgba(12,20,36,.6);margin-bottom:14px}
+  h2{font-size:14px;margin:0 0 10px;color:#cfe6ff}
+  .row{display:grid;grid-template-columns:1fr auto;gap:14px;padding:12px 0;border-top:1px solid var(--line);align-items:center}
+  .row:first-of-type{border-top:0}
+  .lesson{font-size:14px}
+  .meta{color:var(--dim);font-size:12px;margin-top:3px}
+  button{appearance:none;border:1px solid var(--line);background:rgba(90,150,230,.14);color:#cfe6ff;
+    padding:6px 14px;border-radius:9px;font:12px "Microsoft YaHei",sans-serif;cursor:pointer}
+  button:hover{background:rgba(90,150,230,.26)}
+  button.bad{border-color:rgba(226,112,123,.5);color:#ffb3bb;background:rgba(226,112,123,.12)}
+  .empty{color:var(--dim);font-size:13px}
+  .pill{padding:1px 8px;border-radius:999px;font-size:11px;background:rgba(127,208,255,.14);color:#9fdcff;margin-left:6px}
+.group{margin:16px 0 6px;font:11px/1.4 'Microsoft YaHei',sans-serif;letter-spacing:.16em;color:#6f8cb4}
+.group:first-child{margin-top:0}
+</style>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+<body>
+<div class="wrap">
+  <h1>学到的知识</h1>
+  <p class="sub">她自己看过、学到的内容。采纳了的会变成她说话时的做法。<b>不点采纳就不会生效</b>；同时在用最多 5 条，每轮最多带 2 条。 <a href="/">← 返回概览</a></p>
+
+  <div class="card">
+    <h2>待你决定</h2>
+    <div id="pending"></div>
+  </div>
+
+  <div class="card">
+    <h2>已采纳 <span class="pill" id="activeCount">0</span></h2>
+    <div id="active"></div>
+  </div>
+
+  <div class="card">
+    <h2>她自己惦记的东西 <span class="pill" id="interestCount">0</span></h2>
+    <p class="sub" style="margin:0 0 8px">她自己记下的兴趣。看完还想看会往上加，看乏了就自己划掉；两个月没再提的会自己放掉（不是删除，只是不再挂着）。这里的移除是不让她再翻。</p>
+    <div id="interests"></div>
+  </div>
+</div>
+<script>
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function load(){
+  const d = await (await fetch('/api/lessons', {cache:'no-store'})).json();
+  if(!d.ok){ document.getElementById('pending').innerHTML = '<p class="empty">读取失败：' + esc(d.reason) + '</p>'; return; }
+  const pend = document.getElementById('pending');
+  pend.innerHTML = (d.pending || []).length ? d.pending.map(x => `
+    <div class="row">
+      <div>
+        <div class="lesson">${esc(x.lesson)}</div>
+        <div class="meta">来自「${esc(x.topic)}」 · ${esc(x.source)} ${x.note ? '· ' + esc(x.note) : ''}</div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button onclick="act('approve', ${x.id})">采纳</button>
+        <button class="bad" onclick="act('reject', ${x.id})">丢弃</button>
+      </div>
+    </div>`).join('') : '<p class="empty">没有待决定的。她学到新东西时，这里会出现候选。</p>';
+  const act = document.getElementById('active');
+  const cnt = document.getElementById('activeCount');
+  if (cnt) cnt.textContent = (d.active || []).length;
+  if (act) act.innerHTML = (d.active || []).length ? d.active.map(x => `
+    <div class="row">
+      <div><div class="lesson">${esc(x.lesson)}</div><div class="meta">来自「${esc(x.topic)}」</div></div>
+      <div><button class="bad" onclick="act('reject', ${x.id})">撤回</button></div>
+    </div>`).join('') : '<p class="empty">还没有采纳的。</p>';
+  await loadInterests();
+}
+function fmtAt(ts){
+  if(!ts) return '时间没记';
+  const d = new Date(Number(ts)*1000), now = new Date();
+  const hm = String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  const y = new Date(now.getTime()-86400000);
+  if(d.toDateString()===now.toDateString()) return '今天 '+hm;
+  if(d.toDateString()===y.toDateString()) return '昨天 '+hm;
+  return (d.getMonth()+1)+'-'+d.getDate()+' '+hm;
+}
+function fmtAgo(ts){
+  if(!ts) return '';
+  const s = Math.max(0, Date.now()/1000 - Number(ts));
+  if(s < 3600) return Math.round(s/60)+' 分钟前';
+  if(s < 86400) return Math.round(s/3600)+' 小时前';
+  return Math.round(s/86400)+' 天前';
+}
+function dayKey(ts){
+  if(!ts) return '更早';
+  const d = new Date(Number(ts)*1000), now = new Date();
+  const y = new Date(now.getTime()-86400000);
+  if(d.toDateString()===now.toDateString()) return '今天';
+  if(d.toDateString()===y.toDateString()) return '昨天';
+  return '更早';
+}
+async function loadInterests(){
+  const box = document.getElementById('interests');
+  try{
+    const d = await (await fetch('/api/interests', {cache:'no-store'})).json();
+    const list = d.interests || [];
+    document.getElementById('interestCount').textContent = list.length;
+    if(!list.length){
+      box.innerHTML = '<p class="empty">她还没自己记下什么。等她看完觉得还想看，这里会多一条。</p>';
+      return;
+    }
+    // 按记下的那天分组，新的在上面；每条都写清什么时候记的、最近一次是什么时候。
+    const order = ['今天','昨天','更早'];
+    const groups = {};
+    for(const x of list){ const k = dayKey(x.last_at || x.at); (groups[k] = groups[k] || []).push(x); }
+    box.innerHTML = order.filter(k => groups[k]).map(k => `
+      <div class="group">${k}</div>
+      ${groups[k].map(x => `
+      <div class="row">
+        <div>
+          <div class="lesson">${esc(x.topic)}${x.is_new ? ' <span class="pill">新</span>' : ''}</div>
+          <div class="meta">${esc(x.note || '')} · 记下 ${fmtAt(x.at)}${x.last_at ? ' · ' + fmtAgo(x.last_at) + '还想看' : ''} · 想继续的程度 ${Number(x.weight).toFixed(1)}</div>
+        </div>
+        <div><button class="bad" onclick="dropInterest('${encodeURIComponent(x.topic)}')">移除</button></div>
+      </div>`).join('')}
+    `).join('');
+  }catch(e){
+    box.innerHTML = '<p class="empty">读取失败：' + esc(e && e.message ? e.message : e) + '</p>';
+  }
+}
+async function dropInterest(topic){
+  await fetch('/api/interests/remove', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({topic: decodeURIComponent(topic)})});
+  loadInterests();
+}
+async function act(what, id){
+  await fetch('/api/lessons/' + what, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id})});
+  load();
+}
+load();
+</script>
+</body>
+</html>

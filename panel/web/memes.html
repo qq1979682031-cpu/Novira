@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>表情库 · 星芽</title>
+<style>
+  :root{--bg:#0a0e15;--panel:#0f1622;--line:#1c2839;--text:#e7eefb;--muted:#8ba0bb;
+    --dim:#5f748f;--accent:#48d6b0;--accent2:#5aa9ff;--danger:#ff6b81}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:1480px;margin:0 auto;padding:22px 24px 60px}
+  .head{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+  .head h1{font-size:19px;margin:0;font-weight:650}
+  .head .sub{color:var(--dim);font-size:13px}
+  .head .back{margin-left:auto;color:var(--muted);font-size:13px;text-decoration:none}
+  .tools{position:sticky;top:0;z-index:5;padding:10px 0 14px;
+    background:linear-gradient(var(--bg) 70%,rgba(10,14,21,.86));
+    border-bottom:1px solid var(--line);margin-bottom:18px}
+  .searchrow{display:flex;gap:10px;align-items:center}
+  .searchrow input{flex:1;background:#0d1520;border:1px solid var(--line);border-radius:10px;
+    padding:11px 14px;color:var(--text);font-size:14px;outline:none}
+  .searchrow input:focus{border-color:#2a4a6b}
+  .searchrow button{background:var(--accent);color:#04241c;border:0;border-radius:10px;
+    padding:11px 18px;font-size:14px;font-weight:600;cursor:pointer}
+  .pills{display:flex;gap:8px;overflow-x:auto;padding:12px 2px 2px;scrollbar-width:none}
+  .pills::-webkit-scrollbar{display:none}
+  .pill{white-space:nowrap;border:1px solid var(--line);background:#0d1520;color:var(--muted);
+    border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer}
+  .pill.on{background:rgba(72,214,176,.14);border-color:rgba(72,214,176,.55);color:var(--accent)}
+  .pill .n{color:var(--dim);font-size:12px;margin-left:5px}
+  .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(196px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    transition:.18s;display:flex;flex-direction:column;position:relative}
+  .card:hover{transform:translateY(-2px);border-color:#27405c}
+  .thumb{position:relative;aspect-ratio:1/1;background:#0b111a;overflow:hidden}
+  .thumb img{width:100%;height:100%;object-fit:contain;display:block}
+  .chip{position:absolute;left:8px;top:8px;background:rgba(6,14,22,.82);
+    border:1px solid rgba(90,169,255,.35);color:#bcd9ff;border-radius:8px;padding:2px 8px;font-size:11.5px}
+  .acts{position:absolute;right:8px;top:8px;display:flex;gap:6px;opacity:0;transition:.15s}
+  .card:hover .acts{opacity:1}
+  .acts button{background:rgba(6,14,22,.86);border:1px solid #2a3b52;color:#cfe0f5;
+    border-radius:8px;padding:3px 8px;font-size:12px;cursor:pointer}
+  .acts button:hover{border-color:var(--accent2);color:#fff}
+  .acts button.del:hover{border-color:var(--danger);color:#ffb3bd}
+  .body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:7px;flex:1}
+  .cap{font-size:13px;line-height:1.5;color:#d5e3f5;display:-webkit-box;
+    -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .cap.empty{color:var(--dim)}
+  .tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto}
+  .tag{font-size:11.5px;color:var(--muted);background:#131e2c;border:1px solid #1d2c3f;
+    border-radius:6px;padding:2px 7px}
+  .empty{padding:60px 10px;text-align:center;color:var(--dim);font-size:14px}
+  .loadmore{display:flex;justify-content:center;margin-top:26px}
+  .loadmore button{background:#101a27;border:1px solid var(--line);color:var(--muted);
+    border-radius:10px;padding:10px 20px;cursor:pointer;font-size:13px}
+  .loadmore button[disabled]{opacity:.4;cursor:default}
+  /* 编辑弹层 */
+  .mask{position:fixed;inset:0;background:rgba(3,7,12,.72);display:none;
+    align-items:center;justify-content:center;z-index:50}
+  .mask.on{display:flex}
+  .modal{width:min(560px,92vw);background:#0f1622;border:1px solid #223148;border-radius:16px;
+    padding:20px 20px 16px}
+  .modal h3{margin:0 0 14px;font-size:16px}
+  .modal label{display:block;font-size:12.5px;color:var(--muted);margin:10px 0 5px}
+  .modal input,.modal textarea,.modal select{width:100%;background:#0b121b;color:var(--text);
+    border:1px solid #223148;border-radius:9px;padding:9px 11px;font-size:13.5px;font-family:inherit}
+  .modal textarea{min-height:74px;resize:vertical}
+  .modal .row{display:flex;gap:10px;margin-top:16px;justify-content:flex-end}
+  .modal button{border-radius:9px;padding:9px 16px;font-size:13.5px;cursor:pointer;border:1px solid #223148;
+    background:#0d1520;color:var(--muted)}
+  .modal button.primary{background:var(--accent);color:#04241c;border:0;font-weight:600}
+  .modal .hint{color:var(--dim);font-size:12px;margin-top:4px}
+</style>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>表情库</h1>
+    <span class="sub" id="sub">读取中…</span>
+    
+  </div>
+  <div class="tools">
+    <div class="searchrow">
+      <input id="q" placeholder="搜她存的表情：委屈 / 打气 / 嘻嘻笑 / 摆烂…">
+      <button id="go">搜索</button>
+    </div>
+    <div class="pills" id="pills"></div>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" style="display:none">还没有匹配的表情。</div>
+  <div class="loadmore"><button id="more" disabled>没有更多了</button></div>
+</div>
+
+<div class="mask" id="mask">
+  <div class="modal">
+    <h3>编辑这张表情</h3>
+    <label>分类</label>
+    <select id="mCat"></select>
+    <label>描述（写它表达什么、什么场合用）</label>
+    <textarea id="mCap"></textarea>
+    <label>标签（空格分隔，写情绪和场合）</label>
+    <input id="mTags">
+    <div class="row">
+      <button id="mRe">重新识别</button>
+      <button id="mCancel">取消</button>
+      <button class="primary" id="mSave">保存</button>
+    </div>
+    <div class="hint" id="mHint"></div>
+  </div>
+</div>
+
+<script>
+const state = { query: '', category: '', page: 1, size: 60 };
+const grid = document.getElementById('grid');
+const pills = document.getElementById('pills');
+const empty = document.getElementById('empty');
+const more = document.getElementById('more');
+const mask = document.getElementById('mask');
+let cats = [];
+
+function tagList(it) { return Array.isArray(it.tags) ? it.tags : []; }
+
+function card(it) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  const tags = tagList(it).slice(0, 3).map(t => `<span class="tag">${t}</span>`).join('');
+  const cap = (it.caption || '').trim();
+    const imageUrl = new URL('/api/memes/img/' + Number(it.id), location.href);
+    if (window.__nebulaEmbedToken) imageUrl.searchParams.set('__nebula_embed', window.__nebulaEmbedToken);
+  el.innerHTML = `
+    <div class="thumb">
+      <img loading="lazy" src="${imageUrl.href}" alt="">
+      <span class="chip">${it.category || 'other'}</span>
+      <div class="acts">
+        <button class="edit" data-id="${it.id}">编辑</button>
+        <button class="del" data-id="${it.id}">删除</button>
+      </div>
+    </div>
+    <div class="body">
+      <div class="cap ${cap ? '' : 'empty'}">${cap || '还没有描述'}</div>
+      <div class="tags">${tags}</div>
+    </div>`;
+  el.querySelector('.edit').onclick = (e) => { e.stopPropagation(); openEdit(it); };
+  el.querySelector('.del').onclick = async (e) => {
+    e.stopPropagation();
+    if (!confirm('删除这张表情？文件也会删掉。')) return;
+    const r = await fetch('/api/memes/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: it.id })
+    });
+    const d = await r.json();
+    if (d.ok) { el.remove(); loadStats(); } else alert('删除失败：' + (d.error || ''));
+  };
+  return el;
+}
+
+let editing = null;
+function openEdit(it) {
+  editing = it;
+  const sel = document.getElementById('mCat');
+  sel.innerHTML = '';
+  const names = cats.length ? cats.map(c => c.name) : [it.category || 'other'];
+  for (const n of names) {
+    const o = document.createElement('option');
+    o.value = n; o.textContent = n;
+    sel.appendChild(o);
+  }
+  if (!names.includes(it.category)) {
+    const o = document.createElement('option');
+    o.value = it.category; o.textContent = it.category;
+    sel.appendChild(o);
+  }
+  sel.value = it.category || 'other';
+  document.getElementById('mCap').value = it.caption || '';
+  document.getElementById('mTags').value = tagList(it).join(' ');
+  document.getElementById('mHint').textContent = '';
+  mask.classList.add('on');
+}
+
+document.getElementById('mCancel').onclick = () => mask.classList.remove('on');
+mask.onclick = (e) => { if (e.target === mask) mask.classList.remove('on'); };
+
+document.getElementById('mSave').onclick = async () => {
+  if (!editing) return;
+  const body = {
+    id: editing.id,
+    category: document.getElementById('mCat').value,
+    caption: document.getElementById('mCap').value.trim(),
+    tags: document.getElementById('mTags').value.trim()
+  };
+  const r = await fetch('/api/memes/update', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  const d = await r.json();
+  if (d.ok) { mask.classList.remove('on'); load(); loadStats(); }
+  else document.getElementById('mHint').textContent = '保存失败：' + (d.error || '');
+};
+
+document.getElementById('mRe').onclick = async () => {
+  if (!editing) return;
+  document.getElementById('mHint').textContent = '正在让模型重新看这张…';
+  const r = await fetch('/api/memes/retag', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: editing.id })
+  });
+  const d = await r.json();
+  if (!d.ok) { document.getElementById('mHint').textContent = '识别失败：' + (d.error || ''); return; }
+  const data = d.data || {};
+  if (data.category) document.getElementById('mCat').value = data.category;
+  if (data.caption) document.getElementById('mCap').value = data.caption;
+  if (data.tags) document.getElementById('mTags').value = (data.tags || []).join(' ');
+  document.getElementById('mHint').textContent = '已重新识别，确认无误后点保存。';
+};
+
+async function load(reset = true) {
+  if (reset) { state.page = 1; grid.innerHTML = ''; }
+  const url = `/api/memes/items?query=${encodeURIComponent(state.query)}`
+    + `&category=${encodeURIComponent(state.category)}`
+    + `&page=${state.page}&size=${state.size}`;
+  const r = await fetch(url);
+  const d = await r.json();
+  const items = d.items || [];
+  if (reset) empty.style.display = items.length ? 'none' : 'block';
+  for (const it of items) grid.appendChild(card(it));
+  more.disabled = items.length < state.size;
+  more.textContent = more.disabled ? '没有更多了' : '加载更多';
+}
+
+async function loadStats() {
+  const r = await fetch('/api/memes/stats');
+  const d = await r.json();
+  document.getElementById('sub').textContent = `共 ${d.total || 0} 张 · 已标语义 ${d.tagged || 0} 张`;
+  cats = d.categories || [];
+  pills.innerHTML = '';
+  const all = document.createElement('span');
+  all.className = 'pill' + (state.category ? '' : ' on');
+  all.dataset.cat = '';
+  all.innerHTML = `全部<span class="n">${d.total || 0}</span>`;
+  pills.appendChild(all);
+  for (const c of cats) {
+    const p = document.createElement('span');
+    p.className = 'pill' + (state.category === c.name ? ' on' : '');
+    p.dataset.cat = c.name;
+    p.innerHTML = `${c.name}<span class="n">${c.count}</span>`;
+    pills.appendChild(p);
+  }
+}
+
+pills.addEventListener('click', (e) => {
+  const p = e.target.closest('.pill');
+  if (!p) return;
+  for (const x of pills.children) x.classList.remove('on');
+  p.classList.add('on');
+  state.category = p.dataset.cat;
+  load();
+});
+document.getElementById('go').onclick = () => { state.query = document.getElementById('q').value.trim(); load(); };
+document.getElementById('q').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { state.query = e.target.value.trim(); load(); }
+});
+more.onclick = () => { state.page += 1; load(false); };
+
+loadStats().then(() => load());
+</script>
+</body>
+</html>

@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+<script src="/web/js/ui-labels.js?v=20261203a"></script>
+<meta charset="utf-8"><script src="/web/js/net-guard.js?v=1"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星芽 · 星屿手记</title>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+
+<style>
+html,body{margin:0;height:100%;background:#080e18}
+#journal-host{display:block;position:fixed;inset:var(--nv-header,52px) 0 0 var(--nv-rail,0px);z-index:4}
+html[data-appearance] body.nocturne-document.nocturne-diary #nv-atmosphere{mask-image:none}
+html[data-appearance] body.nocturne-document.nocturne-diary #nv-atmosphere::before{height:100%;top:0;transform:none;opacity:.48;mask-image:linear-gradient(#0005,black 30% 60%,#0004)}
+@media(max-width:680px){#journal-host{inset:var(--nv-header,108px) 0 calc(64px + env(safe-area-inset-bottom,0px)) 0}}
+</style>
+</head>
+<body>
+<div id="journal-host"></div>
+<template id="journal-template">
+<style>
+
+#nv-journal{container:journal / inline-size;width:100%}
+#nv-journal .nv-desk{--gleam:#ecd19e;--shadow:#090e17;--velvet:#1d2433;--silk:#8c3630;--ink:#f5ecdc;--mist:#c0b6aa;position:relative;isolation:isolate;overflow:hidden;color-scheme:dark;color:var(--ink);border-radius:15px;background:var(--shadow);font:13px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;user-select:none}
+#nv-journal .nv-desk[data-s="1"]{--gleam:#bcdffe;--shadow:#061124;--velvet:#172d50;--silk:#285794;--ink:#e5f0ff;--mist:#afc6df;}
+#nv-journal .nv-desk[data-s="2"]{--gleam:#ffcfe8;--shadow:#190f26;--velvet:#472f54;--silk:#93527f;--ink:#fff4ff;--mist:#d4b8d9;}
+#nv-journal .nv-desk[data-s="3"]{--gleam:#a8e8da;--shadow:#06171b;--velvet:#113937;--silk:#187466;--ink:#ebfff9;--mist:#abc9c9;}
+#nv-journal .nv-desk *{box-sizing:border-box}
+#nv-journal .nv-desk [hidden]{display:none!important}
+#nv-journal .nv-tools,#nv-journal .nv-foot,#nv-journal .nv-heading,#nv-journal .nv-options,#nv-journal .nv-paging{display:flex;align-items:center}
+#nv-journal .nv-tools{height:66px;padding:0 3.3%;justify-content:space-between}
+#nv-journal .nv-heading{gap:11px;font:600 18px/1.5 "Songti SC",SimSun,serif;letter-spacing:.12em}
+#nv-journal .nv-heading small{font:400 10px/1.5 Georgia,serif;letter-spacing:.21em;color:var(--gleam);padding-top:2px}
+#nv-journal .nv-emblem{width:26px;height:26px;position:relative;transform:rotate(-34deg);filter:drop-shadow(0 0 9px var(--gleam))}
+#nv-journal .nv-emblem:before{content:"";position:absolute;inset:5px;background:linear-gradient(120deg,var(--ink),var(--gleam));border-radius:50%}
+#nv-journal .nv-emblem:after{content:"";position:absolute;inset:8px -1px;border:1px solid var(--gleam);border-radius:100%;mask-image:linear-gradient(90deg,black 20%,transparent 29% 71%,black 80%),linear-gradient(0deg,black 14%,transparent 18%)}
+#nv-journal .nv-options{gap:9px}
+#nv-journal .nv-desk button{border:0;margin:0;appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;font:inherit;color:inherit;white-space:nowrap;background:transparent;padding:0;transition:background .18s,color .18s}
+#nv-journal .nv-desk svg{flex:none;width:16px;height:16px;stroke-width:1.5}
+#nv-journal .nv-desk .nv-tool{height:36px;min-width:36px;padding:0 11px;color:var(--ink);font-size:12px;border-radius:8px}
+#nv-journal .nv-desk .nv-tool:hover,#nv-journal .nv-desk .nv-tool[aria-pressed=true]{color:var(--gleam);background:color-mix(in srgb,var(--gleam) 11%,transparent)}
+#nv-journal .nv-desk .nv-toc-btn{border:1px solid color-mix(in srgb,var(--gleam) 27%,transparent);background:color-mix(in srgb,var(--shadow) 50%,transparent)}
+#nv-journal .nv-sound[aria-pressed=false] .on,#nv-journal .nv-sound[aria-pressed=true] .off{display:none}
+#nv-journal .stage{height:clamp(421px,55cqw,565px);display:flex;align-items:center;justify-content:center;position:relative}
+#nv-journal .codex{width:min(82%,810px);height:91%;position:relative;isolation:isolate;touch-action:pan-y}
+#nv-journal .codex:before{content:"";position:absolute;inset:10% 1% -1.3%;border-radius:5% 5% 16% 16%;background:#0009;box-shadow:0 17px 32px 9px #0008;z-index:-2}
+#nv-journal .codex.closed:before{inset-inline:26%}
+#nv-journal .codex.folding:before{left:var(--shadow-start);right:var(--shadow-end)}
+#nv-journal .codex.folding{cursor:default}
+#nv-journal .folding .silk{pointer-events:none}
+#nv-journal .board,#nv-journal .cast{position:absolute;top:0;right:0;width:50%;height:100%;pointer-events:none}
+#nv-journal .board{z-index:7;transform-origin:left center;will-change:transform}
+#nv-journal .board.inside{right:50%;transform-origin:right center}
+#nv-journal .board canvas{display:block;width:100%;height:100%;box-shadow:0 1px 0 #f1e4c7,0 3px 0 #826744,0 4px 0 #efe3cc,0 7px 0 var(--velvet),0 0 0 6px var(--velvet),0 0 0 7px #b7a88999}
+#nv-journal .board:after{content:"";position:absolute;inset:0;background:linear-gradient(96deg,#110a0599,#170b0644 64%,#fff6e028);opacity:var(--shade)}
+#nv-journal .board.inside:after{transform:scaleX(-1)}
+#nv-journal .board:not(.inside) canvas{box-shadow:0 0 0 var(--lip) var(--velvet)}
+#nv-journal .board canvas{border-radius:3px}
+#nv-journal .cast{z-index:6;background:linear-gradient(90deg,#100a07a8,#180d086e 52%,transparent);transform-origin:left center}
+#nv-journal .folding.single .board,#nv-journal .folding.single .cast{width:100%}
+#nv-journal .canvas-book{position:absolute;inset:-5% -3%;width:106%;height:110%;pointer-events:none;display:block;overflow:visible}
+#nv-journal .nv-desk .silk{position:absolute;top:-2.8%;right:8.6%;height:clamp(55px,7.4cqw,76px);width:clamp(22px,2.65cqw,30px);z-index:5;background:repeating-linear-gradient(0deg,#ffffff09 0 1px,#0101090a 1px 2px),linear-gradient(90deg,#0003,transparent 6%,#ffffff30 10%,transparent 16% 80%,#ffffff3b 90%,#21071553),var(--silk);color:#fbe0ae;padding-top:11px;clip-path:polygon(0 0,100% 0,100% 100%,50% 82%,0 100%);align-items:center;transition:height .2s}
+#nv-journal .nv-desk .silk:hover,#nv-journal .nv-desk .silk[aria-pressed=true]{height:clamp(66px,8.6cqw,91px)}
+#nv-journal .silk[aria-pressed=true] svg{fill:currentColor}
+#nv-journal .nv-desk .silk:focus-visible{background:#754324}
+#nv-journal .nv-desk .turn{position:absolute;top:50%;width:38px;height:38px;transform:translateY(-50%);color:var(--gleam);border-radius:50%;border:1px solid color-mix(in srgb,var(--gleam) 23%,transparent);background:color-mix(in srgb,var(--shadow) 46%,transparent)}
+#nv-journal .nv-desk .turn:enabled:hover{background:var(--velvet);border-color:var(--gleam)}
+#nv-journal .turn:disabled{opacity:.25}
+#nv-journal .prev{left:2.35%}
+#nv-journal .next{right:2.35%}
+#nv-journal .nv-foot{padding:0 3.5% 5px;height:57px;justify-content:space-between;color:var(--mist);font-size:12px}
+#nv-journal .nv-foot>div:not(.nv-paging){flex:1;display:flex;gap:9px;align-items:center}
+#nv-journal .nv-foot>div:last-child{justify-content:flex-end}
+#nv-journal .nv-paging{color:var(--gleam);font:14px/1.3 Georgia,serif;letter-spacing:.1em;gap:16px}
+#nv-journal .nv-paging:before,#nv-journal .nv-paging:after{content:"";width:49px;height:1px;background:linear-gradient(90deg,transparent,var(--gleam));opacity:.5}
+#nv-journal .nv-paging:after{transform:scaleX(-1)}
+#nv-journal .nv-desk .open-book{position:absolute;inset:0 25%;width:50%;height:100%;align-items:flex-end;padding-bottom:9%}
+#nv-journal .drawer header{display:flex;align-items:center;justify-content:space-between;font-size:16px;letter-spacing:.1em}
+#nv-journal .drawer .month{margin:12px 0 6px;font-size:12px;color:var(--gleam)}
+#nv-journal .drawer .entry{width:100%;justify-content:flex-start;gap:12px;height:44px;font-size:13px;border-top:1px solid #ffffff16}
+#nv-journal .drawer .entry:hover,#nv-journal .drawer .entry[aria-current=true]{color:var(--gleam);background:#ffffff09}
+#nv-journal .drawer .entry time{font:13px Georgia;letter-spacing:.09em;opacity:.8;width:36px}
+@container journal (max-width:795px){
+ #nv-journal .codex{width:84%}
+ #nv-journal .stage .turn{width:34px;height:40px;border:0;background:none}
+ #nv-journal .prev{left:.8%}#nv-journal .next{right:.8%}
+}
+@container journal (max-width:649px){
+ #nv-journal .nv-heading small,#nv-journal .nv-tool span,#nv-journal .nv-foot .edition{display:none}
+ #nv-journal .nv-heading{font-size:16px;gap:7px}
+ #nv-journal .nv-tools{height:57px}
+ #nv-journal .nv-options{gap:2px}
+ #nv-journal .nv-desk .nv-tool{width:44px;height:44px;padding:0}
+ #nv-journal .nv-desk .nv-toc-btn{border:none;background:transparent}
+ #nv-journal .stage{height:clamp(501px,130cqw,580px)}
+ #nv-journal .codex{width:min(89%,420px);height:94%}
+ #nv-journal .nv-desk .open-book{inset:0;width:100%}
+ #nv-journal .nv-desk .silk{height:51px;top:-1.8%;width:23px}
+ #nv-journal .nv-desk .turn{top:calc(100% + 24px);width:44px;height:44px}
+ #nv-journal .nv-desk .turn svg{width:21px;height:21px}
+ #nv-journal .prev{left:9%}#nv-journal .next{right:9%}
+ #nv-journal .nv-foot{height:53px;justify-content:center}
+ #nv-journal .nv-foot>div:not(.nv-paging){display:none}
+ #nv-journal .nv-paging:before,#nv-journal .nv-paging:after{width:31px}
+ #nv-journal .codex.closed:before{inset-inline:2%}
+}
+@media(pointer:coarse){
+ #nv-journal .nv-desk .nv-tool,#nv-journal .nv-desk .turn{min-width:44px;min-height:44px}
+}
+#nv-journal{height:100%;overflow:auto;scrollbar-width:thin}
+#nv-journal .nv-desk{display:flex;flex-direction:column;min-height:100%;background:transparent;overflow:visible;border-radius:0}
+#nv-journal .nv-desk:before{display:none}
+#nv-journal .nv-desk:after{background:radial-gradient(ellipse at center,#0001,transparent 65%)}
+#nv-journal button{cursor:pointer}
+#nv-journal button:disabled{opacity:.42;cursor:default}
+#nv-journal svg{fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;flex:none;width:17px;height:17px}
+#nv-journal .nv-desk .silk[aria-pressed=true] svg{fill:currentColor}
+#nv-journal .nv-tools,#nv-journal .nv-foot{max-width:1420px;width:100%;margin:0 auto;flex:none;padding-inline:clamp(16px,3.5cqw,48px)}
+#nv-journal .nv-desk .nv-tool{font-size:13px}
+#nv-journal .nv-desk #writeNow,#nv-journal .confirm{color:var(--shadow);background:var(--gleam)}
+#nv-journal .stage{flex:1 0 auto;width:100%;height:auto;min-height:440px;max-width:1460px;margin:auto}
+#nv-journal .codex{height:clamp(388px,calc(100dvh - var(--nv-header) - 176px),min(60cqw,790px));width:min(83%,calc((100dvh - var(--nv-header) - 176px)*1.62 + 50px),1260px);min-width:min(655px,83%)}
+#nv-journal .canvas-book{max-width:none}
+#nv-journal .nv-paging{font:13px/1.4 var(--nv-font);letter-spacing:.05em;text-align:center;font-variant-numeric:tabular-nums}
+#nv-journal .nv-foot .readAll{border:1px solid #ffffff29;color:var(--gleam)}
+#nv-journal .nv-desk .silk{top:-10px;height:clamp(53px,6cqw,80px)}
+#nv-journal .nv-desk .silk:is(:hover,[aria-pressed=true]){height:clamp(64px,7cqw,96px)}
+#nv-journal .codex:not(.closed){cursor:grab}
+#nv-journal .codex:not(.closed):active{cursor:grabbing}
+#nv-journal .notices{position:absolute;top:60px;left:50%;transform:translateX(-50%);z-index:8;max-width:92%;width:max-content;pointer-events:none}
+#nv-journal .notices span:not(:empty){display:block;color:var(--ink);background:var(--velvet);padding:9px 18px;border:1px solid #ffffff24;border-radius:12px;box-shadow:0 8px 20px #0003;overflow-wrap:anywhere}
+#nv-journal dialog{margin:auto;padding:22px 24px;box-sizing:border-box;max-width:94vw;width:430px;border:1px solid #ffffff26;color:var(--ink);background:linear-gradient(120deg,var(--velvet),var(--shadow));border-radius:16px;max-height:88dvh;box-shadow:0 12px 80px #0009;scrollbar-width:thin;overscroll-behavior:contain}
+#nv-journal dialog::backdrop{background:#0006;backdrop-filter:blur(3px)}
+#nv-journal dialog header{display:flex;align-items:center;justify-content:space-between;font-size:17px}
+#nv-journal .nv-desk .drawer{width:min(92vw,392px);margin:auto;max-height:87dvh;overflow:hidden}
+#nv-journal .drawer[open]{display:flex;flex-direction:column}
+#nv-journal .drawer .list{overflow:auto;scrollbar-width:thin;margin-top:12px}
+#nv-journal .drawer .entry{font-size:14px;white-space:normal;text-align:left;padding:0 9px;border-radius:4px}
+#nv-journal .drawer .entry time{width:auto;min-width:92px;font:14px var(--nv-font);font-variant-numeric:tabular-nums;opacity:1}
+#nv-journal .drawer .entry small{font-size:12px;color:var(--mist);margin-left:auto}
+#nv-journal .drawer .entry b{font-weight:400;color:var(--gleam)}
+#nv-journal .drawer .entry[aria-current=true]{box-shadow:inset 2px 0 var(--gleam)}
+#nv-journal .nv-desk .dismiss{font:24px Georgia;width:40px;height:40px}
+#nv-journal #stats,#nv-journal .meta{color:var(--mist);margin-top:6px;overflow-wrap:anywhere}
+#nv-journal .original{width:min(740px,92vw)}
+#nv-journal .original article{font:17px/2 var(--nv-font);overflow-wrap:anywhere;user-select:text;white-space:pre-wrap;margin-top:18px}
+#nv-journal .compose>div{display:flex;justify-content:flex-end;gap:12px}
+#nv-journal .compose p{color:var(--mist);line-height:1.8;font-size:14px}
+#nv-journal #blank{text-align:center;margin:auto;color:var(--mist)}
+#nv-journal #blank h2{font:22px var(--nv-font);color:var(--ink)}
+#nv-journal #blank .nv-emblem{margin:0 auto 28px;transform:rotate(-34deg) scale(1.6)}
+@container journal (max-width:810px){
+ #nv-journal .nv-paging{gap:6px;font-size:12px}
+ #nv-journal .nv-paging:after,#nv-journal .nv-paging:before{display:none}
+ #nv-journal .nv-heading small{display:none}
+}
+@container journal (max-width:649px){
+ #nv-journal .nv-tools{padding:0 12px}
+ #nv-journal .nv-heading{gap:5px}
+ #nv-journal .stage{min-height:358px}
+ #nv-journal .codex{width:min(89%,424px);min-width:0;height:clamp(324px,calc(100dvh - var(--nv-header) - 218px - env(safe-area-inset-bottom,0px)),min(610px,146cqw))}
+ #nv-journal .nv-desk .silk{height:54px}
+ #nv-journal .nv-desk .turn{top:calc(100% + 24px)}
+ #nv-journal .nv-desk .prev{left:1%}
+ #nv-journal .nv-desk .next{right:1%}
+ #nv-journal .nv-desk #writeNow{color:var(--gleam);background:none}
+ #nv-journal .nv-foot{position:relative;pointer-events:none;height:52px}
+ #nv-journal .nv-foot .hint{display:flex!important;pointer-events:auto;position:absolute;right:calc(1% + 44px);max-width:42px}
+ #nv-journal .nv-foot .hint .readAll{font-size:12px;width:42px;min-width:0;padding:0;border:0}
+ #nv-journal .nv-options{gap:0}
+ #nv-journal .nv-paging{font-size:12px;letter-spacing:0;max-width:calc(100% - 166px)}
+ #nv-journal .notices{top:54px}
+}
+@container journal (max-width:355px){
+ #nv-journal .nv-heading{font-size:15px;letter-spacing:0}
+ #nv-journal .nv-heading i{display:none}
+ #nv-journal .nv-tools{padding-inline:7px}
+ #nv-journal .nv-desk .nv-tools button{width:42px;min-width:0}
+}
+#nv-journal .edition{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nv-journal button:focus-visible{outline:2px solid var(--gleam);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){#nv-journal *{transition:none!important}}
+
+</style>
+<div id="nv-journal">
+<div class="nv-desk" data-s="0">
+  <div class="nv-tools">
+    <div class="nv-heading"><i class="nv-emblem" aria-hidden="true"></i>星屿手记<small>NOVIRA</small></div>
+    <div class="nv-options">
+      <button class="nv-tool nv-toc-btn" aria-haspopup="dialog" aria-label="目录"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/></svg><span>目录</span></button>
+      <button class="nv-tool nv-sound" aria-label="翻书声" title="翻书声" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Z"/><path class="off" d="m16 9 6 6m0-6-6 6"/><path class="on" d="M16 8q4 4 0 8M19 5q7 7 0 14"/></svg></button>
+      <button class="nv-tool nv-close" aria-label="合上手记"><svg viewBox="0 0 24 24"><path d="M20 17H7a2.5 2.5 0 0 0 0 5h13V2H7A2.5 2.5 0 0 0 4.5 4.5v15M9 6h7"/></svg><span>合上</span></button>
+      <button class="nv-tool" id="reloadDiary" aria-label="重新读取" title="重新读取"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg></button>
+      <button class="nv-tool" id="writeNow" aria-label="现在写一篇" title="现在写一篇"><svg viewBox="0 0 24 24"><path d="m4 16 13-13a2.8 2.8 0 0 1 4 4L8 20l-5 1ZM14 6l4 4M13 21h8"/></svg><span>现在写一篇</span></button>
+    </div>
+  </div>
+  <div class="notices" role="status"><span id="readState">正在打开日记…</span><span id="writeState"></span></div>
+  <div class="stage">
+   <div class="codex" hidden>
+    <canvas class="canvas-book" role="img"></canvas>
+    <button class="silk" aria-pressed="false" aria-label="夹入书签"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.8 6.4 1-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-1z"/></svg></button>
+    <button class="open-book" aria-label="打开手记" hidden></button>
+   </div>
+   <button class="turn prev" aria-label="上一页" hidden><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+   <button class="turn next" aria-label="下一页" hidden><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+   <div id="blank" hidden><div class="nv-emblem"></div><h2>还没有日记</h2><p>写下第一篇后，就能在这里翻阅。</p><button class="nv-tool nv-toc-btn retry" hidden>重新读取</button></div>
+  </div>
+  <div class="nv-foot">
+    <div class="edition"></div><div class="nv-paging" aria-live="polite"></div>
+    <div class="hint"><button class="nv-tool readAll" aria-label="查看原文" hidden>查看原文</button></div>
+  </div>
+  <dialog class="drawer" aria-label="日记目录">
+    <header>目录<button class="nv-tool dismiss" aria-label="收起目录" autofocus>×</button></header>
+    <div id="stats"></div>
+    <div class="list"></div>
+  </dialog>
+  <dialog class="original" aria-label="日记原文">
+    <header><span></span><button class="nv-tool dismiss" aria-label="关闭原文" autofocus>×</button></header>
+    <div class="meta"></div><article></article>
+  </dialog>
+  <dialog class="compose" aria-label="现在写一篇">
+   <header>现在写一篇<button class="nv-tool dismiss" aria-label="取消" autofocus>×</button></header>
+   <p>回顾今天到现在的相处，调用写作模型写一篇日记。定时写作照常进行。</p>
+   <div><button class="nv-tool cancel">取消</button><button class="nv-tool confirm">开始写作</button></div>
+  </dialog>
+</div>
+</div>
+
+</template>
+<script src="/web/js/brand.js?v=1"></script>
+<script defer src="/web/js/journal.js?v=1411"></script>
+</body>
+</html>

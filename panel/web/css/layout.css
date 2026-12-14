@@ -1,0 +1,37 @@
+#top button,#search{border-radius:10px;background:#101a31e8;border:1px solid #344361;color:#d7e4fa;box-shadow:0 5px 20px #02061755}
+  #top button:hover{background:#1a2844;border-color:#7794c5}
+  #top #add{background:#365b91;border-color:#7899cf;color:white}
+  #search{width:190px}
+  #panel,#diaryPanel,#pendingPanel{background:#0b1325f2;border-color:#405071;box-shadow:0 20px 70px #0009;backdrop-filter:blur(18px)}
+  #panel{right:24px;top:86px}
+  #legend{left:28px;bottom:24px;gap:12px;color:#9eafca;background:#0b1428aa;border:1px solid #24344f;border-radius:12px;padding:10px 13px}
+  #hint{left:30px;bottom:77px;color:#9eafca}
+  #status{position:fixed;right:28px;bottom:27px;color:#aab8d1;font-size:12px;background:#0b1428bb;border:1px solid #293956;padding:8px 12px;border-radius:10px}
+  @media(max-width:980px){#top{flex-wrap:wrap;right:16px;left:16px} #stats{order:2} #search{margin-left:0} #panel{top:140px;right:12px;width:min(340px,calc(100vw - 24px))} #pendingPanel{width:min(620px,calc(100vw - 24px))} #diaryPanel{top:140px;width:min(340px,calc(100vw - 24px))} #legend{max-width:70vw} #status{display:none}}
+  @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+  #deleteModal[hidden]{display:none}
+  #deleteModal{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#0009;padding:20px}
+  #deleteCard{width:min(420px,100%);background:#0b1325;border:1px solid #405071;border-radius:16px;padding:22px;box-shadow:0 24px 80px #000a}
+  #deleteCard h2{font-size:17px;margin:0 0 14px}
+  #deletePreview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;font-size:13px;line-height:1.8;color:#cfe0ff}
+  #deleteError{font-size:13px;color:#ffb8c6;min-height:20px;margin:12px 0 0}
+  #deleteCancel,#deleteConfirm{cursor:pointer;border-radius:8px;padding:9px;border:1px solid #405071;background:#101b36;color:#dfe7ff}
+  #deleteConfirm{background:#3a1220;border-color:#9a3b51;color:#ffcfda}
+  #deleteCard button:disabled{opacity:.55;cursor:wait}
+#sourcesPanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:720px;max-height:74vh;overflow:auto;background:#0a1224fa;border:1px solid #3a4d7d;border-radius:16px;padding:20px;display:none;z-index:12;box-shadow:0 24px 80px #000a}
+#sourcesPanel h2{margin:0 0 14px;font-size:16px;color:#ffd479}
+#sourcesPanel .sitem{border:1px solid #1d2b4d;border-radius:10px;padding:10px;margin-bottom:8px;font-size:12px;line-height:1.7;color:#cfe0ff;background:#070d1b}
+#sourcesPanel .smeta{color:#7f93c4;font-size:11px;margin-top:4px}
+
+[hidden]{display:none!important}
+#top{z-index:15;flex-wrap:wrap;gap:8px} #top button{pointer-events:auto;white-space:nowrap;flex-shrink:0} #top h1{font-size:18px} #stats{display:block;margin-top:4px} #search{flex-shrink:0;width:190px}
+.interactive-panel{position:fixed;z-index:20;background:#0b1426f5;border:1px solid #405475;border-radius:16px;color:#dbe7ff;box-shadow:0 24px 70px #0009;padding:18px;backdrop-filter:blur(18px);overflow:auto}
+.interactive-panel h2{margin:0;font-size:16px}.interactive-panel h3{font-size:13px;color:#d2b9ed;margin-top:22px}
+.panel-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.interactive-panel button,.small-action,#sourcesPanel button{border:1px solid #3c5479;border-radius:9px;background:#162642;color:#deebff;padding:8px 12px;cursor:pointer;font:inherit}
+.interactive-panel input,.interactive-panel select,.interactive-panel textarea,#sourcesPanel input,#sourcesPanel select{box-sizing:border-box;border:1px solid #344b70;border-radius:9px;background:#080f1d;color:#deebff;padding:10px;font:inherit;max-width:100%}
+.record-card{display:block!important;text-align:left;width:100%;margin:8px 0;padding:12px!important;background:#0b172c!important;white-space:normal}
+.record-card:hover{border-color:#729cdb!important;background:#132746!important}.record-text{display:block;margin:7px 0;line-height:1.7;font-size:13px}.record-card small,.record-meta{color:#91a9cb;font-size:12px;line-height:1.7}.record-badge{font-size:11px;color:#a8c5f1;line-height:1.6}
+#searchResults{top:82px;left:24px;width:min(440px,calc(100vw - 48px));max-height:66vh}
+#recordDetail{right:18px;top:88px;bottom:20px;width:min(410px,calc(100vw - 72px));z-index:24}
+.record-full{white-space:pre-wrap;line-height:1.9;font-size:14px}blockquote{margin:12px 0;padding:12px;border-left:2px solid #7188b7;background:#080f1d;border-radius:0 8px 8px 0;white-space:pre-wrap;line-height:1.8;font-size:13px}blockquote small{color:#9aafd0}blockquote p{margin:7px 0 0}

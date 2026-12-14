@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>判定卡 · 星芽</title>
+<style>
+  :root{--bg:#0a0e15;--panel:#0f1622;--line:#1c2839;--text:#e7eefb;--muted:#8ba0bb;
+    --dim:#5f748f;--accent:#48d6b0}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:900px;margin:0 auto;padding:26px 24px 60px}
+  .head{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+  h1{font-size:19px;margin:0;font-weight:650}
+  .head a{margin-left:auto;color:var(--muted);font-size:13px;text-decoration:none}
+  .tip{color:var(--dim);font-size:13px;line-height:1.7;margin:8px 0 18px}
+  textarea{width:100%;min-height:340px;background:var(--panel);color:var(--text);
+    border:1px solid var(--line);border-radius:14px;padding:16px 18px;
+    font-size:14px;line-height:1.75;font-family:inherit;resize:vertical;outline:none}
+  textarea:focus{border-color:#2a4a6b}
+  .row{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}
+  button{border-radius:10px;padding:10px 18px;font-size:13.5px;cursor:pointer;
+    border:1px solid var(--line);background:#101a27;color:var(--muted)}
+  button.primary{background:var(--accent);color:#04241c;border:0;font-weight:600}
+  .stat{margin-left:auto;color:var(--dim);font-size:12.5px}
+</style>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>判定卡</h1>
+    
+  </div>
+  <div class="tip">
+    这是理解模块的底座：做判断时用的不是整张人设卡，而是这份压缩过的判定要点。<br>
+    人设卡更新后会自动重建；你也可以在这里改，或按当前人设卡重新生成。
+  </div>
+  <textarea id="profile" placeholder="还没有判定卡。点下面的「按人设卡重新生成」。"></textarea>
+  <div class="row">
+    <button class="primary" id="save">保存</button>
+    <button id="rebuild">按人设卡重新生成</button>
+    <span class="stat" id="stat"></span>
+  </div>
+</div>
+<script>
+const ta = document.getElementById('profile');
+const stat = document.getElementById('stat');
+
+function show(d) {
+  ta.value = d.profile || '';
+  const n = (d.profile || '').length;
+  stat.textContent = d.has_card
+    ? `${n} 字 · 指纹 ${(d.fingerprint || '').slice(0, 8)}`
+    : '还没有判定卡';
+}
+
+async function load() {
+  const r = await fetch('/api/understanding');
+  show(await r.json());
+}
+
+document.getElementById('save').onclick = async () => {
+  const r = await fetch('/api/understanding/save', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ profile: ta.value })
+  });
+  const d = await r.json();
+  if (d.ok) stat.textContent = `已保存 · ${d.chars} 字`; else alert('保存失败：' + (d.error || ''));
+};
+
+document.getElementById('rebuild').onclick = async () => {
+  stat.textContent = '正在按人设卡重新生成…';
+  const r = await fetch('/api/understanding/rebuild', { method: 'POST' });
+  const d = await r.json();
+  if (d.ok && d.queued) { stat.textContent = d.message; setTimeout(load, 12000); }
+  else if (d.ok) { ta.value = d.profile; stat.textContent = `已重建 · ${d.chars} 字`; }
+  else stat.textContent = '重建失败：' + (d.error || '');
+};
+
+load();
+</script>
+</body>
+</html>

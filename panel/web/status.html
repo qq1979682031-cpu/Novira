@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<meta charset="utf-8"><script src="/web/js/net-guard.js?v=1"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星芽 · 运行状态</title>
+<style>
+:root{--bg:#060a14;--card:rgba(14,22,40,.72);--line:rgba(90,140,210,.22);--txt:#dce8ff;--dim:#8fa6c8;--ok:#5ee0a0;--warn:#ffc86b;--bad:#ff7b8a;--accent:#62d9ff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(1200px 700px at 70% -10%,#12234a 0%,#060a14 60%);color:var(--txt);font:14px/1.7 "Microsoft YaHei",system-ui,sans-serif;padding:28px 22px 60px}
+header{max-width:1180px;margin:0 auto 20px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+h1{font-size:19px;margin:0;letter-spacing:.06em}
+header a{color:var(--accent);text-decoration:none;font-size:12px}
+.updated{color:var(--dim);font-size:12px;margin-left:auto}
+.grid{max-width:1180px;margin:0 auto;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;backdrop-filter:blur(8px)}
+.card h2{margin:0 0 10px;font-size:13px;font-weight:600;letter-spacing:.1em;color:#a9c2e6}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+dt{color:var(--dim);white-space:nowrap}
+dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.dim{color:var(--dim)}
+.note{margin:10px 0 0;font-size:12px;color:var(--dim);line-height:1.6}
+.bar{height:6px;border-radius:3px;background:rgba(120,160,220,.16);overflow:hidden;margin-top:8px}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,#3f7bff,#62d9ff)}
+.err{grid-column:1/-1;border-color:rgba(255,90,110,.4);color:#ffb3bd;font-size:12px}
+.grid{align-items:stretch}
+.grid>section,.grid>.card{height:100%}
+.vrow{display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:center;margin:8px 0}
+.vrow label{color:var(--dim);font-size:12px}
+.vrow input{width:100%;background:#0a1224;border:1px solid var(--line);color:var(--txt);
+  border-radius:8px;padding:7px 10px;font:13px/1.5 "Microsoft YaHei",sans-serif;outline:none}
+.vrow input:focus{border-color:rgba(98,217,255,.55)}
+.vact{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.vact button{background:rgba(98,217,255,.12);border:1px solid rgba(98,217,255,.35);color:#bfe9ff;
+  border-radius:8px;padding:7px 14px;font:12px/1 "Microsoft YaHei",sans-serif;cursor:pointer}
+.vact button:hover{background:rgba(98,217,255,.2)}
+#voiceMsg{font-size:12px;margin-top:8px;min-height:18px}
+</style>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+<link rel="stylesheet" href="/web/css/runtime-status.css?v=20261202b">
+<script defer src="/web/js/runtime-status.js?v=20261202b"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+<body>
+<header>
+  <h1>星芽 · 运行状态</h1>
+  
+  <span class="updated" id="updated">读取中…</span>
+</header>
+<main class="runtime-main" aria-label="真实运行记录">
+  <div class="runtime-intro"><p><small id="runtime-asof">正在核对已有记录…</small></p><button type="button" id="runtime-refresh">重新核对</button></div>
+  <div id="runtime-error" class="runtime-error" role="status" hidden></div>
+  <div id="runtime-stats" class="runtime-stats"><p class="runtime-empty">正在读取实际运行记录…</p></div>
+  <section id="runtime-attention" aria-label="需要留意的情况"></section>
+
+  <section aria-labelledby="runtime-outcome-title"><div class="runtime-section-heading"><h2 id="runtime-outcome-title">各项功能最近的实际结果</h2><span>每项保留时间与依据</span></div><div id="runtime-outcomes" class="runtime-outcomes"></div></section>
+  <section aria-labelledby="runtime-loop-title"><div class="runtime-section-heading"><h2 id="runtime-loop-title">后台有没有继续检查</h2><span>检查成功，不代表每次都要执行动作</span></div><div id="runtime-loops" class="runtime-loops"></div></section>
+  <p id="runtime-gaps" class="runtime-gaps" role="status"></p>
+  <section aria-labelledby="runtime-timeline-title"><div class="runtime-section-heading"><h2 id="runtime-timeline-title">最近发生</h2><span>按已有记录时间排列</span></div><ol id="runtime-timeline" class="runtime-timeline"></ol></section>
+  <p class="runtime-scope">她决定不做、条件暂未满足、执行失败分别展示。没有记录或记录较旧时，不判断为正常，也不直接判断为故障。</p>
+</main>
+<div class="runtime-config-heading"><h2>配置与资源概况</h2><p>保留原有开关、数量、服务配置及语音操作；这些信息不等同于一次实际执行成功。</p></div>
+
+<div class="grid" id="grid"></div>
+<div class="grid" id="voiceWrap" style="margin-top:14px"></div>
+<div class="grid" id="breezeWrap" style="margin-top:14px"></div>
+<script>
+const pick = (v, fallback) => (v === undefined || v === null ? fallback : v);
+const cls = (flag) => (flag ? 'ok' : 'bad');
+
+function card(title, rows, note) {
+  const dl = rows.map(([k, v, klass]) => `<dt>${k}</dt><dd class="${klass || ''}">${v}</dd>`).join('');
+  return `<section class="card"><h2>${title}</h2><dl>${dl}</dl>${note ? `<p class="note">${note}</p>` : ''}</section>`;
+}
+
+async function load() {
+  const grid = document.getElementById('grid');
+  let d;
+  try {
+    d = await (await fetch('/api/status', {cache: 'no-store'})).json();
+  } catch (e) {
+    grid.innerHTML = `<section class="card err">读不到状态：${e}</section>`;
+    return;
+  }
+  document.getElementById('updated').textContent = '更新于 ' + (d.now || '');
+
+  const r = d.reply || {};
+  const a = d.affect || {};
+  const p = d.proactive || {};
+  const v = d.voice || {};
+  const ab = d.abilities || {};
+  const q = d.queue || {};
+  const di = d.diary || {};
+
+  const cards = [
+    card('回复链路', [
+      ['最近一条', pick(r.last_at, '—')],
+      ['今天对话', pick(r.today_turns, 0) + ' 条'],
+      ['归档累计', pick(r.total_turns, 0) + ' 条'],
+      ['管线', r.enabled ? '开启' : '关闭', cls(r.enabled)],
+    ], r.note || ''),
+    card('情绪', [
+      ['主情绪', pick(a.primary, '—')],
+      ['强度', pick(a.intensity, '—')],
+      ['更新于', pick(a.updated_at, '—')],
+      ['距现在', pick(a.age, '—')],
+      ['回复带入', d.effects?.affect ? '启用' : '关闭'],
+    ], a.note || ''),
+    card('主动消息', [
+      ['总开关', p.enabled ? '开' : '关', cls(p.enabled)],
+      ['今日已发', `${pick(p.sent_today, 0)} / ${pick(p.cap, '—')}`],
+      ['未回复', pick(p.unanswered, 0)],
+      ['当前分数阈值', pick(p.threshold, '—')],
+      ['下次可发', pick(p.next_ok, '—')],
+      ['最近一条', pick(p.last_text, '—')],
+    ], p.note || ''),
+    card('语音', [
+      ['发送方式', pick(v.decision, '—')],
+      ['适用场景', pick(v.scope, '—')],
+      ['发送间隔', pick(v.cooldown, '—')],
+      ['默认 TTS', pick(v.provider, '—')],
+    ], v.note || ''),
+    card('能力层', [
+      ['总开关', ab.enabled ? '开' : '关', cls(ab.enabled)],
+      ['空间凭据', ab.qzone_ok ? '已缓存' : '未缓存'],
+      ['空间账号', pick(ab.uin, '—')],
+      ['签名自动', ab.signature ? '开' : '关', cls(ab.signature)],
+      ['戳一戳', ab.poke ? '开' : '关', cls(ab.poke)],
+      ['资料卡', ab.profile ? '开' : '关', cls(ab.profile)],
+    ], ab.auth_note || ab.note || ''),
+    card('队列', [
+      ['待整理', pick(q.pending, 0)],
+      ['待复核', pick(q.review, 0)],
+      ['记忆总数', pick(q.total, 0)],
+    ], q.note || ''),
+    card('精力', [
+      ['当前体力', d.energy?.ok ? d.energy.value + '/100' : '读取失败'],
+      ['状态', d.energy?.label || '—'],
+      ['回复提示', d.effects?.energy ? '启用' : '关闭'],
+    ], '精力影响表达节奏，作息也供自动静音判断'),
+    card('检索服务', [
+      ['BGE', d.retrieval?.state || '未知'],
+      ['索引数', d.retrieval?.count ?? '—'],
+      ['库路径核对', d.retrieval?.path_match === true ? '一致' : '尚未确认'],
+    ], d.retrieval?.note || ''),
+    card('后台预算', [
+      ['准入闸门', d.budget?.enabled ? '开' : '关闭，后台模型请求暂停'],
+      ['已知 tokens', d.budget?.known_tokens ?? '—'],
+      ['未知用量预留', d.budget?.unknown_reserved ?? '—'],
+      ['预算等待', d.budget?.waiting?.length ?? '—'],
+    ], '仅统计记忆后台已接入的调用'),
+    card('设置应用', [
+      ['插件已读取', d.settings?.matched ? '当前版本已应用' : '等待应用或读取失败'],
+      ['最近确认', d.settings?.at || '暂无确认'],
+    ], '文件保存与运行读取分别核对'),
+    card('日记', [
+      ['参考时间（23:30 估算）', pick(di.next_run, '—')],
+      ['最近一篇', pick(di.last_date, '—')],
+      ['写入位置', 'memory.db · diary'],
+    ], di.note || ''),
+  ];
+  grid.innerHTML = cards.join('');
+}
+
+function voiceCard() {
+  return `<section class="card" style="grid-column:1/-1">
+    <h2>语音：API key 与音色</h2>
+    <div class="vrow"><label>API key</label>
+      <input id="voiceKey" type="password" placeholder="加载中…" autocomplete="off"></div>
+    <div class="vrow"><label>音色</label>
+      <div style="display:flex;gap:8px">
+        <input id="voiceFilter" placeholder="筛选（打字过滤）" style="flex:0 0 180px">
+        <select id="voicePick" style="flex:1;background:#0a1224;border:1px solid var(--line);
+          color:var(--txt);border-radius:8px;padding:7px 10px;font:13px/1.5 'Microsoft YaHei',sans-serif"></select>
+      </div></div>
+    <div class="vrow"><label>上传音色</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="voiceName" placeholder="给这个音色起个名（可选）" style="flex:1;min-width:140px">
+        <input id="voiceFile" type="file" accept="audio/*" style="flex:2;min-width:180px;padding:5px">
+      </div></div>
+    <dl id="voiceNow"></dl>
+    <div class="vact">
+      <button id="voiceSave">保存</button>
+      <button id="voiceTry">试听一句</button>
+      <button id="voiceUpload">上传并设为当前</button>
+      <button id="voiceReload">刷新音色列表</button>
+    </div>
+    <div id="voiceMsg"></div>
+    <p class="note">音色列表来自 Breeze 账号；上传一段参考音频（10 秒左右最准）会克隆出一个新音色，成功即自动设为当前。
+      key 与音色写进 tts_config.json，语音服务每次请求都现读，改完不用重启。</p>
+  </section>`;
+}
+
+async function loadVoices(current) {
+  const sel = document.getElementById('voicePick');
+  const filter = document.getElementById('voiceFilter');
+  const d = await (await fetch('/api/voice/list', {cache: 'no-store'})).json();
+  const all = d.voices || [];
+  // Breeze 账号自带一大堆公共音色；把中文名的（自己的）排前面，其余按名字排。
+  const hasCJK = (s) => /[\u4e00-\u9fa5]/.test(s);
+  all.sort((a, b) => {
+    const ca = hasCJK(a.name) ? 0 : 1, cb = hasCJK(b.name) ? 0 : 1;
+    return ca - cb || a.name.localeCompare(b.name, 'zh');
+  });
+  const keep = sel.value || current;
+  const draw = () => {
+    const q = (filter.value || '').trim().toLowerCase();
+    const list = q
+      ? all.filter(v => (v.name + ' ' + v.id).toLowerCase().includes(q))
+      : all;
+    sel.innerHTML = list.map(v =>
+      `<option value="${v.id}"${v.id === keep ? ' selected' : ''}>${v.name}　${v.origin === 'cloned' ? '（克隆）' : '（官方）'}　${v.id}</option>`
+    ).join('') || `<option value="">（没有匹配的音色）</option>`;
+    if (keep && !list.some(v => v.id === keep)) {
+      sel.insertAdjacentHTML('afterbegin',
+        `<option value="${keep}" selected>当前：${keep}（不符合筛选）</option>`);
+    }
+  };
+  filter.oninput = draw;
+  draw();
+}
+
+async function fillVoice() {
+  const now = document.getElementById('voiceNow');
+  const msg = document.getElementById('voiceMsg');
+  try {
+    const d = await (await fetch('/api/voice/config', {cache: 'no-store'})).json();
+    const svc = d.service || {};
+    // 输入框不回显 key（安全），但也不能让它看着像“没填”。
+    const keyBox = document.getElementById('voiceKey');
+    keyBox.value = '';
+    keyBox.placeholder = d.api_key_set
+      ? '已保存：' + (d.api_key_hint || '已隐藏') + '　留空＝不改，要换就整条粘新的'
+      : '还没填：把 Breeze 控制台拿到的 key 粘进来';
+    now.innerHTML = [
+      ['配置文件', d.path],
+      ['已填 key', d.api_key_set ? ('是（' + (d.api_key_hint || '已隐藏') + '）') : '否'],
+      ['服务', svc.ok ? '在跑' : '没响应'],
+      ['当前音色', svc.voice || d.voice || '—'],
+    ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+    try { await loadVoices(svc.voice || d.voice || ''); } catch (e) { /* 列表拿不到就留着旧的 */ }
+
+    document.getElementById('voiceSave').onclick = async () => {
+      msg.textContent = '保存中…';
+      const r = await fetch('/api/voice/config', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          api_key: document.getElementById('voiceKey').value,
+          voice: document.getElementById('voicePick').value,
+        }),
+      });
+      const t = await r.text();
+      msg.textContent = r.ok ? '已保存' : ('没存上：' + t);
+      document.getElementById('voiceKey').value = '';
+      await fillVoice();
+    };
+    document.getElementById('voiceTry').onclick = async () => {
+      const voice = document.getElementById('voicePick').value || '';
+      msg.textContent = '合成中…（选中的音色，不用先保存）';
+      try {
+        const r = await fetch('/api/voice/sample?voice=' + encodeURIComponent(voice), {cache: 'no-store'});
+        if (!r.ok) {
+          const t = await r.text();
+          msg.textContent = '没成：' + t.slice(0, 160);
+          return;
+        }
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = document.getElementById('voiceAudio') || (() => {
+          const a = document.createElement('audio');
+          a.id = 'voiceAudio'; a.controls = true; a.style.width = '100%';
+          a.style.marginTop = '8px';
+          document.getElementById('voiceWrap').appendChild(a);
+          return a;
+        })();
+        audio.src = url;
+        audio.play().catch(() => {});
+        msg.textContent = '能出声：' + blob.size + ' 字节　' + (voice ? '音色 ' + voice : '当前音色');
+      } catch (e) {
+        msg.textContent = '合成失败：' + (e && e.message ? e.message : e);
+      }
+    };
+    document.getElementById('voiceReload').onclick = async () => {
+      msg.textContent = '刷新音色列表…';
+      try {
+        await loadVoices(document.getElementById('voicePick').value);
+        msg.textContent = '音色列表已刷新';
+      } catch (e) { msg.textContent = '刷新失败：' + (e && e.message ? e.message : e); }
+    };
+    document.getElementById('voiceUpload').onclick = async () => {
+      const fileBox = document.getElementById('voiceFile');
+      const file = fileBox.files && fileBox.files[0];
+      if (!file) { msg.textContent = '先选一个音频文件'; return; }
+      msg.textContent = '上传并克隆中（可能要十几秒）…';
+      const form = new FormData();
+      form.append('file', file);
+      form.append('name', document.getElementById('voiceName').value || file.name);
+      try {
+        const r = await fetch('/api/voice/upload', {method: 'POST', body: form});
+        const t = await r.json().catch(() => ({}));
+        if (!r.ok) { msg.textContent = '没成：' + (t.detail || r.status); return; }
+        msg.textContent = '已克隆并设为当前音色：' + t.voice;
+        fileBox.value = '';
+        document.getElementById('voiceName').value = '';
+        await fillVoice();
+      } catch (e) {
+        msg.textContent = '上传失败：' + (e && e.message ? e.message : e);
+      }
+    };
+  } catch (e) {
+    msg.textContent = '读取失败：' + (e && e.message ? e.message : e);
+  }
+}
+// 语音卡只建一次：以前它跟着 15 秒的自动刷新一起重建，
+// 你正在填 key、刚点完按钮的提示，都会被刷没。
+document.getElementById('voiceWrap').innerHTML = voiceCard();
+fillVoice();
+load();
+setInterval(() => { if (!document.hidden) load(); }, 15000);
+</script>
+<script src="/web/js/brand.js?v=1"></script>
+<style>
+#breezeWrap .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#breezeWrap button{background:rgba(98,217,255,.12);border:1px solid rgba(98,217,255,.35);
+  color:#cfe9ff;border-radius:8px;padding:6px 12px;font-size:13px;cursor:pointer}
+#breezeWrap button:hover{background:rgba(98,217,255,.22)}
+#breezeMsg{font-size:12px;margin-top:8px;min-height:18px}
+#breezeLog{margin-top:10px;font-size:11.5px;color:#9fc4dd;line-height:1.7;white-space:pre-wrap}
+</style>
+<script>
+async function loadBreeze() {
+  const wrap = document.getElementById('breezeWrap');
+  if (!wrap) return;
+  let d;
+  try {
+    d = await (await fetch('/api/breeze/status', {cache: 'no-store'})).json();
+  } catch (e) {
+    wrap.innerHTML = `<section class="card err">读不到领取状态：${e}</section>`;
+    return;
+  }
+  if (!d.installed) {
+    wrap.innerHTML = '<section class="card"><h2>Breeze 每日领取</h2><p class="note">这台机器没有安装领取脚本。</p></section>';
+    return;
+  }
+  const s = d.state || {};
+  const login = s.logged_in
+    ? '<span class="ok">已登录</span>'
+    : '<span class="bad">没登录 / 登录过期</span>';
+  const rows = [
+    ['登录态', login],
+    ['余额', s.balance == null ? '—' : s.balance],
+    ['今天领了没', s.claimed_today == null ? '—' : (s.claimed_today ? '领过了' : '还没')],
+    ['每天额度', s.amount == null ? '—' : s.amount],
+    ['下次重置', s.next_reset ? s.next_reset.replace('T', ' ').replace('+00:00', ' UTC') : '—'],
+    ['上次检查', s.at ? s.at.replace('T', ' ') : '—'],
+  ];
+  const dl = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  wrap.innerHTML = `<section class="card">
+    <h2>Breeze 每日领取</h2>
+    <dl>${dl}</dl>
+    <div class="row">
+      <button onclick="breezeClaim()">立刻领一次</button>
+      <button onclick="breezeLogin()">打开登录窗口</button>
+      <button onclick="loadBreeze()">刷新</button>
+    </div>
+    <p class="note">每天 08:05 自动领（重置是 UTC 00:00）；09:05、12:05、16:05、20:05 和登录后也会补。无窗口，不弹窗。</p>
+    <div id="breezeMsg"></div>
+    <div id="breezeLog">${(d.log || []).join('\n')}</div>
+  </section>`;
+}
+
+async function breezeClaim() {
+  const msg = document.getElementById('breezeMsg');
+  msg.textContent = '领取中…（十几秒）';
+  try {
+    const d = await (await fetch('/api/breeze/claim', {method: 'POST'})).json();
+    msg.textContent = d.ok ? '领完了，看下面日志' : ('没成功：' + (d.reason || d.err || ''));
+  } catch (e) {
+    msg.textContent = '请求失败：' + e;
+  }
+  loadBreeze();
+}
+
+async function breezeLogin() {
+  const msg = document.getElementById('breezeMsg');
+  try {
+    const d = await (await fetch('/api/breeze/login', {method: 'POST'})).json();
+    msg.textContent = d.ok ? '登录窗口已打开，登录完关掉它，再点刷新' : ('打不开：' + (d.reason || ''));
+  } catch (e) {
+    msg.textContent = '请求失败：' + e;
+  }
+}
+
+loadBreeze();
+setInterval(loadBreeze, 60000);
+</script>
+</body>
+</html>

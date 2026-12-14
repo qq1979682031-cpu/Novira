@@ -1,0 +1,2384 @@
+<!doctype html>
+
+<html lang="zh">
+
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<script src="/web/js/ui-labels.js?v=20261203a"></script>
+
+<meta charset="utf-8"><script src="/web/js/net-guard.js?v=2"></script>
+
+<title>星芽 · Novira</title>
+
+<link rel="stylesheet" href="/web/css/tokens.css?v=v2a">
+
+<link rel="stylesheet" href="/web/css/layout.css?v=v2a">
+
+<link rel="stylesheet" href="/web/css/graph.css?v=v2a">
+
+<link rel="stylesheet" href="/web/css/panels.css?v=v2a">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<style>
+
+#rail{position:fixed;left:0;top:0;bottom:0;width:76px;z-index:45;display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 0;background:linear-gradient(180deg,rgba(8,12,24,.92),rgba(8,12,24,.62));border-right:1px solid rgba(90,140,210,.16);backdrop-filter:blur(4px)}
+
+#rail .rail-mark{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;margin-bottom:10px;font:600 15px/1 "Microsoft YaHei",sans-serif;color:#bfe4ff;background:radial-gradient(circle at 30% 25%,rgba(98,217,255,.5),rgba(40,90,200,.25));box-shadow:0 0 18px rgba(80,160,255,.28)}
+
+#rail .rail-item{appearance:none;border:0;background:transparent;color:#8ea6c8;width:56px;padding:9px 0;border-radius:10px;font:12px/1 "Microsoft YaHei",sans-serif;text-decoration:none;text-align:center;cursor:pointer;transition:.18s}
+
+#rail .rail-item:hover{color:#cfe6ff;background:rgba(90,150,230,.12)}
+
+#rail .rail-item.is-active{color:#0a1526;background:linear-gradient(180deg,#8fe4ff,#5fb6ff);box-shadow:0 0 16px rgba(95,182,255,.4)}
+
+#overviewView{position:fixed;left:76px;top:0;right:0;bottom:0;z-index:40;padding:34px 40px 40px;overflow:auto;background:linear-gradient(160deg,rgba(5,9,18,.93),rgba(5,9,18,.72) 60%,rgba(5,9,18,.4));backdrop-filter:blur(6px);transition:opacity .2s}
+
+#overviewView[hidden]{display:none}
+
+.ov-head{margin-bottom:22px}
+
+.ov-kicker{margin:0 0 6px;font:11px/1 "Microsoft YaHei",sans-serif;letter-spacing:.22em;color:#6f8cb4}
+
+.ov-title{margin:0;font:300 30px/1.2 "Microsoft YaHei",serif;letter-spacing:.02em;color:#e6f1ff}
+
+.ov-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));max-width:1080px;align-items:stretch}
+
+.ov-card{background:rgba(12,20,36,.72);border:1px solid rgba(90,140,210,.2);border-radius:14px;padding:16px 18px}
+
+.ov-grid>.ov-card{height:100%;display:flex;flex-direction:column}
+
+.ov-card h3{margin:0 0 12px;font:600 11px/1 "Microsoft YaHei",sans-serif;letter-spacing:.18em;color:#7f9cc4}
+
+.ov-card dl{margin:0;display:grid;gap:7px}
+
+.ov-card dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+
+.ov-card dt{font:12px/1.4 "Microsoft YaHei",sans-serif;color:#7b93b6}
+
+.ov-card dd{margin:0;font:500 15px/1.3 ui-monospace,"Cascadia Mono",monospace;color:#dcebff}
+
+.ov-strip{margin-top:18px;display:flex;flex-wrap:wrap;gap:8px;max-width:1080px}
+
+.ov-strip span{font:11px/1 "Microsoft YaHei",sans-serif;color:#8fa9cc;border:1px solid rgba(90,140,210,.24);border-radius:999px;padding:7px 11px}
+
+.ov-strip b{color:#cfe6ff;font-weight:600}
+
+@media(max-width:720px){#rail{width:60px}#overviewView{left:60px;padding:24px 18px}}
+
+#top{left:76px}
+
+#hint,#legend{left:96px}
+
+@media(max-width:720px){#top{left:60px}#hint,#legend{left:78px}}
+
+/* 左侧导航占位：所有靠左的面板和提示都要让开 */
+
+#diaryPanel{left:96px!important}
+
+#searchResults{left:96px!important}
+
+#legend{left:96px!important;bottom:20px}
+
+#hint{left:100px!important}
+
+#top{left:76px!important}
+
+/* 七情小窗：原来 380 太窄，内部文字被截 */
+
+#xiaop-affect-panel{width:min(440px,calc(100vw - 120px))!important;height:400px!important}
+
+#xiaop-affect-panel iframe{font-size:12px}
+
+/* 日记面板窄一点，别顶到星河中间 */
+
+#diaryPanel{width:min(360px,calc(100vw - 140px))!important}
+
+@media(max-width:720px){
+
+  #diaryPanel,#searchResults{left:72px!important}
+
+  #legend,#hint{display:none}
+
+  #xiaop-affect-panel{display:none}
+
+}
+
+/* —— 左侧栏扩成真正的操作区，顶部只留标题和搜索 —— */
+
+#rail{width:200px;align-items:stretch;padding:16px 12px}
+
+#rail .rail-mark{width:38px;height:38px;margin:0 0 14px 4px}
+
+#rail .rail-item{width:100%;text-align:left;padding:9px 12px;border-radius:9px}
+
+#rail .rail-group{margin-top:16px;padding-top:12px;border-top:1px solid rgba(90,140,210,.14)}
+
+#rail .rail-group-title{margin:0 0 8px 12px;font:10px/1 "Microsoft YaHei",sans-serif;letter-spacing:.2em;color:#5f7ba1}
+
+#rail .header-actions{display:flex;flex-direction:column;gap:6px;width:100%}
+
+#rail .header-actions>button,#rail .header-actions>details{width:100%;height:auto;padding:9px 12px;border-radius:9px;background:transparent;border:1px solid transparent;color:#8ea6c8;font:12px/1.4 "Microsoft YaHei",sans-serif;text-align:left;box-shadow:none;cursor:pointer}
+
+#rail .header-actions>button:hover,#rail .header-actions>details>summary:hover{color:#cfe6ff;background:rgba(90,150,230,.12)}
+
+#rail .header-actions>details>summary{display:flex;justify-content:space-between;padding:0;color:inherit}
+
+#rail .more-card{left:calc(100% + 8px);top:0;width:230px}
+
+#rail .rail-foot{margin-top:auto;padding:12px 12px 4px;border-top:1px solid rgba(90,140,210,.14);display:flex;flex-direction:column;gap:5px}
+
+#rail .rail-foot span{font:11px/1.5 "Microsoft YaHei",sans-serif;color:#6f8cb4}
+
+#rail .rail-foot b{color:#cfe6ff;font-weight:600;font-family:ui-monospace,"Cascadia Mono",monospace}
+
+#overviewView{left:200px}
+
+#top{left:200px!important}
+
+#diaryPanel,#searchResults,#legend{left:218px!important}
+
+#hint{left:222px!important}
+
+@media(max-width:900px){
+
+  #rail{width:64px;padding:14px 6px;align-items:center}
+
+  #rail .rail-group,#rail .rail-foot,#rail .header-actions{display:none}
+
+  #rail .rail-item{text-align:center;padding:9px 0}
+
+  #overviewView{left:64px}
+
+  #top{left:64px!important}
+
+  #diaryPanel,#searchResults{left:76px!important}
+
+}
+
+.ov-two{display:grid;gap:14px;grid-template-columns:minmax(0,1.35fr) minmax(240px,1fr);max-width:1080px;margin-top:14px}
+
+@media(max-width:900px){.ov-two{grid-template-columns:1fr}}
+
+#ovRecent{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px;max-height:230px;overflow:auto}
+
+#ovRecent li{display:grid;grid-template-columns:46px 30px 1fr;gap:8px;align-items:baseline;font-size:12px;line-height:1.6;color:#b9cde8}
+
+#ovRecent li time{color:#66809f;font-family:ui-monospace,"Cascadia Mono",monospace;font-size:11px}
+
+#ovRecent li .who{color:#7fd6ff;font-size:11px}
+
+#ovRecent li .who.me{color:#c8a6ff}
+
+#ovRecent li p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 左侧统一字体：之前顶部按钮搬下来后字形和导航不一致 */
+
+#rail, #rail button, #rail a, #rail summary, #rail .rail-item,
+
+#rail .header-actions > button, #rail .header-actions summary,
+
+#rail .header-actions a {
+
+  font-family: "Microsoft YaHei", system-ui, sans-serif !important;
+
+  font-size: 12px !important;
+
+  font-weight: 400 !important;
+
+  letter-spacing: 0 !important;
+
+  line-height: 1.5 !important;
+
+}
+
+#rail .rail-group-title { font-size: 10px !important; letter-spacing: .2em !important; }
+
+/* 概览里的情绪卡 */
+
+.ov-mood{display:grid;grid-template-columns:220px 1fr;gap:14px;align-items:center}
+
+@media(max-width:640px){.ov-mood{grid-template-columns:1fr}}
+
+#ovRadar{min-height:200px}
+
+.ov-bars{display:flex;flex-direction:column;gap:6px}
+
+.ov-bars .bar-row{display:grid;grid-template-columns:22px 1fr 38px;align-items:center;gap:8px;font-size:11px;color:#8fa9cc}
+
+.ov-bars .bar-row i{display:block;height:4px;border-radius:2px;background:linear-gradient(90deg,#3f7bff,#8fe4ff)}
+
+.ov-bars .bar-row span{font-family:ui-monospace,"Cascadia Mono",monospace;color:#cfe6ff;text-align:right}
+
+.ov-bars .track{height:4px;border-radius:2px;background:rgba(120,160,220,.16);overflow:hidden}
+
+#rail{overflow-y:auto;overflow-x:hidden}
+
+#rail::-webkit-scrollbar{width:0}
+
+#rail .rail-group{margin-top:12px;padding-top:10px}
+
+#rail .rail-group-title{font-size:10px!important;letter-spacing:.2em!important;color:#5f7ba1}
+
+/* 面板层级：原来待记录/日记被盖在最下面 */
+
+#pendingPanel,#diaryPanel,#sourcesPanel,#panel,#searchResults,#recordDetail,#manualPanel{z-index:70!important}
+
+/* 右下角七情小窗去掉 */
+
+#xiaop-affect-panel{display:none!important}
+
+#moodView{position:fixed;left:200px;top:0;right:0;bottom:0;z-index:40;padding:30px 40px 34px;overflow:auto;
+
+  background:linear-gradient(160deg,rgba(4,7,14,.9),rgba(4,7,14,.8) 55%,rgba(4,7,14,.66));
+
+  backdrop-filter:blur(10px)}
+
+#moodView[hidden]{display:none}
+
+.mood-layout{display:grid;grid-template-columns:minmax(320px,380px) minmax(0,1fr);gap:16px;max-width:1180px;align-items:stretch}
+
+@media(max-width:980px){.mood-layout{grid-template-columns:1fr}#moodView{left:64px;padding:22px 16px}}
+
+.mood-radar-card{display:flex;flex-direction:column}
+
+#moodRadar{flex:0 0 auto;min-height:290px}
+
+#moodRadar svg{display:block}
+
+.mood-side{display:flex;flex-direction:column;gap:16px;min-height:0}
+
+.mood-side .ov-card{display:flex;flex-direction:column;min-height:0}
+
+.mood-side .ov-card:first-child{flex:1.5}
+
+.mood-side .ov-card:last-child{flex:1}
+
+.mood-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;overflow:auto;flex:1}
+
+.mood-list li{font-size:12px;line-height:1.7;color:#b9cde8;border-left:2px solid rgba(95,182,255,.32);padding:2px 0 2px 10px}
+
+.mood-list li em{font-style:normal;color:#8fe4ff;font-size:11px;margin-right:6px}
+
+.mood-list time{color:#66809f;font-family:ui-monospace,"Cascadia Mono",monospace;font-size:11px;margin-right:6px}
+
+.mood-list li.empty{color:#6f8cb4;border-left-color:rgba(120,160,220,.2)}
+
+.ov-bars .bar-row{grid-template-columns:22px 1fr 66px}
+
+.ov-bars .bar-row span.base{color:#6f8cb4;font-size:10px}
+
+#rail .rail-item{white-space:nowrap}
+
+/* 左栏的 a 是 inline，所以几个链接挤在一行里 */
+
+#rail a.rail-item,#rail button.rail-item{display:block;box-sizing:border-box}
+
+/* 七情卡右侧原来空着，改成放最新一篇日记 */
+
+.ov-mood{grid-template-columns:200px minmax(220px,300px) minmax(0,1fr)}
+
+.ov-diary{min-width:0;display:flex;flex-direction:column;gap:8px;border-left:1px solid rgba(90,140,210,.16);padding-left:18px}
+
+.ov-diary h4{margin:0;font:600 11px/1 "Microsoft YaHei",sans-serif;letter-spacing:.16em;color:#7f9cc4}
+
+.ov-diary .when{font:11px/1.4 ui-monospace,"Cascadia Mono",monospace;color:#66809f}
+
+.ov-diary .body{font-size:12px;line-height:1.85;color:#b9cde8;max-height:170px;overflow:auto;white-space:pre-wrap}
+
+.ov-diary a{font-size:11px;color:#62d9ff;text-decoration:none}
+
+@media(max-width:1100px){.ov-mood{grid-template-columns:1fr}.ov-diary{border-left:0;padding-left:0;border-top:1px solid rgba(90,140,210,.16);padding-top:12px}}
+
+/* 右侧日记用固定定位，避免 grid 跨行把下面的卡片挤到很后面 */
+
+#overviewView{padding-right:40px}
+
+.ov-diary{position:fixed;right:20px;top:72px;width:340px;bottom:20px;z-index:41;
+
+  overflow:auto;border-left:1px solid rgba(90,140,210,.16);padding-left:18px;
+
+  background:linear-gradient(180deg,rgba(6,10,20,.55),rgba(6,10,20,.2));border-radius:12px}
+
+.ov-diary h4{position:sticky;top:0;background:rgba(6,10,20,.86);padding:6px 0;margin:0}
+
+.ov-mood{grid-template-columns:190px minmax(0,1fr)}
+
+@media(max-width:1180px){
+
+  #overviewView{padding-right:40px}
+
+  .ov-diary{position:static;width:auto;max-height:none;border-left:0;padding-left:0;
+
+    border-top:1px solid rgba(90,140,210,.16);padding-top:14px;margin-top:14px}
+
+}
+
+/* 日记正文原来被 170px 限高，右栏下半段就空了 */
+
+.ov-diary{max-height:calc(100dvh - 92px);bottom:auto;overflow:auto}
+
+.ov-diary .body{max-height:none!important;overflow:visible;white-space:pre-wrap}
+
+/* 卡片之间补间距，标题别贴边 */
+
+.ov-grid{margin-bottom:16px}
+
+.ov-grid + .ov-card{margin-top:0}
+
+#overviewView > .ov-card{margin-top:0;margin-bottom:16px}
+
+#overviewView > .ov-card h3{display:flex;align-items:baseline;gap:10px;margin:0 0 12px;line-height:1.5}
+
+.ov-strip{margin:0 0 16px}
+
+.ov-two{margin-top:0}
+
+/* 「她今天的样子」下面留白 */
+
+.ov-head{margin-bottom:20px}
+
+/* 概览右侧固定一栏：只看最新一篇，和左侧独立日记页不冲突 */
+
+#overviewView{padding-right:392px}
+
+.ov-diary{position:fixed;right:20px;top:72px;width:340px;max-height:calc(100dvh - 92px);z-index:41;
+
+  overflow:auto;border-left:1px solid rgba(90,140,210,.16);padding-left:18px;
+
+  background:linear-gradient(180deg,rgba(6,10,20,.55),rgba(6,10,20,.2));border-radius:12px}
+
+.ov-diary h4{position:sticky;top:0;background:rgba(6,10,20,.86);padding:8px 0;margin:0;
+
+  font:600 11px/1 "Microsoft YaHei",sans-serif;letter-spacing:.16em;color:#7f9cc4;
+
+  display:flex;justify-content:space-between;align-items:baseline}
+
+.ov-diary h4 a{font-size:11px;color:#62d9ff;text-decoration:none;letter-spacing:0}
+
+.ov-diary .when{font:11px/1.6 ui-monospace,"Cascadia Mono",monospace;color:#66809f;margin:4px 0 10px}
+
+.ov-diary .body{font-size:12px;line-height:1.95;color:#b9cde8;white-space:pre-wrap;padding-bottom:12px}
+
+@media(max-width:1180px){
+
+  #overviewView{padding-right:40px}
+
+  .ov-diary{position:static;width:auto;max-height:none;border-left:0;padding-left:0;
+
+    border-top:1px solid rgba(90,140,210,.16);padding-top:12px;margin-top:14px}
+
+}
+
+/* 七维改成可拖的滑杆，拖的时候只算本地，松手才写库 */
+
+.mood-slider{display:grid;grid-template-columns:24px 1fr 46px;gap:10px;align-items:center;padding:3px 0}
+
+.mood-slider .name{font-size:11px;color:#8fa9cc}
+
+.mood-slider input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:2px;
+
+  background:linear-gradient(90deg,rgba(143,228,255,.55) var(--pct,30%),rgba(120,160,220,.18) var(--pct,30%));outline:none;cursor:pointer}
+
+.mood-slider input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+
+  background:#8fe4ff;border:0;box-shadow:0 0 10px rgba(143,228,255,.8);cursor:grab}
+
+.mood-slider input[type=range]::-webkit-slider-thumb:active{cursor:grabbing}
+
+.mood-slider .val{font:11px/1 ui-monospace,"Cascadia Mono",monospace;color:#cfe6ff;text-align:right}
+
+.affect-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+
+.affect-actions button{border:1px solid rgba(90,140,210,.3);background:rgba(20,34,58,.9);color:#cfe6ff;
+
+  border-radius:9px;padding:7px 13px;font:12px/1 "Microsoft YaHei",sans-serif;cursor:pointer}
+
+.affect-actions button:hover{background:rgba(30,52,90,.95)}
+
+.affect-actions .saved{color:#7dffb0;font-size:11px;align-self:center}
+
+.ov-stack{display:flex;height:8px;border-radius:4px;overflow:hidden;background:rgba(120,160,220,.14);margin-bottom:12px}
+
+.ov-stack i{display:block;height:100%}
+
+.ov-stack i:nth-child(1){background:#5fb6ff}
+
+.ov-stack i:nth-child(2){background:#8fe4ff}
+
+.ov-stack i:nth-child(3){background:#7f9cc4}
+
+.ov-stack i:nth-child(4){background:#5a7096}
+
+.ov-stack i:nth-child(5){background:#3d4f6b}
+
+/* 左上角的字标放大一点，标题跟随人设 */
+
+#rail .rail-mark{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;
+
+  margin:0 0 18px 2px;font:600 24px/1 "Microsoft YaHei",sans-serif;color:#dff2ff;
+
+  background:radial-gradient(circle at 32% 26%,rgba(120,220,255,.55),rgba(34,80,170,.35));
+
+  box-shadow:0 0 26px rgba(80,170,255,.42),inset 0 0 12px rgba(180,230,255,.25);
+
+  letter-spacing:0;text-shadow:0 0 12px rgba(190,235,255,.65)}
+
+@media(max-width:900px){#rail .rail-mark{width:44px;height:44px;font-size:20px;margin-bottom:12px}}
+
+
+
+#rail{transition:none}
+
+body.bare #rail,body.bare #overviewView,body.bare #moodView,body.bare .rail-foot{display:none!important}
+
+body.bare .brand,body.bare #mobileBar{display:none!important}
+
+
+
+/* ---- 面板统一做成右侧抽屉 ----
+
+   以前这几个面板只有 z-index，没有定位和外观，弹出来就是个裸方框。
+
+   现在统一：贴右边、整屏高、带标题栏、内容区自己滚动。 */
+
+#pendingPanel,#sourcesPanel,#manualPanel,#recordDetail,#searchResults{
+
+  display:none;position:fixed!important;left:auto!important;top:0!important;right:0!important;bottom:0!important;transform:none!important;margin:0!important;height:100vh!important;max-height:100vh!important;
+
+  width:min(600px,94vw)!important;max-width:100vw;box-sizing:border-box;
+
+  padding:26px 28px 90px;margin:0;overflow-y:auto;z-index:70;
+
+  background:linear-gradient(165deg,rgba(14,22,38,.985),rgba(8,13,23,.985));
+
+  border-left:1px solid rgba(96,150,220,.26);
+
+  box-shadow:-28px 0 70px rgba(0,0,0,.6);
+
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+
+  animation:drawerIn .22s ease-out;
+
+}
+
+#pendingPanel[hidden],#sourcesPanel[hidden],#manualPanel[hidden],
+
+#recordDetail[hidden],#searchResults[hidden]{display:none!important}
+
+#manualPanel:not([hidden]),#recordDetail:not([hidden]),#searchResults:not([hidden]){display:block}
+
+#pendingPanel.shown,#sourcesPanel.shown,#manualPanel.shown,
+
+#recordDetail.shown,#searchResults.shown{display:block}
+
+@keyframes drawerIn{from{transform:translateX(26px);opacity:0}to{transform:none;opacity:1}}
+
+
+
+#pendingPanel>h2,#sourcesPanel>h2{
+
+  margin:0 0 14px;font:600 12px/1.4 "Microsoft YaHei",sans-serif;
+
+  letter-spacing:.16em;color:#7f9cc4;text-transform:none;
+
+}
+
+#pendingPanel>h2:not(:first-child),#sourcesPanel>h2:not(:first-child){
+
+  margin-top:26px;padding-top:20px;border-top:1px solid rgba(96,150,220,.16);
+
+}
+
+.panel-heading{
+
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+
+  position:sticky;top:-26px;z-index:2;margin:-26px -28px 20px;padding:22px 28px 16px;
+
+  background:linear-gradient(180deg,rgba(14,22,38,.99),rgba(14,22,38,.86));
+
+  border-bottom:1px solid rgba(96,150,220,.18);
+
+}
+
+.panel-heading h2{margin:0;font:600 15px/1.4 "Microsoft YaHei",sans-serif;color:#e6f1ff;letter-spacing:.04em}
+
+.panel-heading button,.panel-heading .panel-close{
+
+  appearance:none;flex:none;border:1px solid rgba(96,150,220,.32);border-radius:9px;
+
+  background:rgba(90,150,230,.14);color:#bcd4f2;padding:7px 15px;
+
+  font:12.5px/1 "Microsoft YaHei",sans-serif;cursor:pointer;transition:.16s;
+
+}
+
+.panel-heading button:hover{background:rgba(120,180,255,.26);color:#eaf5ff}
+
+#pendingPanel .btns,#sourcesPanel .btns{position:sticky;bottom:0;margin-top:24px;padding-top:16px;
+
+  border-top:1px solid rgba(96,150,220,.16);background:linear-gradient(0deg,rgba(10,16,28,.99),rgba(10,16,28,.7))}
+
+#pendingPanel .btns button,#sourcesPanel .btns button{width:auto!important;min-width:0!important;display:inline-block!important;
+
+  appearance:none;border:1px solid rgba(96,150,220,.3);border-radius:9px;
+
+  background:rgba(90,150,230,.12);color:#bcd4f2;padding:8px 18px;
+
+  font:12.5px/1 "Microsoft YaHei",sans-serif;cursor:pointer;
+
+}
+
+@media(max-width:760px){
+
+  #pendingPanel,#sourcesPanel,#manualPanel,#recordDetail,#searchResults{width:100vw;border-left:0}
+
+}
+
+
+
+/* 记忆星图（拾光 3.0 模板）：铺在画布区，点星会联动原来的详情面板 */
+
+#starmapFrame{position:fixed;left:0;top:var(--ui-top,96px);right:0;bottom:0;
+
+  width:100%;height:calc(100vh - var(--ui-top,96px));border:0;z-index:4;background:#05010d;display:block;
+
+  transition:top .18s ease}
+
+body.bare #starmapFrame{left:0;right:0}
+
+/* 旧画布已被星图完全遮住，关掉省渲染 */
+
+#c,#legend,#hint,#stats{display:none!important}
+
+
+
+/* 星云视图里侧栏收进抽屉：只露 10px，鼠标碰一下才滑出来 */
+
+body.instarmap #rail{
+
+  transform:translateX(calc(-200px + 10px));
+
+  transition:transform .24s cubic-bezier(.22,.61,.36,1);
+
+  box-shadow:6px 0 24px rgba(0,0,0,.45);
+
+}
+
+body.instarmap #rail:hover,
+
+body.instarmap #rail:focus-within{
+
+  transform:none;
+
+}
+
+body.instarmap #rail::after{
+
+  content:'';position:absolute;right:0;top:0;bottom:0;width:10px;
+
+  background:linear-gradient(90deg,rgba(120,180,255,0),rgba(120,180,255,.14));
+
+}
+
+/* 收起来的时候顶栏跟着往左，别留空 */
+
+body.instarmap #top{left:14px!important;right:14px!important;transition:left .24s ease}
+
+body.instarmap:has(#rail:hover) #top{left:200px}
+
+
+
+/* —— 星河视图：星图铺满视口，顶栏做成从顶部渐隐的一条 ——
+
+   原来星图从顶栏底下 96px 才开始，中间那一条露的是页面底色，
+
+   跟星图的深空底不是一个颜色，所以看着像"上面贴了一块东西"。
+
+   现在星图铺到底，顶栏不再是一张卡片：去掉边和圆角，改成
+
+   从顶部渐隐到透明的压暗层，跟星海接在一起。 */
+
+body.instarmap{background:#05010d}
+
+body.instarmap #starmapFrame{top:0!important;height:100vh!important;background:#05010d}
+
+body.instarmap #top{
+
+  left:0!important;right:0!important;
+
+  border:0!important;border-radius:0!important;
+
+  background:linear-gradient(180deg,rgba(6,9,18,.99) 0%,rgba(6,9,18,.92) 42%,rgba(6,9,18,.55) 78%,rgba(6,9,18,0) 100%)!important;
+
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+
+  box-shadow:none!important;
+
+}
+
+body.instarmap:has(#rail:hover) #top{left:0!important}
+
+/* 搜索框也跟着去掉框：平时只留一点底色，聚焦时才描边，
+
+   整条顶栏就再没有"卡片边"了。 */
+
+body.instarmap #search{
+
+  background:rgba(10,16,30,.5)!important;
+
+  border-color:transparent!important;
+
+  box-shadow:none!important;
+
+}
+
+body.instarmap #search:focus{
+
+  background:rgba(12,20,38,.78)!important;
+
+  border-color:rgba(122,170,232,.45)!important;
+
+}
+
+
+
+</style>
+
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+
+<link rel="stylesheet" href="/web/css/sources-panel.css?v=20261206a">
+<link rel="stylesheet" href="/web/css/prompt-gap.css?v=20261206a">
+<script src="/web/js/prompt-gap.js?v=20261207a"></script>
+
+<link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
+<script defer src="/web/js/novira.js?v=20261212b"></script>
+<link rel="stylesheet" href="/web/css/emotion.css?v=20261212a">
+<script defer src="/web/js/emotion.js?v=20261212a"></script>
+<script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+</head>
+
+<body>
+
+<canvas id="c"></canvas>
+
+<iframe id="starmapFrame" src="about:blank" title="记忆星图" loading="eager"></iframe>
+
+<nav id="rail" aria-label="主导航">
+
+  <div class="rail-mark" aria-hidden="true">✦</div>
+
+  <button class="rail-item is-active" data-view="overview"><span>概览</span></button>
+
+  <button class="rail-item" data-view="star"><span>星河</span></button>
+
+  <button class="rail-item" data-view="mood"><span>情绪</span></button>
+
+  <a class="rail-item" href="/settings"><span>设置</span></a>
+
+  <a class="rail-item" href="/prompt"><span>聊天偏好</span></a>
+
+  <a class="rail-item" href="/persona"><span>人格</span></a>
+
+      <a class="rail-item" href="/understanding"><span>判定卡</span></a>
+
+  <a class="rail-item" href="/energy"><span>精力</span></a>
+
+  <a class="rail-item" href="/profile"><span>用户画像</span></a>
+
+
+
+  <div class="rail-group">
+
+    <p class="rail-group-title">操作</p>
+
+    <a class="rail-item" href="/diary"><span>日记</span></a>
+
+    <button id="diaryBtn" hidden></button>
+
+    <button id="pendingBtn" class="rail-item"><span>处理记录</span></button>
+
+    <button id="add" class="rail-item"><span>补充记忆</span></button>
+
+  </div>
+
+
+
+  <div class="rail-group">
+
+    <p class="rail-group-title">记录</p>
+
+    <a class="rail-item" href="/wishes"><span>愿望与约定</span></a>
+
+      <a class="rail-item" href="/memes"><span>表情库</span></a>
+
+    <button id="sourcesBtn" class="rail-item"><span>来源与历史</span></button>
+
+    <a class="rail-item" href="/learning"><span>相处成长</span></a>
+
+    <a class="rail-item" href="/behavior"><span>已确认调整</span></a>
+
+    <a class="rail-item" href="/budget"><span>后台用量</span></a>
+
+  </div>
+
+
+
+
+
+
+
+  <div class="rail-group">
+
+    <p class="rail-group-title">页面</p>
+
+    <a class="rail-item" href="/status"><span>状态</span></a>
+
+    <a class="rail-item" href="/selfcheck"><span>自检</span></a>
+
+    <a class="rail-item" href="/lessons"><span>学到的知识</span></a>
+
+    <a class="rail-item" href="/overview"><span>总览</span></a>
+
+    <a class="rail-item" href="/changelog"><span>更新日志</span></a>
+
+  </div>
+
+
+
+  <div class="rail-foot">
+
+    <span>今天 <b id="railToday">—</b> 轮</span>
+
+    <span>情绪 <b id="railMood">—</b></span>
+
+    <span>待复核 <b id="railReview">—</b></span>
+
+    <span id="railVersion" style="opacity:.7">—</span>
+
+  </div>
+
+</nav></div>
+
+</nav>
+
+
+
+
+
+<section id="moodView" class="nv-emotion" data-design="constellation" hidden>
+  <header class="np-head">
+    <div><div class="np-overline">情绪 · 此刻</div><h2>她现在的心情</h2><p id="moodKicker">正在读取</p></div>
+    <div id="emotionDesign" class="np-switch" role="group" aria-label="情绪展示样式">
+      <button type="button" data-design="orbital" aria-pressed="false">星轨仪表</button>
+      <button type="button" data-design="spectrum" aria-pressed="false">情绪光谱</button>
+      <button type="button" data-design="constellation" aria-pressed="true">星图观测</button>
+    </div>
+  </header>
+  <div class="np-layout">
+    <div class="np-visual">
+      <div class="np-spectrum-head"><div><div class="np-spectrum-title" data-primary-name>—</div><div class="np-spectrum-sub">此刻最明显的情绪</div></div><div class="np-main-value"><span data-primary-value>—</span><small>强度 / 1.00</small></div></div>
+      <div id="moodRadar"><p class="np-empty">正在读取情绪…</p></div>
+      <div class="np-map-caption"><span>七维情绪星图</span><span>光点大小表示强度</span></div>
+      <div id="moodBars" class="np-dimensions" role="group" aria-label="选择要调节的情绪"></div>
+    </div>
+    <div class="np-controls">
+      <div class="np-inspector">
+        <div class="np-overline">选中的情绪</div><div class="np-inspector-name" data-selected-name>—</div><div class="np-inspector-value"><span data-selected-value>—</span><small>/ 1.00</small></div>
+        <div class="np-adjust"><label for="emotionRange"><span class="np-selected-label">爱</span><small>调节强度</small></label><input id="emotionRange" type="range" min="0" max="1" step="0.01" value="0" aria-label="情绪强度" disabled><input id="emotionNumber" type="number" min="0" max="1" step="0.01" aria-label="情绪精确数值" disabled></div>
+      </div>
+      <div class="np-actions"><button id="resetAffect" type="button" disabled>恢复基线</button><button id="undoAffect" type="button" disabled>撤销上次修改</button><span id="affectSaved" role="status" aria-live="polite"></span><button id="emotionRetry" type="button" hidden>重试</button></div>
+    </div>
+    <section class="np-records">
+      <header class="np-records-head"><h3>最近变化</h3><small>心情沿迹</small></header>
+      <ol id="moodTrace" class="np-events"><li class="np-empty">正在读取变化记录…</li></ol>
+      <ul id="moodWaiting" class="np-waiting"><li class="np-empty">正在读取等待事项…</li></ul>
+    </section>
+  </div>
+</section>
+
+
+
+<section id="overviewView">
+
+  <header class="ov-head">
+
+    <p class="ov-kicker" id="ovKicker">正在读取</p>
+
+    <h2 class="ov-title" id="ovTitle">今天的样子</h2>
+
+  </header>
+
+  <div class="ov-grid">
+
+    <article class="ov-card">
+
+      <h3>对话</h3>
+
+      <dl>
+
+        <div><dt>今天</dt><dd id="ovTodayTurns">—</dd></div>
+
+        <div><dt>累计</dt><dd id="ovTotalTurns">—</dd></div>
+
+        <div><dt>今天字数</dt><dd id="ovTodayChars">—</dd></div>
+
+        <div><dt>平均每条</dt><dd id="ovAvgChars">—</dd></div>
+
+        <div><dt>最近一条</dt><dd id="ovLastAt">—</dd></div>
+
+      </dl>
+
+    </article>
+
+    <article class="ov-card">
+
+      <h3>情绪</h3>
+
+      <dl>
+
+        <div><dt>主情绪</dt><dd id="ovMood">—</dd></div>
+
+        <div><dt>强度</dt><dd id="ovMoodValue">—</dd></div>
+
+        <div><dt>更新</dt><dd id="ovMoodAge">—</dd></div>
+
+        <div><dt>今天变化</dt><dd id="ovMoodChanges">—</dd></div>
+
+        <div><dt>共记录</dt><dd id="ovMoodTrace">—</dd></div>
+
+      </dl>
+
+    </article>
+
+    <article class="ov-card">
+
+      <h3>主动</h3>
+
+      <dl>
+
+        <div><dt>今日已发</dt><dd id="ovSent">—</dd></div>
+
+        <div><dt>未回复</dt><dd id="ovUnanswered">—</dd></div>
+
+        <div><dt>下次可发</dt><dd id="ovNext">—</dd></div>
+
+        <div><dt>过线分数</dt><dd id="ovThreshold">—</dd></div>
+
+        <div><dt>冷却</dt><dd id="ovCooldown">—</dd></div>
+
+      </dl>
+
+    </article>
+
+    <article class="ov-card">
+
+      <h3>精力</h3>
+
+      <dl>
+
+        <div><dt>当前</dt><dd id="ovEnergy">—</dd></div>
+
+        <div><dt>状态</dt><dd id="ovEnergyMode">—</dd></div>
+
+        <div><dt>这一时段</dt><dd id="ovEnergyTarget">—</dd></div>
+
+        <div><dt>上次说话</dt><dd id="ovEnergyTalk">—</dd></div>
+
+        <div><dt>作息</dt><dd id="ovEnergySchedule">—</dd></div>
+
+      </dl>
+
+    </article>
+
+    <article class="ov-card ov-card-pref">
+
+      <h3>聊天材料预览</h3>
+
+      <div class="ov-stack" id="ovStack"></div>
+
+      <dl>
+
+        <div><dt>人格</dt><dd id="ovSharePersona">—</dd></div>
+
+        <div><dt>情绪</dt><dd id="ovShareAffect">—</dd></div><div><dt>精力</dt><dd id="ovShareEnergy">—</dd></div>
+
+        <div><dt>记忆</dt><dd id="ovShareMemory">—</dd></div>
+
+        <div><dt>对话</dt><dd id="ovShareHistory">—</dd></div>
+
+        <div><dt>规则</dt><dd id="ovShareRules">—</dd></div>
+
+        <div><dt>合计</dt><dd id="ovShareTotal">—</dd></div>
+
+      </dl>
+
+    </article>
+
+    <article class="ov-card">
+
+      <h3>记忆</h3>
+
+      <dl>
+
+        <div><dt>可用</dt><dd id="ovActive">—</dd></div>
+
+        <div><dt>永久</dt><dd id="ovCoreCount">—</dd></div>
+
+        <div><dt>会淡</dt><dd id="ovFadeCount">—</dd></div>
+
+        <div><dt>待整理</dt><dd id="ovPending">—</dd></div>
+
+        <div><dt>待复核</dt><dd id="ovReview">—</dd></div>
+
+      </dl>
+
+    </article>
+
+    <article class="ov-card" style="grid-column:span 2">
+
+      <h3>记得多清楚 <small id="ovForgetHint" style="font-weight:400;letter-spacing:0;color:#7f9cc4"></small></h3>
+
+      <div style="display:flex;gap:18px;align-items:flex-start">
+
+        <div style="flex:1.1;min-width:0">
+
+          <div id="ovForgetBars"></div>
+
+          <dl style="margin-top:8px">
+
+            <div><dt>永久</dt><dd id="ovForgetCore">—</dd></div>
+
+            <div><dt>30 天内淡出</dt><dd id="ovForgetSoon">—</dd></div>
+
+          </dl>
+
+        </div>
+
+        <div style="flex:1;min-width:0;border-left:1px solid rgba(120,160,220,.16);padding-left:14px" id="ovForgetList"></div>
+
+      </div>
+
+    </article>
+
+  </div>
+
+  
+
+    <article class="ov-card" style="grid-column:1/-1">
+
+      <h3>七情 <small id="ovMoodLine" style="font-weight:400;letter-spacing:0;color:#7f9cc4"></small></h3>
+
+      <div class="ov-mood">
+
+        <div id="ovRadar"></div>
+
+        <div class="ov-bars" id="ovBars"></div>
+
+      </div>
+
+    </article>
+
+<div class="ov-strip" id="ovStrip"></div>
+
+  <div class="ov-two">
+
+    <article class="ov-card">
+
+      <h3>最近对话</h3>
+
+      <ol id="ovRecent"><li><p>读取中…</p></li></ol>
+
+    </article>
+
+    <article class="ov-card">
+
+      <h3>状态</h3>
+
+      <dl>
+
+        <div><dt>能力层</dt><dd id="ovAbility">—</dd></div>
+
+        <div><dt>空间</dt><dd id="ovQzone">—</dd></div>
+
+        <div><dt>语音</dt><dd id="ovVoice">—</dd></div>
+
+        <div><dt>日记</dt><dd id="ovDiary">—</dd></div>
+
+        <div><dt>待整理</dt><dd id="ovPending2">—</dd></div>
+
+      </dl>
+
+    </article>
+
+  </div>
+
+  <div class="ov-diary">
+
+    <h4><span>最近日记</span><a href="/diary">全部 ›</a></h4>
+
+    <div class="when" id="ovDiaryDate">—</div>
+
+    <div class="body" id="ovDiaryBody">读取中…</div>
+
+  </div>
+
+</section>
+
+
+
+<header id="top" aria-label="记忆星河工具栏">
+
+  <div class="brand-group">
+
+    <div class="brand-title"><span class="brand-orbit" aria-hidden="true">✦</span><h1>记忆星河</h1></div>
+
+    <details id="overviewMenu" class="header-popover overview-menu">
+
+      <summary id="stats" title="展开记忆概览">正在读取记忆…</summary>
+
+      <div class="popover-card overview-card">
+
+        <div class="popover-title">记忆概览</div>
+
+        <dl>
+
+          <div><dt>可用于聊天</dt><dd id="countCurrent">—</dd></div>
+
+          <div><dt>每轮都会带上</dt><dd id="countAlways">—</dd></div>
+
+          <div><dt>长期保留</dt><dd id="countCore">—</dd></div>
+
+          <div><dt>慢慢淡忘</dt><dd id="countSlow">—</dd></div>
+
+          <div><dt>记忆之间的关联</dt><dd id="countEdges">—</dd></div>
+
+        </dl>
+
+        <p>保存多久和每轮是否带上，是两件不同的事。</p>
+
+        <div class="overview-filters">
+
+          <select id="graphKind" aria-label="按类型筛选"><option value="">全部类型</option><option value="fact">事实</option><option value="self">自我</option><option value="habit">习惯</option><option value="event">事件</option><option value="pref">喜好</option><option value="manner">相处</option><option value="affection">疼爱</option><option value="promise">约定</option><option value="boundary">底线</option><option value="relation">关系</option></select>
+
+          <select id="graphLevel" aria-label="按等级筛选"><option value="">全部等级</option><option value="core">永久</option><option value="slow">长期</option><option value="fast">中期</option><option value="short">短期</option><option value="unknown">待归类</option></select>
+
+        </div>
+
+      </div>
+
+    </details>
+
+  </div>
+
+  <div class="search-field">
+
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.6"/><path d="m16 16 4.2 4.2"/></svg>
+
+    <input id="search" type="search" aria-label="搜索记忆" placeholder="找一段记忆、一个人…" autocomplete="off">
+
+    <span class="search-shortcut" aria-hidden="true">/</span>
+
+  </div>
+
+  
+
+</header>
+
+<div id="pendingPanel">
+
+  <h2>待整理候选</h2>
+
+  <div id="pendingList"></div>
+
+  <h2 style="margin-top:18px">待评估 / 待复核</h2>
+
+  <div id="reviewSummary" style="font-size:12px;color:#9fb4df;margin:0 0 8px"></div>
+
+  <div id="reviewList"></div>
+
+  <div class="btns"><button id="pendingClose">关闭</button></div>
+
+</div>
+
+<section id="sourcesPanel" class="source-drawer" role="dialog" aria-labelledby="sourcesTitle" aria-describedby="sourcesDescription">
+  <header class="sources-heading">
+    <div><h2 id="sourcesTitle">来源与历史</h2><p id="sourcesDescription">查看记忆内容与当时的原话。</p></div>
+    <button id="sourcesClose" type="button" aria-label="关闭来源与历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><span>关闭</span></button>
+  </header>
+  <div class="sources-toolbar">
+    <div class="source-controls">
+      <label class="source-query"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.6"/><path d="m16 16 4.2 4.2"/></svg><input id="sourceSearch" type="search" aria-label="搜索记忆内容或编号" placeholder="搜索记忆内容或编号…" autocomplete="off"></label>
+      <select id="sourceScope" aria-label="记录范围"><option value="all">全部记录</option><option value="history">仅来源 / 历史</option><option value="current">当前可用</option></select>
+    </div>
+    <div id="sourceCount" role="status" aria-live="polite"></div>
+  </div>
+  <div id="sourcesList" aria-label="记忆记录"></div>
+</section>
+
+<div id="diaryPanel">
+
+  <h2>星芽 的日记</h2><a href="/diary" style="color:#8fe4ff">打开日记 · 现在写一篇</a><div id="diarySchedule">正在读取睡前日记安排…</div>
+
+  <div id="diaryDates"></div>
+
+  <div id="diaryEntries"></div>
+
+</div>
+
+
+
+<section id="searchResults" class="interactive-panel" hidden><div class="panel-heading"><h2 id="searchCount">搜索记忆</h2><button id="searchClose">关闭</button></div><select id="searchScope"><option value="all">查全部记录</option><option value="current">只查当前记忆</option><option value="history">只查来源 / 历史</option></select><div id="searchList"></div></section>
+
+<section id="recordDetail" class="interactive-panel" hidden><div class="panel-heading"><h2 id="recordDetailTitle">原话与来源</h2><button id="recordDetailClose">关闭</button></div><div id="recordDetailBody"></div></section>
+
+<section id="manualPanel" class="interactive-panel" hidden><div class="panel-heading"><h2 id="manualTitle">补充一条记忆</h2><button id="manualClose">关闭</button></div><p class="record-meta" id="manualHint">写清楚希望她记住的内容。手动补充会留记录，不冒充聊天原话。</p><label for="manualText">希望留下什么</label><textarea id="manualText" maxlength="6000"></textarea><label for="manualCategory">放在哪一类</label><select id="manualCategory"></select><div id="manualModeRow"><label for="manualMode">怎么保存</label><select id="manualMode"><option value="confirmed">我确认，记住这条</option><option value="pending">只是线索，先待整理</option></select></div><div id="manualRetentionRow"><label for="manualRetention">希望记多久</label><select id="manualRetention"><option value="slow">慢慢淡忘（一年左右）</option><option value="core">长期保留（不会淡）</option><option value="fast">短期记着（约三个月）</option><option value="short">这件事有结束时间（约一周）</option></select></div><div id="manualUntilRow" hidden><label for="manualUntil">结束时间</label><input id="manualUntil" type="datetime-local"></div><label id="manualConfirmedRow"><input id="manualConfirmed" type="checkbox"> 这条内容准确，我希望她记住它。</label><button id="manualSave">确认记住</button><div id="manualStatus" aria-live="polite"></div></section>
+
+<div id="notice" hidden role="status"></div>
+
+
+
+<div id="panel">
+
+  <h2 id="ptitle">记忆</h2>
+
+  <div id="pmeta" style="font-size:12px;line-height:1.8;color:#9fb4df;margin-bottom:8px"></div>
+
+  <label>内容</label>
+
+  <textarea id="ftext"></textarea>
+
+  <div class="row">
+
+    <div><label>类别</label><select id="fcat">
+
+      <option>身份</option><option>自我</option><option>习惯</option><option>关系</option><option>约定</option>
+
+      <option>喜好</option><option>相处</option><option>疼爱</option><option>底线</option><option>事件</option><option>梗</option><option>其他</option>
+
+    </select></div>
+
+    <div><label>重要度</label><input id="fimp" type="number" min="0" max="1" step="0.05"></div>
+
+  </div>
+
+  <label><input id="flock" type="checkbox"> 长期保留（只读；每轮常驻另标记）</label>
+
+  <div class="btns">
+
+    <button class="save" id="save">保存</button>
+
+    <button class="del" id="del">删除</button>
+
+  </div>
+
+  <div id="plinks" style="margin-top:14px;font-size:12px;color:#8fa3d8;line-height:1.8"></div>
+
+</div>
+
+<div id="hint">滚轮向前穿行 · 拖动环绕 · 点击分类聚焦 · 点击星点靠近 · 拖动记忆星点 · 松手弹回</div>
+
+<div id="legend"></div>
+
+<div id="deleteModal" hidden role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
+
+  <div id="deleteCard">
+
+    <h2 id="deleteTitle">删除这条记忆？</h2>
+
+    <div id="deletePreview"></div>
+
+    <div id="deleteError" role="status" aria-live="polite"></div>
+
+    <div class="btns"><button id="deleteCancel" type="button">取消</button><button id="deleteConfirm" type="button">确认删除</button></div>
+
+  </div>
+
+</div>
+
+
+
+<script src="/web/js/three.min.js?v=r160"></script>
+
+<script src="/web/js/api.js?v=v2a"></script>
+
+<script src="/web/js/state.js?v=v5"></script>
+
+<script src="/web/js/graph.v3.js?v=3"></script>
+
+<script src="/web/js/panels.js?v=v2a"></script>
+
+<script src="/web/js/app.js?v=v9"></script>
+
+<script src="/web/js/nebula.js?v=v2a"></script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<script>
+
+try {
+
+/* Native disclosure controls keep the header usable by pointer and keyboard. */
+
+(()=>{
+
+  const header=document.getElementById('top'),more=document.getElementById('moreMenu'),overview=document.getElementById('overviewMenu');
+
+  const menus=[more,overview].filter(Boolean);
+
+  if(!header||!menus.length){return;}
+
+  for(const menu of menus)menu.addEventListener('toggle',()=>{if(menu.open)for(const other of menus)if(other!==menu)other.open=false;});
+
+  document.addEventListener('pointerdown',event=>{for(const menu of menus)if(!menu.contains(event.target))menu.open=false;});
+
+  document.addEventListener('keydown',event=>{
+
+    if(event.key==='Escape'){const active=menus.find(menu=>menu.open);if(active){event.preventDefault();active.open=false;active.querySelector('summary').focus();}}
+
+    if(event.key==='/'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.repeat&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!document.activeElement.isContentEditable){event.preventDefault();document.getElementById('search').focus();}
+
+  });
+
+  more?.querySelector('.more-card')?.addEventListener('click',event=>{if(event.target.closest('button,a'))more.open=false;});
+
+  function alignPanels(){
+
+    document.documentElement.style.setProperty('--ui-top',(Math.ceil(header.getBoundingClientRect().bottom)+16)+'px');
+
+    const search=document.getElementById('search').getBoundingClientRect(),panel=document.getElementById('searchResults');
+
+    panel.style.left=Math.max(12,Math.min(search.left,innerWidth-Math.min(430,innerWidth-40)-20))+'px';
+
+  }
+
+  new ResizeObserver(alignPanels).observe(header);addEventListener('resize',alignPanels);alignPanels();
+
+})();
+
+} catch (e) { console.error('[xiaop block 1]', e); }
+
+
+
+try {
+
+(() => {
+
+  const view = document.getElementById('overviewView');
+
+  const rail = document.getElementById('rail');
+
+  const setActive = (name) => {
+
+    rail.querySelectorAll('.rail-item').forEach((el) => {
+
+      el.classList.toggle('is-active', el.dataset.view === name);
+
+    });
+
+  };
+
+  const showOverview = (on) => {
+
+    view.hidden = !on;
+
+    document.body.classList.toggle('ov-open', on);
+
+  };
+
+  rail.addEventListener('click', (event) => {
+
+    const btn = event.target.closest('[data-view]');
+
+    if (!btn) return;
+
+    const name = btn.dataset.view;
+
+    setActive(name);
+
+    document.getElementById('moodView').hidden = true;
+
+    if (name === 'overview') return showOverview(true);
+
+    showOverview(false);
+
+    if (name === 'mood') {
+
+      document.getElementById('overviewView').hidden = true;
+
+      document.getElementById('moodView').hidden = false;
+
+      window.dispatchEvent(new Event('xiaop:mood'));
+
+      return;
+
+    }
+
+    document.getElementById('moodView').hidden = true;
+
+    if (name === 'star') return;
+
+    if (name === 'diary') { document.getElementById('diaryBtn')?.click(); }
+
+    if (name === 'pending') { document.getElementById('pendingBtn')?.click(); }
+
+  });
+
+
+
+  const setText = (id, value) => {
+
+    const el = document.getElementById(id);
+
+    if (el) el.textContent = value ?? '—';
+
+  };
+
+
+
+  async function refreshForgetting() {
+
+    try {
+
+      const f = await (await sharedFetch('/api/forgetting', {cache: 'no-store'})).json();
+
+      const b = f.buckets || {};
+
+      const rows = [
+
+        ['很清楚', b['很清楚'] || 0, '#5ee0c0'],
+
+        ['还清楚', b['还清楚'] || 0, '#7fc6e8'],
+
+        ['有点淡', b['有点淡'] || 0, '#e8c15e'],
+
+        ['快忘了', b['快忘了'] || 0, '#e8925e'],
+
+        ['已淡出', b['已淡出'] || 0, '#c45e6e'],
+
+        ['待计算', b['待计算'] || 0, '#8fa8c8'],
+
+      ];
+
+      const max = Math.max(1, ...rows.map(r => r[1]));
+
+      const box = document.getElementById('ovForgetBars');
+
+      if (box) box.innerHTML = rows.map(([name, n, color]) =>
+
+        `<div style="display:flex;align-items:center;gap:8px;margin:4px 0;font-size:12px">
+
+           <span style="width:52px;color:#8fa8c8">${name}</span>
+
+           <span style="flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden">
+
+             <i style="display:block;height:100%;width:${Math.round(n / max * 100)}%;background:${color};border-radius:3px"></i>
+
+           </span>
+
+           <span style="width:30px;text-align:right;color:#cfe0f5">${n}</span>
+
+         </div>`).join('');
+
+      setText('ovForgetCore', (b['永久'] || 0) + ' 条');
+
+      setText('ovForgetSoon', (f.next_30d ?? 0) + ' 条');
+
+      setText('ovForgetHint', '共 ' + (f.total ?? 0) + ' 条');
+
+      const total = f.total ?? 0;
+
+      const permanent = b['永久'] || 0;
+
+      setText('ovCoreCount', permanent + ' 条');
+
+      setText('ovFadeCount', Math.max(0, total - permanent) + ' 条');
+
+      const list = (f.closest_to_forgetting || []).slice(0, 2);
+
+      const listBox = document.getElementById('ovForgetList');
+
+      if (listBox) {
+
+        const esc = (s) => String(s || '').replace(/[<>&]/g, '');
+
+        listBox.innerHTML = list.length
+
+          ? '<div style="font-size:11px;color:#7f9cc4;margin-bottom:6px">最淡的几条</div>'
+
+            + list.map(x => `<div style="display:flex;gap:8px;font-size:12px;margin:6px 0">
+
+                 <span style="color:#e8925e;flex:none;width:34px">${Math.round(x.rate * 100)}%</span>
+
+                 <span style="color:#b8cbe4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.text)}</span>
+
+               </div>`).join('')
+
+          : '';
+
+      }
+
+    } catch (err) {
+
+      setText('ovForgetHint', '读取失败');
+
+    }
+
+  }
+
+
+
+  async function refresh() {
+
+    try {
+
+      const data = await (await sharedFetch('/api/status', {cache: 'no-store'})).json();
+
+      const r = data.reply || {}, a = data.affect || {}, p = data.proactive || {}, q = data.queue || {};
+
+      setText('ovTodayTurns', r.today_turns ?? '—');
+
+      setText('ovTotalTurns', r.total_turns ?? '—');
+
+      setText('ovLastAt', r.last_at ?? '—');
+
+      setText('ovMood', NebulaLabels.text(a.primary, 'emotion'));
+
+      setText('ovMoodValue', a.intensity ?? '—');
+
+      setText('ovMoodAge', a.age ?? '—');
+
+      setText('ovSent', `${p.sent_today ?? 0} / ${p.cap ?? '—'}`);
+
+      setText('ovUnanswered', p.unanswered ?? 0);
+
+      setText('ovNext', p.next_ok ?? '—');
+
+      setText('ovActive', q.total ?? '—');
+
+      setText('ovPending', q.pending ?? 0);
+
+      setText('ovReview', q.review ?? 0);
+
+      setText('ovTodayChars', (r.today_chars ?? 0) + ' 字');
+
+      setText('ovAvgChars', (r.avg_chars ?? 0) + ' 字');
+
+      setText('ovMoodChanges', (a.today_changes ?? 0) + ' 次');
+
+      setText('ovMoodTrace', (a.total ?? '—') + ' 条');
+
+      setText('ovThreshold', p.threshold ?? '—');
+
+      setText('ovCooldown', p.cooldown != null ? p.cooldown + ' 分钟' : '—');
+
+      const ab = data.abilities || {};
+
+      const di = data.diary || {};
+
+      document.getElementById('ovStrip').innerHTML = [
+
+        `<span>空间 <b>${ab.qzone_ok ? '正常' : '不可用'}</b></span>`,
+
+        `<span>语音 <b>${data.voice?.status ?? '—'}</b></span>`,
+
+        `<span>日记下次 <b>${di.next_run ?? '—'}</b></span>`,
+
+        `<span>库 <b>memory.db</b></span>`,
+
+      ].join('');
+
+      setText('ovKicker', (data.now || '') + (data.version ? '　v' + data.version : ''));
+
+      refreshForgetting();
+
+    } catch (err) {
+
+      setText('ovKicker', '读取失败：' + err);
+
+    }
+
+  }
+
+  refresh();
+
+  (window.__xiaopRefreshers=window.__xiaopRefreshers||[]).push(refresh);
+
+})();
+
+} catch (e) { console.error('[xiaop block 2]', e); }
+
+
+
+try {
+
+(() => {
+
+  const t = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v ?? '—'; };
+
+  async function foot() {
+
+    try {
+
+      const d = await (await sharedFetch('/api/status', {cache: 'no-store'})).json();
+
+      t('railToday', d.reply?.today_turns ?? 0);
+
+      t('railMood', (d.affect?.primary ?? '—'));
+
+      t('railReview', d.queue?.review ?? 0);
+
+      t('railVersion', d.version ? 'v' + d.version : '—');
+
+    } catch (e) {}
+
+  }
+
+  foot();
+
+  (window.__xiaopRefreshers=window.__xiaopRefreshers||[]).push(foot);
+
+})();
+
+} catch (e) { console.error('[xiaop block 3]', e); }
+
+
+
+try {
+
+(() => {
+
+  const esc = (s) => String(s ?? '').replace(/[<>&]/g, (c) => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+
+  async function recent() {
+
+    const box = document.getElementById('ovRecent');
+
+    if (!box) return;
+
+    try {
+
+      const d = await (await sharedFetch('/api/recent?limit=6', {cache: 'no-store'})).json();
+
+      const rows = d.turns || [];
+
+      if (!rows.length) { box.innerHTML = '<li><p>还没有真实对话</p></li>'; return; }
+
+      box.innerHTML = rows.map((x) => {
+
+        const me = x.role === 'assistant';
+
+        const who = me ? (window.__xiaopPronoun ? window.__xiaopPronoun() : '她')
+
+                       : (window.__xiaopOther ? window.__xiaopOther() : '他');
+
+        const at = x.at ? new Date(x.at * 1000) : null;
+
+        const hhmm = at ? String(at.getHours()).padStart(2,'0') + ':' + String(at.getMinutes()).padStart(2,'0') : '--:--';
+
+        return `<li><time>${hhmm}</time><span class="who ${me ? 'me' : ''}">${who}</span><p>${esc(x.text)}</p></li>`;
+
+      }).join('');
+
+    } catch (e) { box.innerHTML = '<li><p>读取失败</p></li>'; }
+
+  }
+
+  async function state() {
+
+    try {
+
+      const d = await (await sharedFetch('/api/status', {cache: 'no-store'})).json();
+
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v ?? '—'; };
+
+      set('ovAbility', d.abilities?.enabled ? '开' : '关');
+
+      set('ovQzone', d.abilities?.qzone_ok ? '正常' : '不可用');
+
+      set('ovVoice', d.voice?.status ?? '—');
+
+      set('ovDiary', d.diary?.next_run ?? '—');
+
+      set('ovPending2', d.queue?.pending ?? 0);
+
+      try {
+
+        const e = await (await sharedFetch('/api/energy', {cache: 'no-store'})).json();
+
+        if (e.ok) {
+
+          set('ovEnergy', e.value + '/100');
+
+          set('ovEnergyMode', e.label);
+
+          set('ovEnergyTarget', e.target + '/100');
+
+          set('ovEnergyTalk', e.last_talk ?? '—');
+
+          const sc = e.schedule || {};
+
+          const hh = (h) => (h == null ? '' : String(Math.floor(h)).padStart(2, '0') + ':00');
+
+          set('ovEnergySchedule', sc.wake != null && sc.sleep != null ? `${hh(sc.wake)}–${hh(sc.sleep)}` : '—');
+
+        }
+
+      } catch (err) {}
+
+
+
+    } catch (e) {}
+
+  }
+
+  recent(); state();
+
+  (window.__xiaopRefreshers=window.__xiaopRefreshers||[]).push(recent);
+
+  (window.__xiaopRefreshers=window.__xiaopRefreshers||[]).push(state);
+
+})();
+
+} catch (e) { console.error('[xiaop block 4]', e); }
+
+
+
+
+
+
+
+try {
+
+(() => {
+
+  const DIMS = ['joy','anger','sadness','fear','affection','aversion','desire'];
+
+  const LABEL = {joy:'喜',anger:'怒',sadness:'哀',fear:'惧',affection:'爱',aversion:'恶',desire:'欲'};
+
+
+
+  function miniRadar(el, v) {
+
+    if (!el) return;
+
+    const cx = 120, cy = 96, R = 68, n = 7;
+
+    const pt = (i, val) => {
+
+      const a = -Math.PI / 2 + i * 2 * Math.PI / n;
+
+      return [cx + Math.cos(a) * R * val, cy + Math.sin(a) * R * val];
+
+    };
+
+    let g = '';
+
+    for (let k = 1; k <= 3; k++) {
+
+      const pts = Array.from({length: n}, (_, i) => pt(i, k / 3).join(',')).join(' ');
+
+      g += `<polygon points="${pts}" fill="none" stroke="rgba(120,160,220,.14)"/>`;
+
+    }
+
+    const shape = Array.from({length: n}, (_, i) => pt(i, Math.max(0.03, v[DIMS[i]] || 0)).join(',')).join(' ');
+
+    const labels = Array.from({length: n}, (_, i) => {
+
+      const [x, y] = pt(i, 1.22);
+
+      return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="#7f9cc4" font-size="10" text-anchor="middle" dominant-baseline="middle">${LABEL[DIMS[i]]}</text>`;
+
+    }).join('');
+
+    el.innerHTML = `<svg viewBox="0 0 240 196" width="100%" height="180">${g}
+
+      <polygon points="${shape}" fill="rgba(95,182,255,.2)" stroke="#8fe4ff" stroke-width="1.3"/>${labels}</svg>`;
+
+  }
+
+
+
+  async function load() {
+
+    try {
+
+      const d = await (await sharedFetch('/api/affect', {cache: 'no-store'})).json();
+
+      const v = d.dimensions || {};
+
+      miniRadar(document.getElementById('ovRadar'), v);
+
+      const bars = document.getElementById('ovBars');
+
+      if (bars) {
+
+        bars.innerHTML = DIMS.map((k) => {
+
+          const pct = Math.max(2, Math.round((v[k] || 0) * 100));
+
+          return `<div class="bar-row"><b style="font-weight:400">${LABEL[k]}</b>`
+
+            + `<div class="track"><i style="width:${pct}%"></i></div>`
+
+            + `<span>${(v[k] || 0).toFixed(2)}</span></div>`;
+
+        }).join('');
+
+      }
+
+      const head = document.getElementById('ovMoodLine');
+
+      if (head) head.textContent = `${NebulaLabels.text(d.primary_emotion, 'emotion')} ${Number(d.intensity ?? 0).toFixed(2)}`;
+
+    } catch (e) {}
+
+  }
+
+  window.addEventListener('novira:emotion-saved', load);
+  load();
+
+  (window.__xiaopRefreshers=window.__xiaopRefreshers||[]).push(load);
+
+})();
+
+} catch (e) { console.error('[xiaop block 6]', e); }
+
+
+
+try {
+
+(() => {
+
+  async function chips() {
+
+    const box = document.getElementById('ovStrip');
+
+    if (!box) return;
+
+    let live = [];
+
+    try {
+
+      const g = await (await sharedFetch('/api/graph', {cache: 'no-store'})).json();
+
+      const nodes = g.nodes || [];
+
+      const edges = g.edges || [];
+
+      const core = nodes.filter((n) => n.mem_level === 'core' || n.core_retention).length;
+
+      const always = nodes.filter((n) => n.always_inject).length;
+
+      const repeat = nodes.filter((n) => (n.repeat_count || 0) > 0).length;
+
+      live = [
+
+        ['可用', nodes.length],
+
+        ['常驻', always],
+
+        ['永久', core],
+
+        ['关联', edges.length],
+
+        ['重复', repeat],
+
+      ];
+
+    } catch (e) {}
+
+    try {
+
+      const s = await (await sharedFetch('/api/status', {cache: 'no-store'})).json();
+
+      const extra = [
+
+        ['空间', s.abilities?.qzone_ok ? '正常' : '不可用'],
+
+        ['语音', s.voice?.status ?? '—'],
+
+        ['日记', s.diary?.next_run ?? '—'],
+
+        ['库', 'memory.db'],
+
+      ];
+
+      box.innerHTML = [...live, ...extra]
+
+        .map(([k, v]) => `<span>${k} <b>${v}</b></span>`)
+
+        .join('');
+
+    } catch (e) {}
+
+  }
+
+  chips();
+
+  (window.__xiaopRefreshers=window.__xiaopRefreshers||[]).push(chips);
+
+})();
+
+} catch (e) { console.error('[xiaop block 7]', e); }
+
+
+
+try {
+
+(() => {
+
+  async function latestDiary() {
+
+    const dateEl = document.getElementById('ovDiaryDate');
+
+    const bodyEl = document.getElementById('ovDiaryBody');
+
+    if (!bodyEl) return;
+
+    try {
+
+      const idx = await (await sharedFetch('/api/diary', {cache: 'no-store'})).json();
+
+      const dates = (idx.dates || []).map((x) => (typeof x === 'string' ? x : x.date)).filter(Boolean).sort();
+
+      if (!dates.length) { bodyEl.textContent = '还没有日记'; return; }
+
+      const latest = dates[dates.length - 1];
+
+      const day = await (await sharedFetch('/api/diary/' + encodeURIComponent(latest), {cache: 'no-store'})).json();
+
+      const entries = day.entries || day.items || (day.text ? [day] : []);
+
+      if (!entries.length) { bodyEl.textContent = '这一天还没有内容'; return; }
+
+      const one = entries[entries.length - 1];
+
+      if (dateEl) dateEl.textContent = latest + (one.time ? '  ' + one.time : '');
+
+      bodyEl.textContent = String(one.text || '');
+
+    } catch (e) { bodyEl.textContent = '读取失败'; }
+
+  }
+
+  latestDiary();
+
+  (window.__xiaopRefreshers=window.__xiaopRefreshers||[]).push(latestDiary);
+
+})();
+
+} catch (e) { console.error('[xiaop block 8]', e); }
+
+
+
+try {
+
+(() => {
+
+  const FIELDS = ['persona', 'affect', 'energy', 'memory', 'history', 'rules'];
+
+  async function loadShares() {
+
+    const stack = document.getElementById('ovStack');
+
+    if (!stack) return;
+
+    try {
+
+      const d = await (await sharedFetch('/api/prompt', {cache: 'no-store'})).json();
+
+      if (!d.ok) return;
+
+      let share = d.share || {};
+
+      const _realParts = (d.last_request && d.last_request.parts) || null;
+
+      let _realTotal = 0;
+
+      if (_realParts) {
+
+        _realTotal = FIELDS.reduce((s, k) => s + (Number(_realParts[k]) || 0), 0);
+
+        if (_realTotal > 0) {
+
+          const realShare = {};
+
+          FIELDS.forEach((k) => {
+
+            realShare[k] = Math.round((Number(_realParts[k]) || 0) / _realTotal * 1000) / 10;
+
+          });
+
+          share = realShare;
+
+        }
+
+      }
+
+      const _tag = _realTotal > 0 ? '（上次请求）' : '（估算）';
+
+      stack.innerHTML = FIELDS.map((k) =>
+
+        `<i style="width:${share[k] || 0}%"></i>`).join('');
+
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+
+      set('ovSharePersona', (share.persona || 0) + '%');
+
+      set('ovShareAffect', (share.affect || 0) + '%');
+
+      set('ovShareEnergy', (share.energy || 0) + '%');
+
+      set('ovShareMemory', (share.memory || 0) + '%');
+
+      set('ovShareHistory', (share.history || 0) + '%');
+
+      set('ovShareRules', (share.rules || 0) + '%');
+
+      const _actual = d.last_request && d.last_request.total
+
+        ? Math.round(d.last_request.total * 0.59) : 0;
+
+      set(
+
+        'ovShareTotal',
+
+        d.total + ' 字 ≈ ' + Math.round(d.total * 0.59) + ' tokens（估算）'
+
+          + (_actual ? ' ／ 上次请求估算 ≈ ' + _actual + ' tokens' : '')
+
+      );
+
+      let gap=document.getElementById('ovPromptGap');
+      if(!gap){gap=document.createElement('div');gap.id='ovPromptGap';stack.closest('article').append(gap);}
+      NebulaPromptGap.render(gap,d);
+    } catch (e) {}
+
+  }
+
+  loadShares();
+
+  (window.__xiaopRefreshers=window.__xiaopRefreshers||[]).push(loadShares);
+
+})();
+
+} catch (e) { console.error('[xiaop block 9]', e); }
+
+
+
+try {
+
+(() => {
+
+  async function personaName() {
+
+    try {
+
+      const d = await (await sharedFetch('/api/persona', {cache: 'no-store'})).json();
+
+      const name = (d && d.name) ? String(d.name) : '';
+
+      if (!name) return;
+
+      const mark = document.querySelector('#rail .rail-mark');
+
+      if (mark) mark.textContent = name.slice(0, 1);
+
+      const title = document.querySelector('#top h1');
+
+      if (title) title.textContent = name + '的记忆星河';
+
+      document.title = '星芽 · Novira';
+
+    } catch (e) {}
+
+  }
+
+  personaName();
+
+})();
+
+} catch (e) { console.error('[xiaop block 10]', e); }
+
+
+
+try {
+
+(() => {
+
+  // 人设是男是女决定用「他」还是「她」；判断不出来就用「TA」
+
+  let PRONOUN = '她';
+
+  let OTHER = '他';
+
+
+
+  function applyGender(gender) {
+
+    if (gender === 'male') { PRONOUN = '他'; OTHER = '她'; }
+
+    else if (gender === 'female') { PRONOUN = '她'; OTHER = '他'; }
+
+    else { PRONOUN = 'TA'; OTHER = '对方'; }
+
+
+
+    const head = document.getElementById('ovTitle');
+
+    if (head) head.textContent = PRONOUN + '今天的样子';
+
+  }
+
+  window.__xiaopPronoun = () => PRONOUN;
+
+  window.__xiaopOther = () => OTHER;
+
+
+
+  (async () => {
+
+    try {
+
+      const d = await (await sharedFetch('/api/persona', {cache: 'no-store'})).json();
+
+      applyGender(d && d.gender);
+
+    } catch (e) {}
+
+  })();
+
+
+
+  // 最近对话里替换写死的「她」
+
+  const originalRecent = window.__xiaopRenderRecent;
+
+  if (typeof originalRecent === 'function') {
+
+    window.__xiaopRenderRecent = (rows) => originalRecent(rows, PRONOUN, OTHER);
+
+  }
+
+})();
+
+} catch (e) { console.error('[xiaop block 11]', e); }
+
+
+
+try {
+
+(() => {
+
+  // 一个定时器管所有刷新，页面看不见时不动
+
+  setInterval(() => {
+
+    if (document.hidden) return;
+
+    const list = window.__xiaopRefreshers || [];
+
+    list.forEach((fn) => { try { fn(); } catch (e) {} });
+
+  }, 30000);
+
+})();
+
+} catch (e) { console.error('[xiaop block 12]', e); }
+
+</script>
+
+<script>try{if(location.search.indexOf("bare=1")>=0){document.body.classList.add("bare");}}catch(e){}</script>
+
+
+
+<script>
+
+// 星图里点了一颗星，就打开原来的记忆详情面板——内容、来源、锁定都在那边
+
+window.addEventListener('message', function (e) {
+
+  var d = e.data || {};
+
+  if (d.type !== 'xiaop:openMemory' || !d.id) return;
+
+  // 详情已经写进星图底部那一行了，这里不再弹面板
+
+});
+
+</script>
+
+<script>
+
+// 星图地址带时间戳：浏览器缓存旧页会导致改了配色看不到
+
+(function () {
+
+  var f = document.getElementById('starmapFrame');
+
+  if (f) f.src = '/starmap?live=' + Date.now() + (window.__nebulaEmbedToken ? '&__nebula_embed=' + encodeURIComponent(window.__nebulaEmbedToken) : '');
+
+})();
+
+</script>
+
+
+
+<script>
+
+// 只有「星河」视图才把侧栏收进抽屉；情绪、概览都保持展开
+
+(function () {
+
+  function starActive() {
+
+    var b = document.querySelector('[data-view="star"]');
+
+    return !!(b && b.classList.contains('is-active'));
+
+  }
+
+  function sync() {
+
+    document.body.classList.toggle('instarmap', starActive());
+
+  }
+
+  // 点导航后下一帧再判断，等 is-active 换完
+
+  document.querySelector('#rail')?.addEventListener('click', function () {
+
+    setTimeout(sync, 0);
+
+  });
+
+  sync();
+
+})();
+
+</script>
+
+
+
+<script>
+
+// 底部详情打开时，通知星图把字幕往上让一让
+
+(function () {
+
+  var el = document.getElementById('recordDetail');
+
+  var f = document.getElementById('starmapFrame');
+
+  if (!el || !f) return;
+
+  function sync() {
+
+    try { f.contentWindow.postMessage({ type: 'xiaop:drawer', open: !el.hidden }, '*'); } catch (e) { }
+
+  }
+
+  new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ['hidden'] });
+
+  f.addEventListener('load', sync);
+
+})();
+
+</script>
+
+
+
+<script>
+
+// 从 /affect 这类旧地址跳过来时，直接落在情绪视图
+
+(function () {
+
+  if (new URLSearchParams(location.search).get('view') !== 'mood') return;
+
+  var b = document.querySelector('[data-view="mood"]');
+
+  if (b) b.click();
+
+})();
+
+</script>
+
+<script src="/web/js/selftest.js"></script>
+
+<script src="/web/js/brand.js?v=1"></script>
+
+</body>
+
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
