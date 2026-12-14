@@ -49,6 +49,10 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 
 或下载仓库压缩包，解压后把插件目录放到 AstrBot 的 `data/plugins/` 下，之后按上面的「安装与初次使用」加载即可。
 
+## 遇到问题
+
+遇到兼容错误、依赖报错，或使用中有疑问，可以加 QQ：**1979682031**（备注来意；最好附上 AstrBot 版本、报错日志和复现步骤）。
+
 ## 许可
 
 本项目以 MIT 许可发布，全文见 [`LICENSE`](https://github.com/qq1979682031-cpu/Novira/blob/main/LICENSE)。
