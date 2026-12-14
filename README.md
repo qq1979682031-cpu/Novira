@@ -27,13 +27,13 @@
 
 ## 文档
 
-- [使用界面](docs/zh/ui.md)（[English](docs/en/ui.md)）
-- [模块说明](DESIGN.md)
-- [主动联系](proactive/README.md)
-- [QQ 互动](abilities/README.md)
-- [组件来源与许可](THIRD_PARTY_NOTICES.md)
+- [使用界面](https://github.com/qq1979682031-cpu/Novira/blob/main/docs/zh/ui.md)（[English](https://github.com/qq1979682031-cpu/Novira/blob/main/docs/en/ui.md)）
+- [模块说明](https://github.com/qq1979682031-cpu/Novira/blob/main/DESIGN.md)
+- [主动联系](https://github.com/qq1979682031-cpu/Novira/blob/main/proactive/README.md)
+- [QQ 互动](https://github.com/qq1979682031-cpu/Novira/blob/main/abilities/README.md)
+- [组件来源与许可](https://github.com/qq1979682031-cpu/Novira/blob/main/THIRD_PARTY_NOTICES.md)
 
-![星芽面板概览](docs/assets/ui-overview-layout.png)
+![星芽面板概览](https://raw.githubusercontent.com/qq1979682031-cpu/Novira/main/docs/assets/ui-overview-layout.png)
 
 ## 数据与升级
 
@@ -51,7 +51,7 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 
 ## 许可
 
-本项目以 MIT 许可发布，全文见 [`LICENSE`](LICENSE)。
+本项目以 MIT 许可发布，全文见 [`LICENSE`](https://github.com/qq1979682031-cpu/Novira/blob/main/LICENSE)。
 
 第三方来源：
 
