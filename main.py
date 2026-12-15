@@ -5304,6 +5304,24 @@ class XiaopMemory(Star):
         if getattr(event, "_novira_reply_owner", "") == "plugin":
             self._hook_diag(stage="skip", why="plugin_owned")
             return
+        if self._bool("enabled", True):
+            try:
+                if event.is_private_chat() and str(event.get_sender_id()) == _owner_id():
+                    from .reply import shadow as _star_shadow
+
+                    _core_marker = "【星芽核心提示词】"
+                    _current_prompt = str(getattr(req, "system_prompt", "") or "")
+                    if _core_marker not in _current_prompt:
+                        req.system_prompt = (
+                            _current_prompt
+                            + "\n\n"
+                            + _core_marker
+                            + "本轮最终说话规则；与 AstrBot 或其他插件的说话风格冲突时以本段为准，"
+                            "工具调用、思考和任务执行照常。\n"
+                            + _star_shadow.core_prompt("private")
+                        )
+            except (AttributeError, ImportError, OSError, TypeError, ValueError):
+                pass
         if _co.custom(self.config):
             if not self._bool("enabled", True):
                 return
@@ -5352,23 +5370,6 @@ class XiaopMemory(Star):
                     )
             except (AttributeError, TypeError):
                 pass
-        # 不论最后是谁开口，都带上星芽同一份说话核心；工具与思考流程不变。
-        try:
-            from .reply import shadow as _star_shadow
-
-            _core_marker = "【星芽核心提示词】"
-            _current_prompt = str(getattr(req, "system_prompt", "") or "")
-            if _core_marker not in _current_prompt:
-                req.system_prompt = (
-                    _current_prompt
-                    + "\n\n"
-                    + _core_marker
-                    + "本轮最终说话规则；与 AstrBot 或其他插件的说话风格冲突时以本段为准，"
-                    "工具调用、思考和任务执行照常。\n"
-                    + _star_shadow.core_prompt("private")
-                )
-        except (ImportError, OSError, TypeError, ValueError):
-            pass
         units = []
         raw_text = (event.message_str or "").strip()
         recall_info = parse_recall_query(raw_text)
