@@ -6952,6 +6952,91 @@ class XiaopMemory(Star):
             )
             return None
 
+    def _energy_layer_enabled(self) -> bool:
+        """Whether the optional energy/sleep layer exists for this turn."""
+        try:
+            import energy as _energy
+
+            if not _energy.config().get("enabled", True):
+                return False
+        except Exception:
+            pass
+        if _co.custom(self.config) and not _co.uses(self.config, "energy"):
+            return False
+        return True
+
+    async def _shared_energy_sleep_gate(self, event, text: str) -> bool:
+        """Apply the same optional energy/sleep silence rule to any speaker."""
+        if not self._energy_layer_enabled():
+            return False
+        try:
+            if not event.is_private_chat():
+                return False
+            if str(event.get_sender_id()) != str(
+                self.config.get("owner_id") or _owner_id()
+            ):
+                return False
+        except Exception:
+            return False
+        try:
+            from . import sleep_cycle as _sl
+
+            now = time.time()
+            sleep_event = _sl.observe(self.store.db_path, now)
+            if sleep_event:
+                await self._remember_sleep_event(
+                    str(sleep_event.get("kind") or ""),
+                    float(sleep_event.get("at") or now),
+                )
+            if not _sl.settings().get("sleep_silence_enabled", True):
+                return False
+            plan = _sl.silence_plan(self.store.db_path, now)
+            if not plan.get("silent"):
+                return False
+            _sl.note_silent(
+                self.store.db_path,
+                now,
+                float(plan.get("p") or 0),
+                str(plan.get("why") or ""),
+            )
+            logger.info(f"[xiaop_memory] 睡着了没回：{plan.get('why')}")
+            try:
+                session_key = str(event.get_sender_id())
+                if not getattr(event, "_xiaop_batch_events", ()):
+                    self.history.append(
+                        session_key,
+                        "user",
+                        text,
+                        now,
+                        meta={
+                            "silent": True,
+                            "umo": str(event.unified_msg_origin),
+                        },
+                    )
+                    self.history.save()
+                    from .store import archive as _archive
+
+                    _archive.record(
+                        self.store,
+                        session_key,
+                        "user",
+                        text,
+                        now,
+                        kind="private",
+                        meta={"silent": True, "platform": "qq"},
+                    )
+            except Exception as exc:
+                logger.warning(
+                    f"[xiaop_memory] silent record failed: {type(exc).__name__}"
+                )
+            event.stop_event()
+            return True
+        except Exception as exc:
+            logger.warning(
+                f"[xiaop_memory] shared sleep gate failed: {type(exc).__name__}"
+            )
+            return False
+
     @filter.event_message_type(filter.EventMessageType.ALL, priority=-10000)
     async def reply_handler(self, event: AstrMessageEvent):
         """收到私聊消息时：把相邻几条合在一起读，再串行生成回复，避免打断和抢话。"""
@@ -6961,6 +7046,16 @@ class XiaopMemory(Star):
 
         cfg = load_config()
         if _co.external(self.config):
+            if self._bool("enabled", True):
+                try:
+                    if await self._shared_energy_sleep_gate(
+                        event, str(event.message_str or "")
+                    ):
+                        return
+                except Exception as exc:
+                    logger.warning(
+                        f"[xiaop_memory] shared gate failed: {type(exc).__name__}"
+                    )
             return
         if not self._bool("enabled", True) or not cfg.get("reply_enabled"):
             return
