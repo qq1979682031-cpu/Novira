@@ -2336,6 +2336,7 @@ class XiaopMemory(Star):
                     "若是在据已知时间、数量等推算答案，理解里核对关系并写出可确定的结果，不只写需要计算；未知条件仍保留未知。"
                     "再说明这句如何承接前文、事实与指代是什么，是否在提问、应声、亲近、玩笑或表达不同意见；这些可以同时存在。"
                     "省略、应声或亲近本身也可能已经回答前文，另起话头也不欠旧问题的答案。"
+                    "若对方用反问回应上一问（例如「你说呢」），先核对前文是否已有事实或共同经历，不要因为对方没有直接复述就断定「没提供事实」。"
                     "这里只描述已经说了什么、发生了什么及其含义，不安排人物接下来要说什么、表现什么感受或怎样收尾，不写接话计划与完成条件)，"
                     "同时输出feelings_asked布尔值与feelings_question字符串：结合原话与前文判断，本轮本人是否明确在问你自己的感受、内心想法或心理反应。"
                     "这是理解询问对象与交流意图，不按词语、问号或情绪浓度触发；普通亲近、夸奖、应声、让你陪伴，以及讨论某件事的意见，不自动等于在问内心。"
@@ -4248,14 +4249,50 @@ class XiaopMemory(Star):
             except Exception:
                 mood_block = ""
                 mood_heavy = False
+            recent_chat: list[str] = []
+            try:
+                _hist = getattr(self, "history", None)
+                _owner = str(self.config.get("owner_id") or _owner_id())
+                if _hist is not None:
+                    for t in _hist.turns(_owner, 12):
+                        if t.get("role") == "assistant" and (
+                            t.get("proactive") or str(t.get("message_id") or "").startswith("self:")
+                        ):
+                            continue
+                        body = str(t.get("text") or "").replace("\n", " ").strip()[:120]
+                        if body:
+                            recent_chat.append(
+                                ("- 对方：" if t.get("role") == "user" else "- 我：") + body
+                            )
+            except Exception:
+                recent_chat = []
+            recent_block = (
+                "最近聊天（只作背景；上面我说的旧话是当时说的，不代表现在刚做过）：\n"
+                + "\n".join(recent_chat[-8:])
+                + "\n"
+                if recent_chat
+                else ""
+            )
+            action_block = ""
+            try:
+                from . import self_study as _study
+
+                fact_unit = await asyncio.to_thread(
+                    _study.unit_for, self.store, "", time.time()
+                )
+                if isinstance(fact_unit, dict) and fact_unit.get("text"):
+                    action_block = str(fact_unit["text"]) + "\n"
+            except Exception:
+                action_block = ""
             prompt = (
-                opener + mood_block + avoid + "要求：\n"
+                opener + mood_block + avoid + recent_block + action_block + "要求：\n"
                 "1. 第一人称、口语，像突然想到什么就说一句，60 字以内\n"
                 "2. 不许客套，不许「在吗」「有什么可以帮你」\n"
-                "3. 不许编造具体的事，不点没发生过的细节\n"
+                "3. 不许编造具体的事，不点没发生过的细节；说「刚做了 / 正在做」只能来自上面的【今天自己做的事】清单，清单里没写的就不说\n"
                 "4. 只输出这句话本身，不要引号，不要解释\n"
-                "5. 别每次都拿海、水、浪、鱼、鲸鱼打比方——这些词最近用得太多了。"
-                "这次换别的：说天气、说你在做什么、问他吃了没、或者直接说想他。"
+                "5. 先看最近聊天；已经聊过、刚一起吃过的、已经问过的事不要再问一遍，尤其不要再问刚回答过的「吃了没」\n"
+                "6. 别每次都拿海、水、浪、鱼、鲸鱼打比方——这些词最近用得太多了。"
+                "这次换别的：清单里有真实活动就说一件，没有就直接说想他，或问一件最近没聊过的事。"
                 "尾巴可以留，那是你自己的，但别拐回海里去\n"
             )
             try:
@@ -7455,7 +7492,7 @@ class XiaopMemory(Star):
                     session_key, 120
                 )
                 if str(t.get("message_id") or "") not in _understanding_ids
-            ][-6:]
+            ][-10:]
             try:
                 from astrbot.core.message.components import Plain
 

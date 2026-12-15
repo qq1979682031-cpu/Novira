@@ -99,6 +99,50 @@ def _final_category(text, proposed):
         return str(proposed or "其他")[:8]
 
 
+def _promote_shared_experience(card):
+    """Keep a meaningful shared moment even when the model called it one-off."""
+    if card.get("decision") != "discard" or card.get("category") != "事件":
+        return card
+    ev = card.get("eval") or {}
+    body = " ".join(
+        str(x or "")
+        for x in (
+            card.get("text"),
+            ev.get("evidence"),
+            " ".join(str(t) for t in (card.get("tags") or [])),
+        )
+    )
+    markers = (
+        "一起",
+        "我们",
+        "我们俩",
+        "两人",
+        "共同",
+        "陪我",
+        "分你",
+        "分我",
+        "带你",
+        "带我",
+        "回家",
+        "一起做",
+        "一起看",
+    )
+    if not any(marker in body for marker in markers):
+        return card
+    direction = ev.get("direction") if isinstance(ev.get("direction"), dict) else {}
+    if str(direction.get("action") or "") in ("call", "greet", "reply"):
+        return card
+    card["decision"] = "keep"
+    old_reason = str(card.get("reason") or "").strip()
+    card["reason"] = ("双方共同经历，保留为可回忆的关系记忆" + ("；原判定：" + old_reason if old_reason else ""))[:200]
+    ev["retention"] = "slow"
+    if not ev.get("window_days"):
+        ev["window_days"] = 90
+    ev["state"] = "active"
+    ev["always_inject"] = False
+    return card
+
+
 def parse_cards_ex(text: str):
     raw = (text or "").strip()
     if not raw:
@@ -228,6 +272,8 @@ def parse_cards_ex(text: str):
                 },
             }
         )
+    for _card in out:
+        _promote_shared_experience(_card)
     return out, None
 
 
@@ -461,6 +507,7 @@ def extract(
         prompt += (
             "\n自动收录契约：每个普通记忆候选必须包含decision=keep/defer/discard。"
             "keep仅用于有依据、未来确有用途的新事实或有意义经历；普通招呼、泛泛夸奖、随口应答、一次性已经完成的操作指令discard。"
+            "双方共同参与、之后能自然提起的经历（一起吃饭、一起出门、一起回家、一起完成某件事）属于关系记忆，应keep；category=事件，retention=slow，不要只因是一次性经过就discard。"
             "别把每次说爱你都新建成长久事实；相同事实的再次强调应标repeat而非新建。"
             "暂时情绪不归纳成性格，一次经历不归纳成长期偏好。core极少用：只有明确属于身份、或对方用「永远/一辈子/不管怎样」这类不可逆说法时才给；其余一律slow或fast。永久给多了等于没有优先级，系统会把不满足条件的core强制降级，所以别占这个名额。拿不准使用defer，不把置信度写高来凑通过。"
             "程序会保存原文，所以discard并非删除原聊天。"

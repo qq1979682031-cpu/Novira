@@ -2527,6 +2527,21 @@ async def reply(
             break
         result_text = candidate
         banned = [] if kind == "private" or behavior_context else shadow.banned_hits(result_text)
+        if kind == "private":
+            for _unit in kept_units:
+                if _unit.get("kind") != "pact":
+                    continue
+                for _group in _unit.get("wording_boundaries") or []:
+                    for _term in _group.get("terms") or []:
+                        _term = str(_term or "").strip()
+                        if not _term:
+                            continue
+                        _terms = [_term]
+                        if len(_term) >= 3 and _term.startswith("不"):
+                            _terms.append(_term[1:])
+                        for _t in _terms:
+                            if _t and _t in result_text and _t not in banned:
+                                banned.append(_t)
         if banned:
             messages[-1]["content"] += (
                 "\n\n刚才那句用了这些套话，换一种说法，不要再用：" + "、".join(banned)

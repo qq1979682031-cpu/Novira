@@ -458,11 +458,38 @@ class DialogueLearner:
                 state = "uncertain"
         if grant is None or not grant.get("allowed"):
             with self.runtime.store.connection() as c:
-                c.execute(
-                    "UPDATE dialogue_learning_jobs SET reason=?,next_attempt=? WHERE id=? AND state IN ('queued','waiting_budget') AND attempts=?",
-                    (reason, now + 300, job["id"], job["attempts"]),
-                )
-            return {"job_id": job["id"], "state": "preparation_wait", "reason": reason}
+                if state in ("complete", "uncertain"):
+                    c.execute(
+                        "UPDATE dialogue_learning_jobs SET state=?,decision=?,reason=?,raw_output=?,usage_json=?,updated_at=?,next_attempt=0 WHERE id=?",
+                        (
+                            state,
+                            (result or {}).get("decision") if isinstance(result, dict) else None,
+                            reason,
+                            raw,
+                            json.dumps(usage) if usage is not None else None,
+                            time.time(),
+                            job["id"],
+                        ),
+                    )
+                else:
+                    retries = int(job["attempts"] or 0) + 1
+                    next_state = "uncertain" if retries >= 2 else "queued"
+                    c.execute(
+                        "UPDATE dialogue_learning_jobs SET state=?,attempts=?,reason=?,next_attempt=? WHERE id=? AND state IN ('queued','waiting_budget') AND attempts=?",
+                        (
+                            next_state,
+                            retries,
+                            reason,
+                            now + 300,
+                            job["id"],
+                            job["attempts"],
+                        ),
+                    )
+            return {
+                "job_id": job["id"],
+                "state": state if state in ("complete", "uncertain") else "preparation_wait",
+                "reason": reason,
+            }
         with self.runtime.store.connection() as c:
             c.execute(
                 "UPDATE dialogue_learning_jobs SET state=?,decision=?,reason=?,raw_output=?,usage_json=?,updated_at=?,next_attempt=? WHERE id=?",

@@ -40,7 +40,20 @@ class History:
 
     def turns(self, session_id: str, limit: int = 20) -> list[dict[str, Any]]:
         self.load()
-        return list(self.data.get(str(session_id), []))[-limit:]
+        out: list[dict[str, Any]] = []
+        seen = set()
+        for item in self.data.get(str(session_id), []):
+            key = (
+                item.get("role"),
+                item.get("text"),
+                item.get("at"),
+                item.get("message_id"),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(item)
+        return out[-limit:]
 
     def append(
         self,
@@ -57,6 +70,15 @@ class History:
         """
         self.load()
         items = self.data.setdefault(str(session_id), [])
+        mid = str(
+            (meta or {}).get("message_id") or (meta or {}).get("user_msg_id") or ""
+        ) if isinstance(meta, dict) else ""
+        if mid and any(
+            str(existing.get("message_id") or "") == mid
+            and existing.get("role") == role
+            for existing in items
+        ):
+            return
         item = {"role": role, "text": text, "at": at}
         if isinstance(meta, dict) and meta:
             for key in (

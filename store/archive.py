@@ -131,10 +131,18 @@ def record(store, session_id, role, text, at, *, kind="", meta=None) -> bool:
     if not body:
         return False
     m = meta if isinstance(meta, dict) else {}
+    mid = str(m.get("message_id") or m.get("user_msg_id") or "")
     try:
         con = store._conn()
         try:
             ensure(con)
+            if mid:
+                duplicate = con.execute(
+                    "SELECT 1 FROM " + TABLE + " WHERE session_id=? AND role=? AND message_id=? LIMIT 1",
+                    (str(session_id or ""), str(role or ""), mid),
+                ).fetchone()
+                if duplicate:
+                    return False
             con.execute(
                 "INSERT INTO " + TABLE + "("
                 "session_id,session_kind,role,text,at,occurred_at,"
