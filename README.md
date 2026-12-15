@@ -60,6 +60,7 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 
 第三方来源：
 
+- 部分代码思路与交互设计灵感来源于 **从绫 · astrbot_plugin_congling**（作者：望山、洛水，[项目地址](https://github.com/LUOSHUI319/astrbot_plugin_congling)）。
 - 记忆星图的视觉与交互基于 **拾光 · 记忆星图**（[Ningning600/shiguang](https://github.com/Ningning600/shiguang)）改编，MIT 许可，Copyright (c) 2026 拾光。许可全文见 `LICENSES/shiguang-MIT.txt`。
 - 界面中使用了 **Three.js**，MIT 许可，版权见 `LICENSES/three-MIT.txt`。
 
