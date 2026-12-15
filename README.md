@@ -28,6 +28,7 @@
 ## 文档
 
 - [使用界面](https://github.com/qq1979682031-cpu/Novira/blob/main/docs/zh/ui.md)（[English](https://github.com/qq1979682031-cpu/Novira/blob/main/docs/en/ui.md)）
+- [更新日志](https://github.com/qq1979682031-cpu/Novira/blob/main/CHANGELOG.md)
 - [模块说明](https://github.com/qq1979682031-cpu/Novira/blob/main/DESIGN.md)
 - [主动联系](https://github.com/qq1979682031-cpu/Novira/blob/main/proactive/README.md)
 - [QQ 互动](https://github.com/qq1979682031-cpu/Novira/blob/main/abilities/README.md)
