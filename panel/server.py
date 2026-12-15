@@ -4636,7 +4636,6 @@ def _breeze_dir():
     cands = [
         os.environ.get("NEBULA_BREEZE_DIR") or "",
         os.path.join(PLUGIN_DATA, "breeze"),
-        os.path.join(__import__("tempfile").gettempdir(), "novira_data", "breeze"),
     ]
     for d in cands:
         if d and os.path.isfile(os.path.join(d, "breeze_claim.py")):

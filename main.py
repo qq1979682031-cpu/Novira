@@ -825,7 +825,8 @@ class XiaopMemory(Star):
         if action == "pending":
             return {"items": self.store.list_pending(100)}
         if action == "add":
-            mid = record(
+            mid = await asyncio.to_thread(
+                record,
                 self.store,
                 str(data.get("text") or "").strip(),
                 category=str(data.get("category") or "其他"),
@@ -849,7 +850,9 @@ class XiaopMemory(Star):
         if action == "delete":
             return {"ok": bool(self.store.delete(int(data.get("id"))))}
         if action == "approve":
-            mid = self.store.approve_pending(int(data.get("id")), data.get("eval"))
+            mid = await asyncio.to_thread(
+                self.store.approve_pending, int(data.get("id")), data.get("eval")
+            )
             if mid:
                 self.store.auto_link(mid)
             await self._semantic_link(mid)
@@ -1271,7 +1274,7 @@ class XiaopMemory(Star):
     def _diag(self, record):
         if not self._bool("diag_enabled", True):
             return
-        path = str(_paths_mod.ASTROBOT_ROOT / "data" / "xiaop_memory_diagnostics.jsonl")
+        path = str(_paths_mod.PLUGIN_DATA_DIR / "xiaop_memory_diagnostics.jsonl")
         try:
             if os.path.exists(path) and os.path.getsize(path) > 2 * 1024 * 1024:
                 os.replace(path, path + ".1")
@@ -1419,8 +1422,9 @@ class XiaopMemory(Star):
             import os as _os
             import time as _time
 
-            root = _os.path.dirname(_os.path.abspath(__file__))
-            target = _os.path.join(root, "audit", "framework_hook_hits.jsonl")
+            target = _os.path.join(
+                str(_paths_mod.PLUGIN_DATA_DIR), "audit", "framework_hook_hits.jsonl"
+            )
             _os.makedirs(_os.path.dirname(target), exist_ok=True)
             with open(target, "a", encoding="utf-8") as fh:
                 fh.write(
@@ -1972,7 +1976,8 @@ class XiaopMemory(Star):
                 # The event already supplies the exact utterance; do not depend on
                 # the model reproducing its punctuation to retain real feedback.
                 try:
-                    self.store.add(
+                    await asyncio.to_thread(
+                        self.store.add,
                         "说话方式约定：%s" % _style_rule,
                         category="约定",
                         importance=0.85,
@@ -2250,7 +2255,7 @@ class XiaopMemory(Star):
                     text_sha=digest,
                 )
                 return
-            relation = relation or self._persona_relation()
+            relation = relation or await asyncio.to_thread(self._persona_relation)
             label = str(relation.get("label") or "陪伴")
             evidence = str(relation.get("evidence") or "")
             # 群里别人说的话，不能按"你说的"来评估：
@@ -3144,7 +3149,7 @@ class XiaopMemory(Star):
         now = time.time()
         _ev = _sl.observe(db, now)
         if _ev:
-            self._remember_sleep_event(
+            await self._remember_sleep_event(
                 str(_ev.get("kind") or ""), float(_ev.get("at") or now)
             )
 
@@ -3296,7 +3301,7 @@ class XiaopMemory(Star):
                     logger.warning("Unable to save contact receipt")
             return accepted
 
-    def _remember_sleep_event(self, kind: str, at: float) -> None:
+    async def _remember_sleep_event(self, kind: str, at: float) -> None:
         """睡下/醒来记成她自己的事——以后她能自己想起来，不是被提示。
 
         中途被吵醒又睡下，也要分得清：是接着补觉，还是新的一觉。
@@ -3363,7 +3368,8 @@ class XiaopMemory(Star):
                 )
             else:
                 return
-            self.store.add(
+            await asyncio.to_thread(
+                self.store.add,
                 text,
                 category="事件",
                 importance=0.55,
@@ -4017,7 +4023,7 @@ class XiaopMemory(Star):
         from . import sleep_cycle as _sl_contact
         event=_sl_contact.observe(self.store.db_path,contact_started)
         if event:
-            self._remember_sleep_event(event["kind"],float(event.get("at") or contact_started))
+            await self._remember_sleep_event(event["kind"],float(event.get("at") or contact_started))
         if _sl_contact._now_mode(contact_started)=="asleep":
             return
         # 他这会儿在忙：不主动找话（醒来/睡前那两句仍由下面的优先级决定）
@@ -5007,20 +5013,21 @@ class XiaopMemory(Star):
                             except Exception:
                                 memory_task = None
                         try:
-                            result = (
-                                self.automation.process_card(
+                            if self.automation.enabled:
+                                result = await asyncio.to_thread(
+                                    self.automation.process_card,
                                     card,
                                     turns,
                                     _pending_payload(card, turns, request_meta),
                                 )
-                                if self.automation.enabled
-                                else ingest_card(
+                            else:
+                                result = await asyncio.to_thread(
+                                    ingest_card,
                                     self.store,
                                     card,
                                     turns,
                                     _pending_payload(card, turns, request_meta),
                                 )
-                            )
                         except Exception as exc:
                             self.automation.enqueue(
                                 "batch",
@@ -5214,8 +5221,9 @@ class XiaopMemory(Star):
             import os as _os
             import time as _time
 
-            root = _os.path.dirname(_os.path.abspath(__file__))
-            target = _os.path.join(root, "audit", "inject_hook.jsonl")
+            target = _os.path.join(
+                str(_paths_mod.PLUGIN_DATA_DIR), "audit", "inject_hook.jsonl"
+            )
             _os.makedirs(_os.path.dirname(target), exist_ok=True)
             kw["at"] = _time.time()
             with open(target, "a", encoding="utf-8") as fh:
@@ -5341,11 +5349,14 @@ class XiaopMemory(Star):
                     "%s:%s"
                     % (_ids["session_id"], _ids["message_id"] or uuid.uuid4().hex[:8])
                 )
+                _hook_relation = extract_relation(
+                    str(getattr(req, "system_prompt", "") or "")
+                )
+                if not _hook_relation.get("evidence"):
+                    _hook_relation = await asyncio.to_thread(self._persona_relation)
                 _hook_task = self._schedule_affect(
                     raw_text,
-                    (lambda rel: rel if rel.get("evidence") else self._persona_relation())(
-                        extract_relation(str(getattr(req, "system_prompt", "") or ""))
-                    ),
+                    _hook_relation,
                     trace=uuid.uuid4().hex[:12],
                     session_id=_ids["session_id"],
                     message_id=_ids["message_id"],
@@ -7157,7 +7168,7 @@ class XiaopMemory(Star):
 
                     _ev2 = _sl.observe(self.store.db_path, time.time())
                     if _ev2:
-                        self._remember_sleep_event(
+                        await self._remember_sleep_event(
                             str(_ev2.get("kind") or ""),
                             float(_ev2.get("at") or time.time()),
                         )
@@ -7490,7 +7501,7 @@ class XiaopMemory(Star):
             # 新回复管线不经过 on_llm_request；在这里补上情绪评估。
             _understanding_task = None
             try:
-                relation = self._persona_relation()
+                relation = await asyncio.to_thread(self._persona_relation)
                 _ids = self._obs_from_event(event)
                 _trace = uuid.uuid4().hex[:12]
                 # 群里不是他说的：评估时得说清是谁在说话，
@@ -8471,8 +8482,12 @@ class XiaopMemory(Star):
                         )
                         from . import self_study as _own_study
 
-                        _own_study.record_own_lookup(
-                            self.store, _query, _pick[:200], _url
+                        await asyncio.to_thread(
+                            _own_study.record_own_lookup,
+                            self.store,
+                            _query,
+                            _pick[:200],
+                            _url,
                         )
                         logger.info(
                             "[xiaop_memory] 她自己查的这件事已记下：%s" % _query[:20]
@@ -9143,7 +9158,8 @@ class XiaopMemory(Star):
                 reason=f"可能与 #{conflict['id']} 冲突：{conflict['text']}",
             )
             return f"这条可能和 #{conflict['id']} 冲突，先放进待整理（#{pid}）。"
-        mid = record(
+        mid = await asyncio.to_thread(
+            record,
             self.store,
             text,
             category=category or "其他",
@@ -9521,7 +9537,9 @@ class XiaopMemory(Star):
         """
         if not self._diary_allowed(event):
             return "私人记忆只在本人私聊里使用；群聊或其他会话不读取、不修改。"
-        mid = self.store.approve_pending(int(pending_id))
+        mid = await asyncio.to_thread(
+            self.store.approve_pending, int(pending_id)
+        )
         if not mid:
             return "没找到这条待整理。"
         ev = self.store.eval_of(mid) or {}

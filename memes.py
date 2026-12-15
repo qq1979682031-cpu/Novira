@@ -22,7 +22,12 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-ROOT = Path(__import__("tempfile").gettempdir()) / "novira_data"
+try:
+    from . import paths as _paths
+except ImportError:
+    import paths as _paths
+
+ROOT = Path(_paths.PLUGIN_DATA_DIR)
 DB_PATH = ROOT / "memes.db"
 FILES_DIR = ROOT / "memes"
 

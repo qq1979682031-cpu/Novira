@@ -308,7 +308,7 @@ async def prepare(plugin, event, req, owner, selected=None):
             state["facts"] = facts
             task = plugin._schedule_affect(
                 text,
-                plugin._persona_relation(),
+                await asyncio.to_thread(plugin._persona_relation),
                 session_id=ids["session_id"],
                 message_id=ids["message_id"],
                 event_key=plugin._affect_event_key(event) or key,

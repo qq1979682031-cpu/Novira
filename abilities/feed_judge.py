@@ -11,6 +11,7 @@
 预算不足 → waiting_budget，不消耗 attempt；结果未知 → unknown，不盲重发。
 """
 
+import asyncio
 import hashlib
 import json
 import time
@@ -761,7 +762,8 @@ async def run_once(
                 model=model,
                 headers=headers,
             )
-            outcome = apply_decision(
+            outcome = await asyncio.to_thread(
+                apply_decision,
                 store, task, decision, automation=automation, why=why,
                 owner=_owner,
             )

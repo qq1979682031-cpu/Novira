@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from contextlib import closing
@@ -240,7 +241,10 @@ async def maybe_run(store, now: float | None = None) -> dict | None:
     from identity_who import persona_prompt
 
     decision = (
-        _llm(persona_prompt() + "\n\n" + ASK % (state_line + "\n\n" + listing)) or {}
+        await asyncio.to_thread(
+            _llm, persona_prompt() + "\n\n" + ASK % (state_line + "\n\n" + listing)
+        )
+        or {}
     )
     if str(decision.get("action")) != "look":
         _mark(marker, count, moment)
@@ -290,7 +294,7 @@ async def maybe_run(store, now: float | None = None) -> dict | None:
         )
         for i in items[:3]
     )
-    said = _llm(DIGEST % (topic, snippet)) or {}
+    said = await asyncio.to_thread(_llm, DIGEST % (topic, snippet)) or {}
     line = str(said.get("say") or "").strip() or str(items[0].get("title") or "")[:40]
     url = str(items[0].get("url") or "")
 
@@ -300,7 +304,9 @@ async def maybe_run(store, now: float | None = None) -> dict | None:
         self_study.mark_seen(
             db, topic, [str(i.get("url") or "") for i in fresh[:5]], moment
         )
-        self_study.record_own_lookup(store, topic, line, url, moment, new_info=True)
+        await asyncio.to_thread(
+            self_study.record_own_lookup, store, topic, line, url, moment, new_info=True
+        )
     except Exception:
         pass
 

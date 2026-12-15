@@ -39,8 +39,21 @@ if str(PLUGIN) not in sys.path:
 LEGACY_DB = str(_paths.LEGACY_DB)
 MEMORY_DB = str(_paths.MEMORY_DB)
 CMD_CONFIG = str(_paths.ASTROBOT_ROOT / "data" / "cmd_config.json")
-LOG = PLUGIN / "reply" / "shadow_log.jsonl"
-LAST_FILE = PLUGIN / "reply" / ".last_ts"
+_DATA_DIR = Path(_paths.PLUGIN_DATA_DIR)
+LOG = _DATA_DIR / "shadow_log.jsonl"
+LAST_FILE = _DATA_DIR / ".last_ts"
+# 旧版本把影子日志写在插件安装目录里；首次加载时搬到插件数据目录，保留去重状态。
+_OLD_LOG = PLUGIN / "reply" / "shadow_log.jsonl"
+_OLD_LAST = PLUGIN / "reply" / ".last_ts"
+try:
+    import shutil as _shutil
+
+    for _old, _new in ((_OLD_LOG, LOG), (_OLD_LAST, LAST_FILE)):
+        if _old.exists() and not _new.exists():
+            _new.parent.mkdir(parents=True, exist_ok=True)
+            _shutil.move(str(_old), str(_new))
+except OSError:
+    pass
 BOT_SENDERS = {"bot"}
 # Speaker label in historical msg_archive rows only.
 BOT_NAMES = {"绫"}

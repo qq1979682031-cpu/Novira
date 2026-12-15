@@ -13,12 +13,12 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-try:  # 插件内
+try:
+    from . import paths as _paths
+except ImportError:
     import paths as _paths
 
-    _DATA = Path(_paths.PLUGIN_DATA_DIR)
-except Exception:  # 脚本/测试环境
-    _DATA = Path(__import__("tempfile").gettempdir()) / "novira_data"
+_DATA = Path(_paths.PLUGIN_DATA_DIR)
 
 DB_PATH = _DATA / "memes.db"
 FILES_DIR = _DATA / "memes"

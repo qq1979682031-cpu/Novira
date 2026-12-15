@@ -12,11 +12,11 @@ import time
 from pathlib import Path
 
 try:
+    from . import paths as _paths
+except ImportError:
     import paths as _paths
 
-    _DATA = Path(_paths.PLUGIN_DATA_DIR)
-except Exception:
-    _DATA = Path(__import__("tempfile").gettempdir()) / "novira_data"
+_DATA = Path(_paths.PLUGIN_DATA_DIR)
 
 FILE = _DATA / "image_pool.json"
 

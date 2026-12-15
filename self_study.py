@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import json
 import re
@@ -560,7 +561,7 @@ async def tick(store, now_ts):
 
     # 他让她「自己去搜搜」的东西，先捡进兴趣表；不然她嘴上答应、一次也不搜。
     try:
-        _interests.harvest(db_path, now_ts)
+        await asyncio.to_thread(_interests.harvest, db_path, now_ts)
     except Exception:
         pass
     own = _interests.open_topics(db_path, 6)
@@ -613,7 +614,8 @@ async def tick(store, now_ts):
         log["tries"].append({"topic": _forced, "why": "他让我去看的，拖太久了"})
         plan = {"want": True, "query": _forced, "why": "他点名让我去看的，不能再拖"}
     else:
-        plan = _ask_plan(
+        plan = await asyncio.to_thread(
+            _ask_plan,
             store,
             now_ts,
             energy_value,
@@ -702,7 +704,7 @@ async def tick(store, now_ts):
     mark_seen(db_path, topic, [str(i.get("url") or "") for i in _fresh[:5]], now_ts)
     items = _fresh + [i for i in items if i not in _fresh]
 
-    said = _say_in_own_words(topic, items)
+    said = await asyncio.to_thread(_say_in_own_words, topic, items)
     line = str(said.get("say") or "").strip()
     if not line:
         log["tries"].append({"topic": topic, "why": "no_usable_line"})
@@ -730,7 +732,7 @@ async def tick(store, now_ts):
     # 这件事要变成她自己的记忆：以后聊到"你让我看的那件事"，
     # 她是"想起来了"，不是凭空编一句"记着呢没空"。
     try:
-        remember(store, topic, line, url, now_ts)
+        await asyncio.to_thread(remember, store, topic, line, url, now_ts)
     except Exception:
         pass
     # 兴趣由她自己加、自己划：还想看就 +0.4，看乏了 -0.6

@@ -21,11 +21,14 @@ import pathlib
 import time
 
 try:
-    import paths as _paths
+    from .. import paths as _paths
+except ImportError:
+    try:
+        from . import paths as _paths
+    except ImportError:
+        import paths as _paths
 
-    DATA = pathlib.Path(_paths.PLUGIN_DATA_DIR)
-except Exception:
-    DATA = pathlib.Path(__import__("tempfile").gettempdir()) / "novira_data"
+DATA = pathlib.Path(_paths.PLUGIN_DATA_DIR)
 
 FILE = DATA / "understanding_profile.json"
 

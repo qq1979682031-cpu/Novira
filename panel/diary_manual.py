@@ -13,17 +13,20 @@ from zoneinfo import ZoneInfo
 
 
 def diary_paths(db):
-    """日记脚本与配置在哪：环境变量 > 安装器写的 diary_install.json > 旧的临时目录。"""
+    """日记脚本与配置在哪：环境变量 > 安装器写的 diary_install.json > 插件数据目录。"""
     env_script = os.environ.get('NEBULA_DIARY_SCRIPT') or ''
     env_config = os.environ.get('NEBULA_DIARY_CONFIG') or ''
-    legacy = Path(__import__('tempfile').gettempdir()) / 'novira_data' / 'diary'
+    _plugin_root = Path(__file__).resolve().parent.parent
+    _legacy_data = (
+        _plugin_root.parents[2] / "data" / "plugin_data" / _plugin_root.name / "diary"
+    )
     pointer = {}
     try:
         pointer = json.loads((Path(db).parent / 'diary_install.json').read_text(encoding='utf-8-sig'))
     except (OSError, ValueError):
         pointer = {}
-    script = env_script or str(pointer.get('script') or '') or str(legacy / 'nightly_diary.py')
-    config = env_config or str(pointer.get('config') or '') or str(legacy / 'runtime_config.json')
+    script = env_script or str(pointer.get('script') or '') or str(_legacy_data / 'nightly_diary.py')
+    config = env_config or str(pointer.get('config') or '') or str(_legacy_data / 'runtime_config.json')
     return Path(script), Path(config)
 
 
