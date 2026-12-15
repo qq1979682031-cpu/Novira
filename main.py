@@ -7230,7 +7230,7 @@ class XiaopMemory(Star):
                             # 像没看见他几小时前说过什么。
                             try:
                                 _sess_for_silent = (
-                                    "private"
+                                    str(event.get_sender_id())
                                     if event.is_private_chat()
                                     else "group:" + str(event.get_group_id())
                                 )
