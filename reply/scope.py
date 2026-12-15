@@ -98,6 +98,16 @@ def source_of(store, memory_id) -> dict:
                 "owner_id": _pick(m, _KEYS_OWNER),
                 "session_kind": _pick(m, _KEYS_KIND),
             }
+            # Reconstruct ownership only for server-bound private evidence.
+            if (not anchor["owner_id"]
+                    and details.get("binding") == "server_original_message_v1"
+                    and details.get("quote_match") is True and not details.get("issues")
+                    and anchor["session_id"] and anchor["session_id"] == _owner_id()
+                    and anchor["session_kind"] in ("", "private")
+                    and m.get("user_msg_id") and m.get("role") == "user"
+                    and str(m.get("sender_id")) == anchor["session_id"]
+                    and m.get("origin") == "received_message"):
+                anchor.update(owner_id=anchor["session_id"], session_kind="private")
             if any(anchor.values()):
                 out["anchors"].append(anchor)
                 _collect(m, out)

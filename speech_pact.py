@@ -412,7 +412,9 @@ async def _related_sources(store, snapshot, prior, provider):
         else {}
     )
     index, pending = {}, []
-    rows = [r for r in snapshot["preferences"] if store.injectable(r["id"])]
+    rows = await asyncio.to_thread(
+        lambda: [r for r in snapshot["preferences"] if store.injectable(r["id"])]
+    )
     for row in rows:
         key, digest = (
             str(row["id"]),
@@ -582,7 +584,7 @@ async def prepare(store, provider, now=None, *, semantic_url=None):
     Returns:
         Whether current source-bound understanding is available.
     """
-    if _cached(store, exact=True) is not None:
+    if await asyncio.to_thread(_cached, store, exact=True) is not None:
         return True
     if provider is None:
         return False
@@ -601,7 +603,7 @@ async def prepare(store, provider, now=None, *, semantic_url=None):
                 "response_format": {"type": "json_object"},
             },
         }
-    snapshot, persona = _inputs(store.db_path)
+    snapshot, persona = await asyncio.to_thread(_inputs, store.db_path)
     if not snapshot["identity"]["owner"] or not persona.strip():
         return False
     if (
@@ -631,7 +633,12 @@ async def prepare(store, provider, now=None, *, semantic_url=None):
     requested = retry.is_file() and 0 <= time.time()-retry.stat().st_mtime < 120
     if not requested and now < retry_after and prior.get("failed_basis") == failure_basis:
         return False
-    tracked = {mid: store.get(int(mid)) for mid in prior.get("source_versions", {})}
+    tracked = await asyncio.to_thread(
+        lambda: {
+            mid: store.get(int(mid))
+            for mid in prior.get("source_versions", {})
+        }
+    )
     retry_version = _digest(
         {
             "input": version,

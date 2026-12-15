@@ -6,6 +6,8 @@ import sqlite3
 import subprocess
 import sys
 import datetime
+import threading
+import time
 import uuid
 from pathlib import Path
 from contextlib import closing
@@ -1521,7 +1523,15 @@ def _cached_message_counts():
 
     from web_runtime import message_counts
 
-    data = message_counts(QQ_DB, _current_owner(), _current_bot())
+    try:
+        data = message_counts(QQ_DB, _current_owner(), _current_bot())
+    except Exception:
+        data = _COUNTS_CACHE["data"] or {
+            "total": 0,
+            "today": 0,
+            "last": 0,
+            "chars": 0,
+        }
     _COUNTS_CACHE["at"] = now
     _COUNTS_CACHE["data"] = data
     return data
@@ -4252,12 +4262,31 @@ def repair_selfcheck(request: Request, payload: dict):
         return {"ok":False,"reason":"操作未完成，请重新检查并查看诊断报告。"}
 
 
+_selfcheck_lock = threading.Lock()
+_selfcheck_cache = {"at": 0.0, "report": None, "running": False}
+
+
 @app.get("/api/selfcheck")
 def api_selfcheck():
+    now = time.time()
+    if _selfcheck_cache.get("report") is not None and now - _selfcheck_cache.get("at", 0) < 20:
+        return {"ok": True, **_selfcheck_cache["report"], "cached": True}
+    if not _selfcheck_lock.acquire(blocking=False):
+        cached = _selfcheck_cache.get("report")
+        if cached is not None:
+            return {"ok": True, **cached, "cached": True, "running": True}
+        return {"ok": False, "reason": "自检正在进行，请稍候", "running": True}
     try:
-        return {"ok":True,**_diagnostics().run()}
+        _selfcheck_cache["running"] = True
+        report = _diagnostics().run()
+        _selfcheck_cache.update(at=time.time(), report=report, running=False)
+        return {"ok": True, **report}
     except Exception as exc:  # noqa: BLE001 - 页面要有话说，不能 500
+        _selfcheck_cache["running"] = False
         return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
+    finally:
+        _selfcheck_cache["running"] = False
+        _selfcheck_lock.release()
 
 
 # ---- 表达习惯（她学到的 → 候选 → 人工采纳） ----
@@ -4632,10 +4661,11 @@ def prompt_page():
 
 # ---------------------------------------------------------------- Breeze 每日领取
 def _breeze_dir():
-    """领取脚本目录：环境变量 > 插件数据目录/breeze > 旧的临时目录。"""
+    """领取脚本目录：环境变量 > 插件数据目录/breeze > 本机旧安装目录。"""
     cands = [
         os.environ.get("NEBULA_BREEZE_DIR") or "",
         os.path.join(PLUGIN_DATA, "breeze"),
+        r"C:\\AstrBotDeploy\\breeze",
     ]
     for d in cands:
         if d and os.path.isfile(os.path.join(d, "breeze_claim.py")):

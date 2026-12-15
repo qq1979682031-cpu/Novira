@@ -64,7 +64,7 @@ def runtime_status(db, config_path, data_dir):
 def message_counts(db, owner, assistant):
     """Count only the explicitly scoped private archive, without returning content."""
     start = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    with closing(sqlite3.connect(Path(db).as_uri() + '?mode=ro', uri=True)) as con:
+    with closing(sqlite3.connect(Path(db).as_uri() + '?mode=ro', uri=True, timeout=1)) as con:
         row = con.execute('''
             SELECT COUNT(*), SUM(CASE WHEN timestamp>=? THEN 1 ELSE 0 END), MAX(timestamp),
               COALESCE(SUM(CASE WHEN timestamp>=? THEN

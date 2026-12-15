@@ -315,6 +315,11 @@ def prepare_card(store, card, turns):
 def ingest_card(store, card, turns, payload, pending_source=None, pre_commit=None):
     if not store.eval_enabled:
         raise ValueError("automatic_intake_requires_eval_enabled")
+    from .memory_scene import route_card
+
+    scoped = route_card(store, card, turns)
+    if scoped is not None:
+        return scoped
     card = prepare_card(store, card, turns)
     card["tags"] = enrich_tags(card.get("tags"), card.get("text"))
     if not str(card.get("text") or "").strip():

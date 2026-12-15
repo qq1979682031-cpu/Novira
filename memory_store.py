@@ -278,6 +278,12 @@ class MemoryStore:
 
     def _init(self):
         con = self._conn()
+        try:
+            # Readers must not stall behind a short write transaction.
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA busy_timeout=10000")
+        except sqlite3.Error:
+            pass
         cur = con.cursor()
         cur.executescript(
             """

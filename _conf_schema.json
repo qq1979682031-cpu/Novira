@@ -312,9 +312,10 @@
     "enum": [
       "mention",
       "ask",
-      "smart"
+      "smart",
+      "understand"
     ],
-    "description": "群里什么时候接话：mention 只认 @ 和名字；ask 问句也接（默认）；smart 加上刚聊过 5 分钟内也接。"
+    "description": "群里什么时候接话：mention 只认 @ 和名字；ask 问句也接；smart 刚聊过也接（默认）；understand 结合群聊现场决定是否回应或加入。"
   },
   "group_names": {
     "type": "string",

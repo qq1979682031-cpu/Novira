@@ -778,6 +778,7 @@ async def reply(
     action_receipts: dict | None = None,
     understanding: dict | None = None,
     speaker: str = "",
+    room_scene: str = "",
 ) -> dict[str, Any]:
     """生成一条回复（含分条）。永不抛异常。"""
     cfg = cfg or {}
@@ -989,7 +990,7 @@ async def reply(
         candidates.append({"kind": kind, "id": mid, "text": text})
 
     # 画像：带 ID 的结构化条目（私聊才加，群聊一律不加）
-    if selection_conf.get("inject_core", True):
+    if kind == "private" and selection_conf.get("inject_core", True):
         try:
             from .profile import build_items as _profile_items
 
@@ -1282,7 +1283,7 @@ async def reply(
             (event_meta or {}).get("sender_id"),
             render_now,
         )
-        if _pu:
+        if kind == "private" and _pu:
             candidates.append(_pu)
     except Exception as exc:  # noqa: BLE001
         _skip("profile", exc)
@@ -1309,6 +1310,21 @@ async def reply(
         _scene_unit = _scene.unit_for(store, "group" if kind == "group" else "private")
         if _scene_unit:
             candidates.append(_scene_unit)
+        if ((event_meta or {}).get("group_record_enabled")
+                and event_meta.get("session_kind") == kind
+                and selection_conf.get("inject_recall", True)):
+            scoped = await asyncio.to_thread(
+                plugin_module("memory_scene").unit, store, event_meta,
+                str(user_text)[:300]+" "+str(query or "")[:160],
+                query_from_understanding and retrieval.get("group_origin") is True,
+            )
+            if scoped:
+                remaining = 400 - len((_scene_unit or {}).get("text", ""))
+                lines = scoped["text"].splitlines()
+                while len(lines)>1 and len("\n".join(lines))>remaining:
+                    lines.pop()
+                if len(lines)>1:
+                    candidates.append({**scoped, "text": "\n".join(lines)})
     except Exception as exc:  # noqa: BLE001
         _skip("scene_rules", exc)
 
@@ -1328,6 +1344,8 @@ async def reply(
         candidates.append(
             {"kind": "nudge", "id": "group_discretion", "text": GROUP_DISCRETION}
         )
+        if room_scene:
+            candidates.append(dict(kind="nudge", id="group_turn", text=room_scene))
         # 检索到了、但只有私下才知道的：告诉她"有"，不告诉她内容。
         # 不然她会一脸空白地否认，而不是"这个回去再说"。
         if _group_withheld:
@@ -1369,7 +1387,11 @@ async def reply(
                 candidates.append(_su2)
         except Exception as exc:  # noqa: BLE001
             _skip("group_speaker", exc)
-    else:
+    elif ((event_meta or {}).get("group_record_enabled")
+          and selection_conf.get("inject_recall", True)
+          and event_meta.get("sender_id")
+          and event_meta["sender_id"] == event_meta.get("owner_id") == event_meta.get("session_id")
+          and event_meta.get("session_kind") == "private"):
         # 反向：刚刚群里说过的话，私聊里也得知道，不然换个窗口就断了。
         try:
             from .group_context import recent as _recent_group
@@ -1409,7 +1431,7 @@ async def reply(
     try:
         _self = plugin_module("self_facts")
 
-        _su = _self.unit_for(store, query, render_now)
+        _su = _self.unit_for(store, query, render_now) if kind == "private" else None
         if _su:
             candidates.append(_su)
     except Exception as exc:  # noqa: BLE001
@@ -1428,7 +1450,7 @@ async def reply(
     try:
         _daynote = plugin_module("daynote")
 
-        _du = _daynote.unit_for(store, render_now)
+        _du = _daynote.unit_for(store, render_now) if kind == "private" else None
         if _du:
             candidates.append(_du)
     except Exception as exc:  # noqa: BLE001
@@ -1565,7 +1587,9 @@ async def reply(
             "答应过",
         )
         _recall_ask = any(h in str(query or "") for h in _ASK_WORDS)
-        if _recall_ask and not memory_items:
+        if _recall_ask and not memory_items and not any(
+            item.get("id") == "scene:owner_group" for item in candidates
+        ):
             candidates.append(
                 {
                     "kind": "nudge",

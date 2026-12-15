@@ -38,6 +38,12 @@ LAST_RAW = ""
 LAST_USAGE = None
 
 
+try:
+    from . import memory_scene
+except ImportError:
+    import memory_scene
+
+
 def _llm_conf():
     """Resolve the selected background text model and report missing configuration."""
     global LAST_ERROR
@@ -179,6 +185,11 @@ def parse_cards_ex(text: str):
         out.append(
             {
                 "text": t,
+                "memory_scope": item.get("memory_scope"),
+                "scene_visibility": item.get("visibility"),
+                "topics": item.get("topics"),
+                "novelty": item.get("novelty"),
+                "slot": item.get("slot"),
                 "decision": item.get("decision", "keep"),
                 "category": _final_category(t, item.get("category")),
                 # 隐私分级：public 群里也能聊 / private 私下说 / secret 只属于两个人。
@@ -230,6 +241,8 @@ def verify_evidence(cards, turns):
         if card.get("affect_update") and not card.get("text"):
             continue
         ev = card["eval"]
+        if memory_scene.bind(card, turns):
+            continue
         if bind_references(ev, turns):
             continue
         quote = str(ev.get("evidence") or "").strip()
@@ -325,8 +338,12 @@ def extract(
             return []
         key, base, model = conf
         _me = __import__("identity_who").self_name()
+        scopes = {}
+        for t in turns:
+            sid = t.get("session_id")
+            scopes.setdefault(sid, len(scopes) + 1)
         convo = "\n".join(
-            f"[turn={i} 消息时间={t.get('occurred_at') or '未知'} 采集时间={t.get('captured_at') or '未知'}]\n对方：{t['user']}\n我：{t['assistant']}"
+            f"[turn={i} 场景={memory_scene.label(t)} 会话={scopes[t.get('session_id')]} 消息时间={t.get('occurred_at') or '未知'} 采集时间={t.get('captured_at') or '未知'}]\n对方：{t['user']}\n我：{t['assistant']}"
             for i, t in enumerate(turns)
         )
         old_lines = (
@@ -463,6 +480,7 @@ def extract(
         prompt = _localize(prompt)
         prompt = prompt.replace("她", __import__("identity_who").self_name())
         try:
+            prompt += memory_scene.instructions(turns, scopes)
             if request_transport is None:
                 local_error = "background_budget_disabled"
                 return []

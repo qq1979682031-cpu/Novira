@@ -900,6 +900,9 @@ class XiaopMemory(Star):
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
     async def terminate(self):
+        rooms = getattr(self, "_room_queue", None)
+        if rooms is not None:
+            await rooms.close()
         queue = getattr(self, "_reading_queue", None)
         if queue is not None:
             await queue.close()
@@ -1609,6 +1612,7 @@ class XiaopMemory(Star):
                 .isoformat()
                 if isinstance(getattr(msg_obj, "timestamp", None), (int, float))
                 else None,
+                "scene_persona": __import__("identity_who").persona_id(),
                 "session_id": "group:" + gid,
                 "session_kind": "group",
                 "group_id": gid,
@@ -2338,6 +2342,7 @@ class XiaopMemory(Star):
                     "询问你有没有听懂要求、是否明白区别、解释词义或讨论说话方式，是在问理解和表达规则，不是在问你的个人感受；即使其中引用了感受说法，feelings_asked仍为false。先分清真正的询问对象，再填写这个值。"
                     "否定、假设、转述别人提问或讨论这种问法，也不能冒充本人正在询问。确实询问时feelings_asked为true，feelings_question逐字引用本轮真正发问的片段；没有询问则为false，引用为空。"
                     + closing_instruction
+                    + "另给recall_origin：明确或结合前文可知要回忆群内谈话时为group，否则any。查询补上语义相近的主题词，已知日期用年月日，不猜。"
                     + "同时输出recall_query字符串（最多160字符）：根据前面已经理解的本轮实际需要，写出要核对或联想的旧事实查询，不需要就为空串。"
                     "需要用本人已有的习惯、偏好、经历、关系或约定回答时，查询那件具体事实；语气亲昵、像玩笑或没有问号也不能拿一般建议代替本人情况。"
                     "名字、称呼或问号本身不决定要查。原话与当前现场已经足够完成的亲近、应声、玩笑或感受表达，不为丰富回复另外搜索旧话。"
@@ -2430,6 +2435,7 @@ class XiaopMemory(Star):
             ):
                 understanding_state["retrieval"] = {
                     "query": query.strip(),
+                    "group_origin": data.get("recall_origin") == "group",
                     "text_sha": digest,
                     "focus_complete": isinstance(material_focus, list)
                     and all(
@@ -4669,7 +4675,7 @@ class XiaopMemory(Star):
                     except Exception:
                         source_keys = []
                     evidence_version = self._ledger_evidence(turns)
-                    rule_version = self._ledger_rule("extractor.py")
+                    rule_version = self._ledger_rule("extractor.py", "memory_scene.py")
                     extract_task = None
                     if source_keys:
                         try:
@@ -6635,65 +6641,20 @@ class XiaopMemory(Star):
         if mode == "smart":
             if asked:
                 return True
-            last = float(getattr(self, "_group_last_reply", 0) or 0)
+            last = getattr(self, "_room_sent_at", {}).get(str(event.get_group_id()), 0)
             if last and (time.time() - last) <= 300:
                 return True
             logger.info("[xiaop_memory] 群聊 smart 档：不问、也不在 5 分钟内，不接")
             return False
 
-        # 4 understand（理解后决定）：交给她判断
-        now = time.time()
-        self._group_judged_at = now
-        try:
-            from reply.group_judge import judge as _judge
+        # Understand mode goes through the per-room queue before this check.
+        return mode == "understand" and bool(getattr(event, "_novira_scene", ""))
 
-            sender = str(event.get_sender_id() or "")
-            owner = str(self.config.get("owner_id") or _owner_id())
-            speaker = self._speaker_label(event) if sender == owner else "一个群友"
-            rows = []
-            try:
-                from .reply.group_context import recent_rows as _rows
+    async def _read_room(self, events):
+        from .reply.group_judge import process
 
-                rows = _rows(
-                    self.store,
-                    owner_id=owner,
-                    me_id=str(getattr(event.message_obj, "self_id", "") or ""),
-                )
-            except Exception:  # noqa: BLE001
-                rows = []
-            reply_to_me = False
-            try:
-                from astrbot.api.message.components import Reply as _Reply
-
-                for comp in getattr(event.message_obj, "message", []) or []:
-                    if isinstance(comp, _Reply):
-                        target = str(getattr(comp, "sender_id", "") or "") or str(
-                            getattr(comp, "qq", "") or ""
-                        )
-                        me = str(getattr(event.message_obj, "self_id", "") or "")
-                        if me and target == me:
-                            reply_to_me = True
-            except Exception:  # noqa: BLE001
-                reply_to_me = False
-            mentions_me = any(n and str(n) in text for n in self._group_names())
-            last = float(getattr(self, "_group_last_reply", 0) or 0)
-            ago = (now - last) if last else None
-            speak, why = await _judge(
-                provider,
-                speaker=speaker,
-                text=text,
-                rows=rows,
-                last_spoke_ago=ago,
-                reply_to_me=reply_to_me,
-                mentions_me=mentions_me,
-            )
-            logger.info(
-                f"[xiaop_memory] group judge: speak={speak} why={why} text={text[:20]!r}"
-            )
-            return bool(speak)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug(f"[xiaop_memory] group judge failed: {type(exc).__name__}")
-            return False
+        if self._bool("enabled", True) and not _co.external(self.config):
+            await process(self, events)
 
     def _group_names(self) -> list[str]:
         raw = self.config.get("group_names", "")
@@ -6923,7 +6884,21 @@ class XiaopMemory(Star):
         if not self._bool("enabled", True) or not cfg.get("reply_enabled"):
             return
         if not event.is_private_chat():
-            return await self._reply_turn(event)
+            mode = str(self.config.get("group_reply_mode") or "smart").lower()
+            if mode != "understand":
+                return await self._reply_turn(event)
+            gid = str(event.get_group_id() or "")
+            groups = {str(x) for x in (cfg.get("group_allow") or [])}
+            if not gid or not cfg.get("group_reply_enabled") or (groups and gid not in groups):
+                return
+            rooms = getattr(self, "_room_queue", None)
+            if rooms is None:
+                rooms = self._room_queue = ReadingQueue(quiet_seconds=1.8, max_seconds=5)
+            try:
+                await rooms.submit((str(event.unified_msg_origin), gid), event, self._read_room)
+            except Exception as exc:
+                logger.warning("Group reading failed: %s", type(exc).__name__)
+            return
         sender = str(event.get_sender_id())
         allowed = {str(x) for x in (cfg.get("allow_users") or [])}
         if allowed and sender not in allowed:
@@ -7237,7 +7212,6 @@ class XiaopMemory(Star):
                 if not await self._group_should_speak(event, text, cfg, provider):
                     return
                 session_key = "group:" + gid
-                self._group_last_reply = time.time()
 
                 # 群聊记录（默认关闭）：先把"谁在群里说了什么"记下来，
                 # 否则她的记忆没有"人"这一维，必然把别人的话算到你头上。
@@ -7697,6 +7671,9 @@ class XiaopMemory(Star):
                     "user_msg_id": getattr(msg_obj, "message_id", None),
                     "receive_id": str(getattr(msg_obj, "receive_id", "") or ""),
                     "session_id": str(session_key),
+                    "group_record_enabled": self._bool("group_record_enabled", False),
+                    "group_nick": getattr(event, "_novira_row", {}).get("name", ""),
+                    "group_quote": getattr(event, "_novira_row", {}).get("ref", ""),
                     "session_kind": "private" if not group_id else "group",
                     "sender_id": str(event.get_sender_id() or ""),
                     "owner_id": str(self.config.get("owner_id") or _owner_id()),
@@ -8105,6 +8082,7 @@ class XiaopMemory(Star):
                 extra_hint=waited_hint,
                 event_key=event_key,
                 event_meta=event_meta,
+                room_scene=getattr(event, "_novira_scene", ""),
                 affect=getattr(self, "affect", None),
                 identity=_aff_identity,
                 topic_key=_aff_topic,
@@ -8159,6 +8137,7 @@ class XiaopMemory(Star):
                         extra_hint=waited_hint,
                         event_key=event_key,
                         event_meta=event_meta,
+                        room_scene=getattr(event, "_novira_scene", ""),
                         affect=getattr(self, "affect", None),
                         identity=_aff_identity,
                         topic_key=_aff_topic,
@@ -8286,6 +8265,10 @@ class XiaopMemory(Star):
                         f"[xiaop_memory] reply send failed: {type(exc).__name__}"
                     )
             result["text"] = "\n".join(sent_parts)
+            if group_id and sent_parts:
+                self._room_sent_at = getattr(self, "_room_sent_at", {})
+                self._room_sent_at[str(group_id)] = time.time()
+                event._novira_sent = result["text"]
             if sent_parts and is_owner_private and _follow_promises:
                 try:
                     from . import commitments as _commitments_runtime
