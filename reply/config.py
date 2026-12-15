@@ -24,6 +24,7 @@ DEFAULTS: dict[str, Any] = {
     "history_turns": 20,
     "group_context_lines": 6,
     "image_pool_keep": 8,
+    "private_quiet_seconds": 0.0,
     "llm_timeout": 25,
     "persona_enabled": False,
     "fallback_enabled": False,

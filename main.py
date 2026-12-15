@@ -6976,9 +6976,20 @@ class XiaopMemory(Star):
         ):
             return
         event._novira_reply_owner = "plugin"
+        try:
+            _quiet = max(
+                0.0, min(15.0, float(cfg.get("private_quiet_seconds", 0) or 0))
+            )
+        except (TypeError, ValueError):
+            _quiet = 0.0
         queue = getattr(self, "_reading_queue", None)
         if queue is None:
-            queue = self._reading_queue = ReadingQueue()
+            queue = self._reading_queue = ReadingQueue(
+                quiet_seconds=_quiet, max_seconds=15.0
+            )
+        else:
+            queue.quiet_seconds = _quiet
+            queue.max_seconds = 15.0
         key = (str(getattr(event, "unified_msg_origin", "") or ""), sender)
         try:
             handled = await queue.submit(key, event, self._reply_batch)
