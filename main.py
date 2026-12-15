@@ -7037,6 +7037,40 @@ class XiaopMemory(Star):
             )
             return False
 
+    @filter.on_decorating_result()
+    async def guard_shared_speaker_result(self, event: AstrMessageEvent):
+        """Run the shared deterministic speech guard for non-star speakers."""
+        try:
+            if not self._bool("enabled", True):
+                return
+            if getattr(event, "_novira_reply_owner", "") == "plugin":
+                return
+            if not event.is_private_chat() or str(event.get_sender_id()) != str(
+                self.config.get("owner_id") or _owner_id()
+            ):
+                return
+            result = event.get_result()
+            if result is None or not getattr(result, "chain", None):
+                return
+            from astrbot.api.message_components import Plain
+            from .style_guard import drop_terms, guard_response
+
+            if not all(isinstance(component, Plain) for component in result.chain):
+                return
+            text = "".join(str(component.text or "") for component in result.chain)
+            guarded, _action, _hits = guard_response(text)
+            if guarded is None:
+                event.clear_result()
+                return
+            guarded = drop_terms(guarded)
+            if not guarded.strip():
+                event.clear_result()
+                return
+            if guarded != text:
+                result.chain[:] = [Plain(guarded)]
+        except Exception:
+            pass
+
     @filter.event_message_type(filter.EventMessageType.ALL, priority=-10000)
     async def reply_handler(self, event: AstrMessageEvent):
         """收到私聊消息时：把相邻几条合在一起读，再串行生成回复，避免打断和抢话。"""
