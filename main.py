@@ -8245,6 +8245,16 @@ class XiaopMemory(Star):
                             pass
                 except Exception:
                     pass
+            # 用户明确的禁用词，即使在私聊语义表达路径里也要拦住；不追加模型调用。
+            try:
+                from .style_guard import drop_terms as _drop_terms
+
+                _before_drop = str(result.get("text") or "")
+                _after_drop = _drop_terms(_before_drop)
+                if _after_drop != _before_drop:
+                    result["text"] = _after_drop or "嗯。"
+            except Exception:
+                pass
 
             # 说要去查、其实没查 → 这句话不能说出口。
             # 2026-11-23 她说「我帮你搜搜，稍等一下」，实际上一次请求都没发。

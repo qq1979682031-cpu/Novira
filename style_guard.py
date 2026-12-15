@@ -113,6 +113,19 @@ def _remaining_content(segment: str) -> str:
     return value.strip()
 
 
+def drop_terms(text: str, terms=("糊弄",)) -> str:
+    """Drop whole sentences containing an explicit forbidden wording."""
+    source = str(text or "").strip()
+    if not source:
+        return source
+    kept = []
+    for segment in re.split(r"(?<=[。！？!?；;，,\n])", source):
+        if not segment or any(term and term in segment for term in terms):
+            continue
+        kept.append(segment)
+    return "".join(kept).strip().rstrip("，,；; ")
+
+
 def guard_response(text: str) -> tuple[str | None, str, list[int]]:
     """Return ``(safe_text_or_none, action, hit_pattern_indices)``.
 
