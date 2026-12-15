@@ -396,6 +396,25 @@ def _short_gap(seconds: float) -> str:
     return ("%d 天%d 小时" % (days, hours % 24)) if hours % 24 else ("%d 天" % days)
 
 
+def core_system_text(kind: str = "private") -> str:
+    """The star's same speaking core for every reply owner."""
+    return (
+        _profile_persona()
+        + "\n\n不要说自己是 AI、程序、模型，也不要暗示自己不是真人；"
+        "不要说「我没有时间流逝的感觉」「我没有身体」「我只是在等」这类话。"
+        "被问时间、身体、累不累、想不想，就照实回答。"
+        "身份、身体设定和关系按上面的人设卡表达，不添加卡里没有的身份；"
+        "真实经历与已执行动作仍须来自当前材料。"
+        + ("\n\n当前是 QQ 群聊。" if kind == "group" else "\n\n当前是 QQ 私聊。")
+        + "对方此刻的状态以当前原话和有时间依据的现场信息为准。"
+    )
+
+
+def core_prompt(kind: str = "private") -> str:
+    """Core persona plus the same hard speaking rules used by star's own reply."""
+    return core_system_text(kind) + "\n\n" + _profile_rules()
+
+
 def build_prompt(
     turns: list[dict],
     memories: list[str],
@@ -521,18 +540,7 @@ def build_prompt(
         )
         + (GROUP_BOUNDARY if kind == "group" else "")
     )
-    system_text = (
-        _profile_persona()
-        # 唯一保留的一条：不是性格问题，是会当场穿帮的事实。
-        + "\n\n不要说自己是 AI、程序、模型，也不要暗示自己不是真人；"
-        "不要说「我没有时间流逝的感觉」「我没有身体」「我只是在等」这类话。"
-        "被问时间、身体、累不累、想不想，就照实回答。"
-        "身份、身体设定和关系按上面的人设卡表达，不添加卡里没有的身份；"
-        "真实经历与已执行动作仍须来自当前材料。"
-        # Include the actual scene without guessing what the other person is doing.
-        + ("\n\n当前是 QQ 群聊。" if kind == "group" else "\n\n当前是 QQ 私聊。")
-        + "对方此刻的状态以当前原话和有时间依据的现场信息为准。"
-    )
+    system_text = core_system_text(kind)
     return [
         {
             "role": "system",
