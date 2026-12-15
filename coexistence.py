@@ -306,20 +306,22 @@ async def prepare(plugin, event, req, owner, selected=None):
                 plugin.store.db_path, now, owner_private=True, energy_text=energy_text
             )
             state["facts"] = facts
-            task = plugin._schedule_affect(
-                text,
-                await asyncio.to_thread(plugin._persona_relation),
-                session_id=ids["session_id"],
-                message_id=ids["message_id"],
-                event_key=plugin._affect_event_key(event) or key,
-                occurred_at=ids["occurred_at"],
-                request_id=ids["message_id"] or key,
-                understanding_state=facts,
-                allow_emotion=mood_enabled(cfg),
-                understanding_context=turn_understanding.render(
-                    facts, recent=recent[-6:]
-                ),
-            )
+            task = None
+            if plugin._claim_understanding(event, "coexistence"):
+                task = plugin._schedule_affect(
+                    text,
+                    await asyncio.to_thread(plugin._persona_relation),
+                    session_id=ids["session_id"],
+                    message_id=ids["message_id"],
+                    event_key=plugin._affect_event_key(event) or key,
+                    occurred_at=ids["occurred_at"],
+                    request_id=ids["message_id"] or key,
+                    understanding_state=facts,
+                    allow_emotion=mood_enabled(cfg),
+                    understanding_context=turn_understanding.render(
+                        facts, recent=recent[-10:]
+                    ),
+                )
             if task is not None:
                 facts["meaning"] = await asyncio.wait_for(
                     asyncio.shield(task), timeout=12

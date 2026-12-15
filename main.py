@@ -2585,6 +2585,29 @@ class XiaopMemory(Star):
         except Exception:
             pass
 
+    def _claim_understanding(self, event, source=""):
+        """Reserve this turn's one understanding call for one entry only."""
+        if event is None:
+            return True
+        try:
+            ids = self._obs_from_event(event)
+            key = (str(ids.get("session_id") or ""), str(ids.get("message_id") or ""))
+        except Exception:
+            key = ("", "")
+        if not key[1]:
+            key = ("", id(event))
+        claims = getattr(self, "_understanding_claims", None)
+        if not isinstance(claims, dict):
+            claims = {}
+            self._understanding_claims = claims
+        if key in claims:
+            return False
+        claims[key] = str(source or "unknown")
+        if len(claims) > 512:
+            for old_key in list(claims)[:256]:
+                claims.pop(old_key, None)
+        return True
+
     def _schedule_affect(
         self,
         text,
@@ -5278,13 +5301,14 @@ class XiaopMemory(Star):
     async def inject_memory(self, event: AstrMessageEvent, req):
         """组装请求前：把检索到的记忆放进本轮材料，受材料预算约束。"""
         shared = None
+        if getattr(event, "_novira_reply_owner", "") == "plugin":
+            self._hook_diag(stage="skip", why="plugin_owned")
+            return
         if _co.custom(self.config):
             if not self._bool("enabled", True):
                 return
             selected = _sharing.resolve(self, event, req)
             _co.filter_tools(self, req, selected)
-            if not _co.external(self.config):
-                return
             if getattr(req, "_xiaop_v2_handled", False):
                 return
             try:
@@ -5381,7 +5405,7 @@ class XiaopMemory(Star):
                 self.store.db_path, hook_now, owner_private=True
             )
             _hook_recent = (getattr(self, "history", None) or History()).turns(
-                str(event.get_sender_id()), 6
+                str(event.get_sender_id()), 10
             )
             _hook_understanding = _turn_understanding.render(
                 _hook_facts, recent=_hook_recent
@@ -5397,18 +5421,20 @@ class XiaopMemory(Star):
                 )
                 if not _hook_relation.get("evidence"):
                     _hook_relation = await asyncio.to_thread(self._persona_relation)
-                _hook_task = self._schedule_affect(
-                    raw_text,
-                    _hook_relation,
-                    trace=uuid.uuid4().hex[:12],
-                    session_id=_ids["session_id"],
-                    message_id=_ids["message_id"],
-                    event_key=_event_key,
-                    occurred_at=_ids.get("occurred_at"),
-                    request_id=_ids["message_id"] or _event_key,
-                    understanding_context=_hook_understanding,
-                    understanding_state=_hook_facts,
-                )
+                _hook_task = None
+                if self._claim_understanding(event, "hook"):
+                    _hook_task = self._schedule_affect(
+                        raw_text,
+                        _hook_relation,
+                        trace=uuid.uuid4().hex[:12],
+                        session_id=_ids["session_id"],
+                        message_id=_ids["message_id"],
+                        event_key=_event_key,
+                        occurred_at=_ids.get("occurred_at"),
+                        request_id=_ids["message_id"] or _event_key,
+                        understanding_context=_hook_understanding,
+                        understanding_state=_hook_facts,
+                    )
                 if _hook_task is not None:
                     try:
                         _hook_facts["meaning"] = await asyncio.wait_for(
@@ -6923,11 +6949,13 @@ class XiaopMemory(Star):
         if not event.is_private_chat():
             mode = str(self.config.get("group_reply_mode") or "smart").lower()
             if mode != "understand":
+                event._novira_reply_owner = "plugin"
                 return await self._reply_turn(event)
             gid = str(event.get_group_id() or "")
             groups = {str(x) for x in (cfg.get("group_allow") or [])}
             if not gid or not cfg.get("group_reply_enabled") or (groups and gid not in groups):
                 return
+            event._novira_reply_owner = "plugin"
             rooms = getattr(self, "_room_queue", None)
             if rooms is None:
                 rooms = self._room_queue = ReadingQueue(quiet_seconds=1.8, max_seconds=5)
@@ -6947,6 +6975,7 @@ class XiaopMemory(Star):
             isinstance(c, (Image, Record, Reply, Forward, Nodes)) for c in components
         ):
             return
+        event._novira_reply_owner = "plugin"
         queue = getattr(self, "_reading_queue", None)
         if queue is None:
             queue = self._reading_queue = ReadingQueue()
@@ -7035,6 +7064,7 @@ class XiaopMemory(Star):
             event: Singleton original event or a source-preserving burst copy.
         """
         try:
+            event._novira_reply_owner = "plugin"
             if not self._bool("enabled", True):
                 return
             import sys
@@ -7555,21 +7585,23 @@ class XiaopMemory(Star):
                         occurred_at=_ids.get("occurred_at"),
                         request_id=_ids["message_id"] or _event_key,
                     )
-                _understanding_task = self._schedule_affect(
-                    text,
-                    relation,
-                    trace=_trace,
-                    session_id=_ids["session_id"],
-                    message_id=_ids["message_id"],
-                    event_key=_event_key,
-                    occurred_at=_ids.get("occurred_at"),
-                    request_id=_ids["message_id"] or _event_key,
-                    speaker_note=_speaker_note,
-                    understanding_context=_turn_understanding.render(
-                        _understanding, recent=_understanding_turns
-                    ),
-                    understanding_state=_understanding if is_owner_private else None,
-                )
+                _understanding_task = None
+                if self._claim_understanding(event, "plugin"):
+                    _understanding_task = self._schedule_affect(
+                        text,
+                        relation,
+                        trace=_trace,
+                        session_id=_ids["session_id"],
+                        message_id=_ids["message_id"],
+                        event_key=_event_key,
+                        occurred_at=_ids.get("occurred_at"),
+                        request_id=_ids["message_id"] or _event_key,
+                        speaker_note=_speaker_note,
+                        understanding_context=_turn_understanding.render(
+                            _understanding, recent=_understanding_turns
+                        ),
+                        understanding_state=_understanding if is_owner_private else None,
+                    )
             except Exception as exc:
                 logger.warning(
                     f"[xiaop_memory] reply affect failed: {type(exc).__name__}"
