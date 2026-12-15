@@ -20,7 +20,31 @@ PROMPT = """你在QQ群里，记录中「自己」是你，「熟人」是与你
 只输出JSON。action取reply（别人正对你说）、join（没人直接问你，你想主动参与）、listen（旁听）。target填要接的新消息序号，旁听填0。不要写回复。"""
 
 
-def snapshot(plugin):
+def _memory_hint(plugin, group_id="", query=""):
+    """Return a few group-public observations for the judge, never private memory."""
+    if not group_id:
+        return []
+    try:
+        from .. import identity_who, scene_recall
+
+        found = scene_recall.recall(
+            plugin.store,
+            identity_who.persona_id(),
+            identity_who.owner_id(),
+            str(group_id),
+            str(query)[:160],
+            False,
+        )
+        if not isinstance(found, dict):
+            return []
+        lines = [line.strip() for line in str(found.get("text") or "").splitlines() if line.strip()]
+        return [line[:160] for line in lines[1:3]]
+    except Exception as exc:
+        log.debug("Group memory unavailable: %s", type(exc).__name__)
+        return []
+
+
+def snapshot(plugin, group_id="", query=""):
     """Return only compact state indicators and topic titles, never diary or evidence."""
     hints = {}
     try:
@@ -59,6 +83,9 @@ def snapshot(plugin):
             hints["精力百分比"] = round(model.read()["value"])
     except Exception as exc:
         log.debug("Group energy unavailable: %s", type(exc).__name__)
+    memory = _memory_hint(plugin, group_id, query)
+    if memory:
+        hints["记忆"] = memory
     return hints
 
 
@@ -112,11 +139,11 @@ def compact(obj):
     return json.dumps(obj,ensure_ascii=False,separators=(",",":"))
 
 
-async def decide(plugin, old, fresh):
+async def decide(plugin, old, fresh, *, group_id="", query=""):
     provider = plugin.context.get_using_provider()
     if not provider:
         return "listen",0
-    state = await asyncio.to_thread(snapshot,plugin)
+    state = await asyncio.to_thread(snapshot, plugin, group_id, query)
     while len(old)>2 and len(compact(old))>850:
         old = old[1:]
     payload = compact(dict(参考=state,上文=old,新消息=[[i,*r] for i,r in enumerate(fresh,1)]))
@@ -218,7 +245,10 @@ async def process(plugin, events):
             action = "reply"
         else:
             try:
-                action,index = await decide(plugin,old,fresh)
+                action,index = await decide(
+                    plugin, old, fresh, group_id=gid,
+                    query=" ".join(str(x[2]) for x in fresh[-3:]),
+                )
             except Exception as exc:
                 log.warning("Group decision failed: %s",type(exc).__name__)
                 continue
