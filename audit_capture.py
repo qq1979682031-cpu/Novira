@@ -4,7 +4,7 @@
 为什么要有：审阅者只能看代码，看不到某一轮的真实输入，于是只能推断。
 这份目录就是给他对账用的。
 
-目录结构（默认在系统临时目录下的 novira_audit）：
+目录结构（默认在插件数据目录下的 audit）：
     README.md                 说明
     turns/YYYY-MM-DD/        每轮：时间-会话.txt，里面是 system + 对话 + 注入材料
     decisions/日期.jsonl      每次判断：判忙、群聊、规则适用、破例…的输入与结论
@@ -22,7 +22,15 @@ import os
 import time
 from pathlib import Path
 
-ROOT = Path(os.environ.get("XIAOP_AUDIT_DIR") or (Path(__import__("tempfile").gettempdir()) / "novira_audit"))
+try:
+    from . import paths as _paths
+except ImportError:
+    import paths as _paths
+
+ROOT = Path(
+    os.environ.get("XIAOP_AUDIT_DIR")
+    or (_paths.PLUGIN_DATA_DIR / "audit")
+)
 KEEP_DAYS = 3
 MAX_TURN_FILES = 300
 

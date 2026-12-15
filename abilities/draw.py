@@ -413,9 +413,9 @@ async def generate(prompt: str, overrides=None, references=None) -> dict:
             continue
     if response is None:
         try:
-            import logging as _logging
+            from astrbot.api import logger
 
-            _logging.getLogger("xiaop_memory").warning(
+            logger.warning(
                 "[xiaop_memory] 画图连不上（%s）；代理=%r"
                 % ("；".join(_errors) or "未知", _px)
             )

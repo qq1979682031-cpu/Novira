@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import datetime
 import json
-import logging
+from astrbot.api import logger
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-LOG = logging.getLogger(__name__)
+LOG = logger
 
 
 def capture(db, now, *, owner_private=False, energy_text=""):

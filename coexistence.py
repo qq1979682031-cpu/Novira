@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import logging
+from astrbot.api import logger
 import time
 from collections import OrderedDict
 from copy import copy
 from types import SimpleNamespace
 
-LOG = logging.getLogger(__name__)
+LOG = logger
 MODES = ("完整模式", "自由组合", "插件共存")
 # The schema, panel and routing use the same keys and defaults.
 OPTIONS = {

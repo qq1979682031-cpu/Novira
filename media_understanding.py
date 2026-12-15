@@ -7,7 +7,7 @@ import copy
 import functools
 import hashlib
 import json
-import logging
+from astrbot.api import logger
 import re
 import shutil
 import sqlite3
@@ -16,7 +16,7 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-LOG = logging.getLogger(__name__)
+LOG = logger
 OPS = {"save_meme", "send_existing", "send_meme", "draw", "archive", "check"}
 KINDS = {"sticker", "drawing", "photo", "screenshot", "other", "unknown"}
 POLICY = """你为当前对话理解图片意图，只作判断，不假称执行。图片的来源与用途是两回事：

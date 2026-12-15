@@ -24,7 +24,7 @@ provider call is made here. No external action is triggered by an experience.
 
 import hashlib
 import json
-import logging
+from astrbot.api import logger
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -583,7 +583,7 @@ class ExperienceRuntime:
                                     key, accepted=False, reference="adapter_declined"
                                 )
                             except Exception as exc:  # noqa: BLE001 - observation must not change sending
-                                logging.getLogger(__name__).debug(
+                                logger.debug(
                                     "Experience observation unavailable: %s",
                                     type(exc).__name__,
                                 )
@@ -596,7 +596,7 @@ class ExperienceRuntime:
                                 key, accepted=False, reference="adapter_exception"
                             )
                         except Exception as exc:  # noqa: BLE001 - observation must not change sending
-                            logging.getLogger(__name__).debug(
+                            logger.debug(
                                 "Experience observation unavailable: %s",
                                 type(exc).__name__,
                             )
@@ -611,7 +611,7 @@ class ExperienceRuntime:
                             reference="event.send:adapter_accepted",
                         )
                     except Exception as exc:  # noqa: BLE001 - observation must not change sending
-                        logging.getLogger(__name__).debug(
+                        logger.debug(
                             "Experience observation unavailable: %s", type(exc).__name__
                         )
                 return result

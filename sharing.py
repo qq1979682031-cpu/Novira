@@ -1,9 +1,9 @@
 """Select local responsibilities without changing other plugins or persistent switches."""
 
-import logging
+from astrbot.api import logger
 import re
 
-LOG = logging.getLogger(__name__)
+LOG = logger
 
 # These are functional roles, never plugin names. History and independent learning
 # remain explicit user choices. The current reply itself belongs to AstrBot in shared mode.

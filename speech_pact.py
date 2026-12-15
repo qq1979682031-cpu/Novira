@@ -6,7 +6,7 @@ import asyncio
 import copy
 import hashlib
 import json
-import logging
+from astrbot.api import logger
 import os
 import sqlite3
 import time
@@ -23,7 +23,7 @@ except ImportError:
     from identity_who import owner_id, persona_id, persona_prompt
     from judge_usage import measured_chat
 
-LOG = logging.getLogger(__name__)
+LOG = logger
 FILE = paths.PLUGIN_DATA_DIR / "speech_understanding.json"
 MAX_CHARS = 240
 MAX_BOUNDARY_CHARS = 1000

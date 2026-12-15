@@ -3,7 +3,7 @@
 import asyncio
 import hashlib
 import json
-import logging
+from astrbot.api import logger
 import os
 import time
 from pathlib import Path
@@ -16,7 +16,7 @@ from .job_admission import JobAdmission
 from .model_budget import ModelBudget
 from .source_ledger import SourceLedger
 
-LOG = logging.getLogger(__name__)
+LOG = logger
 
 
 def apply_settings(plugin, values):

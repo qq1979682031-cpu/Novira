@@ -102,12 +102,7 @@ async def remember_action(
     契约按真实调用来：remember_action(plugin, "qzone", fid, description, result={...})。
     先落库再报告成功；落不进去就只记警告，不冒充 recorded。
     """
-    try:
-        from astrbot.api import logger as _log
-    except Exception:
-        import logging as _logging
-
-        _log = _logging.getLogger(__name__)
+    from astrbot.api import logger as _log
 
     event = str(event_type or "action")[:40]
     eid = str(event_id or "")[:80]

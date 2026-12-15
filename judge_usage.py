@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import logging
+from astrbot.api import logger
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -94,7 +94,7 @@ def record(
         with LOG.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(row, ensure_ascii=False) + "\n")
     except OSError:
-        logging.getLogger(__name__).warning(
+        logger.warning(
             "Auxiliary request usage could not be recorded"
         )
 

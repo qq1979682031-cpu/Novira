@@ -424,7 +424,7 @@ _LLM_TOOL_SPECS = [
 
 def _register_runtime_tools(plugin_self, context) -> None:
     """不用 @llm_tool，直接挂进工具管理器：插件页不会列出它们。"""
-    from astrbot import logger as _lg
+    from astrbot.api import logger as _lg
 
     try:
         manager = context.get_llm_tool_manager()
