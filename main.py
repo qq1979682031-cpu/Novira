@@ -5304,7 +5304,7 @@ class XiaopMemory(Star):
         if getattr(event, "_novira_reply_owner", "") == "plugin":
             self._hook_diag(stage="skip", why="plugin_owned")
             return
-        if self._bool("enabled", True):
+        if self._bool("enabled", True) and self._unified_speech_enabled():
             try:
                 if event.is_private_chat() and str(event.get_sender_id()) == _owner_id():
                     from .reply import shadow as _star_shadow
@@ -6960,6 +6960,15 @@ class XiaopMemory(Star):
             )
             return None
 
+    def _unified_speech_enabled(self) -> bool:
+        """Master switch for the shared star speaking layer."""
+        try:
+            from reply.config import load_config as _load_reply_config
+
+            return bool(_load_reply_config().get("unified_speech", True))
+        except Exception:
+            return True
+
     def _energy_layer_enabled(self) -> bool:
         """Whether the optional energy/sleep layer exists for this turn."""
         try:
@@ -7119,7 +7128,7 @@ class XiaopMemory(Star):
     async def guard_shared_speaker_result(self, event: AstrMessageEvent):
         """Run the shared speech guard for non-star final speakers."""
         try:
-            if not self._bool("enabled", True):
+            if not self._bool("enabled", True) or not self._unified_speech_enabled():
                 return
             if getattr(event, "_novira_reply_owner", "") == "plugin":
                 return

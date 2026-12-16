@@ -3266,6 +3266,11 @@ SETTINGS_CATEGORIES = [
             _b("prompt", "clean_emoji", "清掉 emoji"),
             _b("prompt", "clean_kaomoji", "清掉颜文字"),
             _b("reply", "reply_enabled", "文字回复总开关"),
+            _b(
+                "reply",
+                "unified_speech",
+                "统一说话层（所有最终说话者共用星芽规则）",
+            ),
             _b("reply", "group_reply_enabled", "群里也回（被 @ 或叫名字时）"),
             _i("reply", "max_bubbles_private", "私聊最多分几条", 1, 6),
             _i("reply", "max_bubbles_group", "群聊最多分几条", 1, 6),

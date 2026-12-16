@@ -17,6 +17,7 @@ CONFIG_PATH = HERE / "reply_config.json"
 DEFAULTS: dict[str, Any] = {
     "enabled": False,
     "reply_enabled": True,
+    "unified_speech": True,
     "allow_users": [],
     "group_reply_enabled": False,
     "group_allow": [],
