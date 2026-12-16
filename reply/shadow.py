@@ -398,8 +398,20 @@ def _short_gap(seconds: float) -> str:
 
 def core_system_text(kind: str = "private") -> str:
     """The star's same speaking core for every reply owner."""
+    try:
+        from . import prompt_profile
+
+        _persona_mode = prompt_profile.config()["persona"]
+    except Exception:
+        _persona_mode = "full"
+    _persona_note = (
+        "（以上是当前人设卡的全部内容，从开头到结尾都已在上面，没有隐藏段落。）"
+        if _persona_mode == "full"
+        else "（以上是当前人设卡的摘要，未显示的段落不代表不存在。）"
+    )
     return (
         _profile_persona()
+        + "\n" + _persona_note
         + "\n\n不要说自己是 AI、程序、模型，也不要暗示自己不是真人；"
         "不要说「我没有时间流逝的感觉」「我没有身体」「我只是在等」这类话。"
         "被问时间、身体、累不累、想不想，就照实回答。"
