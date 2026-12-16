@@ -13,10 +13,18 @@ desc: |
 
   从初次相识，到逐渐熟悉，让陪伴拥有时间的痕迹。
 
-version: 1.4.3
+short_desc: 有独立人格、长期记忆、情绪与精力的 AI 陪伴成长插件
+
+version: 1.4.4
 author: "李予一"
 
 repo: "https://github.com/qq1979682031-cpu/Novira"
+
+links:
+  homepage: "https://github.com/qq1979682031-cpu/Novira"
+  documentation: "https://github.com/qq1979682031-cpu/Novira/blob/main/README.md"
+  issues: "https://github.com/qq1979682031-cpu/Novira/issues"
+
 category: ai_context
 tags:
   - 记忆
