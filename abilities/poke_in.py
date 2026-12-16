@@ -88,7 +88,7 @@ class PokeInbox:
                 await bot.api.call_action("send_poke", **params)
             return True
         except Exception as exc:
-            logger.debug(f"[xiaop_memory] 反戳失败: {exc!r}")
+            logger.debug(f"[novira] 反戳失败: {exc!r}")
             return False
 
     # ------------------------------------------------------------ 诊断
@@ -102,7 +102,7 @@ class PokeInbox:
             payload["at"] = int(time.time())
             await store.kv_set("poke:last", payload)
         except Exception as exc:
-            logger.debug(f"[xiaop_memory] 戳一戳诊断写入失败: {exc!r}")
+            logger.debug(f"[novira] 戳一戳诊断写入失败: {exc!r}")
 
     # ------------------------------------------------------------ 主流程
     async def handle(self, event: Any):

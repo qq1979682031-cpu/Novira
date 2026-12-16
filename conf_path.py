@@ -18,7 +18,7 @@ def data_dir() -> Path:
     except Exception:
         pass
     here = Path(__file__).resolve()
-    # 插件目录 = .../data/plugins/xiaop_memory
+    # 插件目录 = .../data/plugins/novira
     plugin_dir = here.parent
     candidates.append(plugin_dir.parent.parent / "plugin_data" / __import__("paths").PLUGIN_NAME)
     candidates.append(plugin_dir.parent / "plugin_data" / __import__("paths").PLUGIN_NAME)

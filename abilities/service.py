@@ -55,7 +55,7 @@ class QQExt:
                 data = await bot.api.call_action(action, **params)
             return data if isinstance(data, dict) else {"data": data}
         except Exception as exc:
-            logger.debug(f"[xiaop_memory] OneBot 调用 {action} 失败: {exc!r}")
+            logger.debug(f"[novira] OneBot 调用 {action} 失败: {exc!r}")
             return None
 
     # ================================================================ 签名

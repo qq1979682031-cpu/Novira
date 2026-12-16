@@ -9,7 +9,7 @@ import math
 # 出现"1 小时前"配着另一天的日期。这里只保留"这一轮相对什么时候"的逻辑。
 #
 # 两种加载方式都要能跑：AstrBot 把插件目录放进 sys.path，于是本模块可能是
-# 顶层包 ``reply.timectx``；测试里又常是 ``xiaop_memory.reply.timectx``。
+# 顶层包 ``reply.timectx``；测试里又常是 ``novira.reply.timectx``。
 # 只有 ``..`` 会在顶层包下报 "beyond top-level package"，所以退一层再试。
 try:  # pragma: no cover - 由一个探针在两种加载方式下各跑一次
     from ..time_facts import TZ, WEEKDAYS  # noqa: F401

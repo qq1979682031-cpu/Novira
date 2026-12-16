@@ -142,12 +142,12 @@ async def proxy_delete(rest: str = ""):
     return await _forward("DELETE", rest)
 
 
-def register(context, plugin_name: str = "xiaop_memory") -> bool:
+def register(context, plugin_name: str = "novira") -> bool:
     """注册代理路由；AstrBot 不支持就返回 False。"""
     reg = getattr(context, "register_web_api", None)
     if not callable(reg):
         return False
-    route = "/%s/xiaop_panel/<path:rest>" % str(plugin_name or "xiaop_memory")
+    route = "/%s/xiaop_panel/<path:rest>" % str(plugin_name or "novira")
     for methods, handler, desc in (
         (["GET", "HEAD"], proxy_get, "星芽面板（代理·读）"),
         (["POST"], proxy_post, "星芽面板（代理·写）"),

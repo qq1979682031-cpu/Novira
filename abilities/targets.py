@@ -204,5 +204,5 @@ class TargetResolver:
         try:
             return await bridge._call_action(bot, action, **params)
         except Exception as exc:
-            logger.debug(f"[xiaop_memory] 取名单失败 {action}: {exc!r}")
+            logger.debug(f"[novira] 取名单失败 {action}: {exc!r}")
             return None

@@ -131,7 +131,7 @@ class AvatarService:
             await self.store.kv_set("avatar:last", self._last)
         except Exception:
             pass
-        logger.info(f"[xiaop_memory] 头像已更换（{reason}，{len(payload) // 1024}KB）")
+        logger.info(f"[novira] 头像已更换（{reason}，{len(payload) // 1024}KB）")
         return {"ok": True, "bytes": len(payload), "reason": note or "换好了", "at": self._last["at"]}
 
     def _shrink(self, data: bytes) -> tuple[bytes | None, str]:

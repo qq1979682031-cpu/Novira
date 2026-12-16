@@ -3,7 +3,7 @@
 不绑任何外部插件：填了 API 并能用，就能画；没填或没开，就画不了，
 而且画不了不影响别的功能。
 
-配置（xiaop_memory_config.json）：
+配置（novira_config.json）：
   draw_enabled   bool   画室开关
   draw_api_key   str    API Key（空 = 不能画）
   draw_base_url  str    接口地址，默认 https://api.openai.com/v1
@@ -416,7 +416,7 @@ async def generate(prompt: str, overrides=None, references=None) -> dict:
             from astrbot.api import logger
 
             logger.warning(
-                "[xiaop_memory] 画图连不上（%s）；代理=%r"
+                "[novira] 画图连不上（%s）；代理=%r"
                 % ("；".join(_errors) or "未知", _px)
             )
         except Exception:  # noqa: BLE001

@@ -137,7 +137,7 @@ class QzoneBridge:
         try:
             await self.plugin.store.kv_set(AUTH_KV_KEY, auth.to_dict())
         except Exception as exc:
-            logger.debug(f"[xiaop_memory] 空间登录态没存上: {exc!r}")
+            logger.debug(f"[novira] 空间登录态没存上: {exc!r}")
 
     # ---------------------------------------------------------------- OneBot
     def _onebot_bot(self) -> Any:
@@ -198,7 +198,7 @@ class QzoneBridge:
                         timeout=COOKIE_ACTION_TIMEOUT,
                     )
                 except Exception as exc:
-                    logger.debug(f"[xiaop_memory] {action}({domain}) 失败: {exc!r}")
+                    logger.debug(f"[novira] {action}({domain}) 失败: {exc!r}")
                     continue
                 cookies = extract_cookies(payload)
                 if not cookies or not has_login_cookie(cookies):
@@ -211,7 +211,7 @@ class QzoneBridge:
                 auth = QzoneAuth(cookies, source=f"onebot:{action}")
                 if auth.usable:
                     logger.info(
-                        f"[xiaop_memory] 已从 OneBot 取到空间登录态（uin={auth.uin}）"
+                        f"[novira] 已从 OneBot 取到空间登录态（uin={auth.uin}）"
                     )
                     return auth
         raise QzoneAuthError(
@@ -290,7 +290,7 @@ class QzoneBridge:
             return {"ok": False, "text": str(exc)[:200], "items": []}
         except Exception as exc:
             self._last_error = repr(exc)[:200]
-            logger.warning(f"[xiaop_memory] 读空间失败: {exc!r}")
+            logger.warning(f"[novira] 读空间失败: {exc!r}")
             return {"ok": False, "text": "读空间出错了，稍后再试", "items": []}
 
     async def _feed_once(
@@ -349,7 +349,7 @@ class QzoneBridge:
         except Exception as exc:
             self.last_browse_status = "failed"
             self.last_browse_reason = type(exc).__name__
-            logger.warning(f"[xiaop_memory] 主动浏览好友动态失败: {exc!r}")
+            logger.warning(f"[novira] 主动浏览好友动态失败: {exc!r}")
             return []
         if not result.get("ok"):
             self.last_browse_status = "failed"
@@ -373,13 +373,13 @@ class QzoneBridge:
 
                 await FeedMemory(self.plugin).remember(items)
             except Exception as exc:
-                logger.warning(f"[xiaop_memory] 空间动态写记忆失败: {exc!r}")
+                logger.warning(f"[novira] 空间动态写记忆失败: {exc!r}")
         # 随机挑一条回应（默认关，且每天有限额）
         try:
             await self.like_feed(items)
             await self.reply_to_feed(items)
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] 空间互动失败: {exc!r}")
+            logger.warning(f"[novira] 空间互动失败: {exc!r}")
         return items
 
     # ================================================ 随机点赞（默认关）
@@ -444,7 +444,7 @@ class QzoneBridge:
                     host_uin=int(item.get("uin") or 0),
                 )
             except Exception as exc:
-                logger.warning(f"[xiaop_memory] 点赞没点上: {exc!r}")
+                logger.warning(f"[novira] 点赞没点上: {exc!r}")
                 continue
             done.append({**item, "liked": True})
             seen_set.add(str(item["fid"]))
@@ -521,7 +521,7 @@ class QzoneBridge:
                     str(item["topic_id"]), line, host_uin=int(item.get("uin") or 0)
                 )
             except Exception as exc:
-                logger.warning(f"[xiaop_memory] 评论没发出去: {exc!r}")
+                logger.warning(f"[novira] 评论没发出去: {exc!r}")
                 continue
             done.append({**item, "comment": line})
             seen_set.add(str(item["topic_id"]))
@@ -562,7 +562,7 @@ class QzoneBridge:
             )
             line = str(getattr(resp, "completion_text", "") or "").strip()
         except Exception as exc:
-            logger.debug(f"[xiaop_memory] 生成评论失败: {exc!r}")
+            logger.debug(f"[novira] 生成评论失败: {exc!r}")
             return ""
         line = line.strip().strip("“”\"'").splitlines()[0] if line else ""
         return line[:30]
@@ -608,7 +608,7 @@ class QzoneBridge:
             return {"ok": False, "text": str(exc)[:200]}
         except Exception as exc:
             self._last_error = repr(exc)[:200]
-            logger.warning(f"[xiaop_memory] 发说说失败: {exc!r}")
+            logger.warning(f"[novira] 发说说失败: {exc!r}")
             return {"ok": False, "text": "发布出错了，稍后再试"}
 
     async def _publish_once(

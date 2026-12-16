@@ -40,9 +40,9 @@ class FeedMemory:
                 )
                 written += 1
             except Exception as exc:
-                logger.debug(f"[xiaop_memory] 空间动态写记忆失败: {exc!r}")
+                logger.debug(f"[novira] 空间动态写记忆失败: {exc!r}")
         if written:
-            logger.info(f"[xiaop_memory] 空间动态已记下 {written} 条")
+            logger.info(f"[novira] 空间动态已记下 {written} 条")
         return written
 
     def _draft(self, item: dict[str, Any]) -> MemoryDraft | None:

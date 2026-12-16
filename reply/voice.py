@@ -256,7 +256,7 @@ def _log(msg: str) -> None:
     try:
         from astrbot.api import logger as _lg
 
-        _lg.warning(f"[xiaop_memory] voice: {msg}")
+        _lg.warning(f"[novira] voice: {msg}")
     except Exception:
         pass
 

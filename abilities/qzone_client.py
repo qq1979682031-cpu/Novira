@@ -796,10 +796,10 @@ class QzoneClient:
         if not data:
             return None
         if len(data) > UPLOAD_MAX_BYTES:
-            logger.warning(f"[xiaop_memory] 空间配图太大（{len(data)} bytes），跳过")
+            logger.warning(f"[novira] 空间配图太大（{len(data)} bytes），跳过")
             return None
         if not self.auth.usable:
-            logger.warning("[xiaop_memory] 空间登录态不可用，跳过配图")
+            logger.warning("[novira] 空间登录态不可用，跳过配图")
             return None
 
         import base64
@@ -838,10 +838,10 @@ class QzoneClient:
                 UPLOAD_URL, {"g_tk": self.auth.gtk}, form, referrer
             )
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] 空间配图上传失败: {exc!r}")
+            logger.warning(f"[novira] 空间配图上传失败: {exc!r}")
             return None
         if payload.get("ret") not in (0, "0", None):
-            logger.warning(f"[xiaop_memory] 空间配图被拒: {payload.get('msg') or payload.get('ret')}")
+            logger.warning(f"[novira] 空间配图被拒: {payload.get('msg') or payload.get('ret')}")
             return None
 
         richval = _build_richval(payload)
@@ -854,7 +854,7 @@ class QzoneClient:
             pic_bo = str(_find_first(payload, ("pic_bo", "picbo")) or "").strip()
         if not richval or not pic_bo:
             logger.warning(
-                f"[xiaop_memory] 空间配图上传成功但字段不全：richval={bool(richval)} pic_bo={bool(pic_bo)}"
+                f"[novira] 空间配图上传成功但字段不全：richval={bool(richval)} pic_bo={bool(pic_bo)}"
             )
             return None
         image_type = str(_find_first(payload, ("type", "phototype")) or "1").strip()
@@ -911,7 +911,7 @@ class QzoneClient:
         self._check_code(payload)
         if payload.get("ret") not in (None, 0):
             raise QzoneRequestError(str(payload.get("msg") or "发布失败"))
-        logger.info(f"[xiaop_memory] 空间说说已发布，长度 {len(text)}，图 {len(usable)} 张")
+        logger.info(f"[novira] 空间说说已发布，长度 {len(text)}，图 {len(usable)} 张")
         return {
             "ok": True,
             "fid": str(payload.get("tid") or payload.get("fid") or ""),
@@ -965,7 +965,7 @@ class QzoneClient:
         code = payload.get("code", payload.get("ret"))
         if code not in (0, "0", None):
             raise QzoneRequestError(str(payload.get("message") or payload.get("msg") or f"点赞失败 code={code}"))
-        logger.info(f"[xiaop_memory] 空间点赞成功（fid={fid}）")
+        logger.info(f"[novira] 空间点赞成功（fid={fid}）")
         return {"ok": True, "fid": fid, "liked": True}
 
     async def download_image(self, url: str, *, referer: str = "") -> bytes | None:
@@ -995,11 +995,11 @@ class QzoneClient:
             ) as session:
                 async with session.get(url, headers=headers) as resp:
                     if resp.status != 200:
-                        logger.debug(f"[xiaop_memory] 下载图片 HTTP {resp.status}: {url[:80]}")
+                        logger.debug(f"[novira] 下载图片 HTTP {resp.status}: {url[:80]}")
                         return None
                     data = await resp.read()
         except Exception as exc:
-            logger.debug(f"[xiaop_memory] 下载图片失败: {exc!r}")
+            logger.debug(f"[novira] 下载图片失败: {exc!r}")
             return None
         if not data or len(data) > UPLOAD_MAX_BYTES:
             return None
@@ -1046,5 +1046,5 @@ class QzoneClient:
         )
         if payload.get("ret") not in (0, "0", None):
             raise QzoneRequestError(str(payload.get("msg") or "评论失败"))
-        logger.info(f"[xiaop_memory] 空间评论已发（{topic_id}）：{text[:30]}")
+        logger.info(f"[novira] 空间评论已发（{topic_id}）：{text[:30]}")
         return {"ok": True, "topic_id": topic_id}

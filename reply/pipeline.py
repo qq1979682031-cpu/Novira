@@ -1993,7 +1993,7 @@ async def reply(
         try:
             if logger_ref is not None:
                 logger_ref.warning(
-                    f"[xiaop_memory] pack failed, memory block skipped: "
+                    f"[novira] pack failed, memory block skipped: "
                     f"{type(exc).__name__}"
                 )
         except Exception:

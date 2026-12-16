@@ -429,7 +429,7 @@ def _register_runtime_tools(plugin_self, context) -> None:
     try:
         manager = context.get_llm_tool_manager()
     except Exception as exc:  # noqa: BLE001
-        _lg.warning(f"[xiaop_memory] 取工具管理器失败: {type(exc).__name__}")
+        _lg.warning(f"[novira] 取工具管理器失败: {type(exc).__name__}")
         return
     ok = 0
     for name, args, desc in _LLM_TOOL_SPECS:
@@ -449,14 +449,14 @@ def _register_runtime_tools(plugin_self, context) -> None:
                 continue
         fn = getattr(plugin_self, name, None)
         if fn is None:
-            _lg.warning(f"[xiaop_memory] 没有这个工具方法: {name}")
+            _lg.warning(f"[novira] 没有这个工具方法: {name}")
             continue
         try:
             manager.add_func(name, args, desc, fn)
             ok += 1
         except Exception as exc:  # noqa: BLE001
-            _lg.warning(f"[xiaop_memory] 注册工具 {name} 失败: {type(exc).__name__}")
-    _lg.info(f"[xiaop_memory] 运行时注册工具 {ok} 个（不进插件行为列表）")
+            _lg.warning(f"[novira] 注册工具 {name} 失败: {type(exc).__name__}")
+    _lg.info(f"[novira] 运行时注册工具 {ok} 个（不进插件行为列表）")
 
 
 class XiaopMemory(Star):
@@ -497,7 +497,7 @@ class XiaopMemory(Star):
             self.budget = None
             self.budget_error = type(exc).__name__
             logger.warning(
-                "[xiaop_memory] budget initialization failed; background requests paused"
+                "[novira] budget initialization failed; background requests paused"
             )
         # New intake creates links; restarts must not rebuild historical edges.
         self._behavior_mode = str(self.config.get("behavior_mode", "assist") or "off")
@@ -591,7 +591,7 @@ class XiaopMemory(Star):
             self.automation.budget = None
             self.budget_error = type(exc).__name__
             logger.warning(
-                "[xiaop_memory] budget admission unavailable; background requests paused"
+                "[novira] budget admission unavailable; background requests paused"
             )
         self.learner.gate = self.budget_gate
         self.automation.gate = self.budget_gate
@@ -607,7 +607,7 @@ class XiaopMemory(Star):
             self.history = _History()
             self.history.load()
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] history init failed: {type(exc).__name__}")
+            logger.warning(f"[novira] history init failed: {type(exc).__name__}")
             self.history = None
         self._last_turn = 0.0
         self._extract_task = None
@@ -625,10 +625,10 @@ class XiaopMemory(Star):
 
             _energy_model.ensure_config()
             logger.info(
-                "[xiaop_memory] 作息：%s 点睡、%s 点醒" % _energy_model.sleep_window()
+                "[novira] 作息：%s 点睡、%s 点醒" % _energy_model.sleep_window()
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[xiaop_memory] 作息默认值写入失败: {type(exc).__name__}")
+            logger.warning(f"[novira] 作息默认值写入失败: {type(exc).__name__}")
         # 名字统一：发给模型的提示词先换成本用户名下的名字
         try:
             _install_name_localizer(self.context)
@@ -636,31 +636,31 @@ class XiaopMemory(Star):
                 "Selected persona templates enabled; original source text is unchanged"
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[xiaop_memory] 名字本地化失败: {type(exc).__name__}")
+            logger.warning(f"[novira] 名字本地化失败: {type(exc).__name__}")
         # 工具用运行时注册：插件页不显示，功能照旧
         try:
             _register_runtime_tools(self, self.context)
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[xiaop_memory] 运行时工具注册失败: {type(exc).__name__}")
+            logger.warning(f"[novira] 运行时工具注册失败: {type(exc).__name__}")
         # 人设卡在插件加载时就同步：之后所有判断都以她为根
         try:
             from .reply import persona_choice as _pc_load
 
             _text = _pc_load.load_profile(force=True)
-            logger.info("[xiaop_memory] 人设卡已载入（%d 字）" % len(_text or ""))
+            logger.info("[novira] 人设卡已载入（%d 字）" % len(_text or ""))
             # 判定卡：后台等 provider 就绪再生成；人设不变就复用缓存
             try:
                 from .reply import understanding_profile as _up
 
                 _card = _up.cached(_text)
                 if _card:
-                    logger.info("[xiaop_memory] 判定卡命中缓存（%d 字）" % len(_card))
+                    logger.info("[novira] 判定卡命中缓存（%d 字）" % len(_card))
                 else:
                     self._judge_card_task = asyncio.create_task(self._judge_card_loop())
             except Exception as exc:  # noqa: BLE001
-                logger.warning(f"[xiaop_memory] 判定卡准备失败: {type(exc).__name__}")
+                logger.warning(f"[novira] 判定卡准备失败: {type(exc).__name__}")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[xiaop_memory] 人设卡载入失败: {type(exc).__name__}")
+            logger.warning(f"[novira] 人设卡载入失败: {type(exc).__name__}")
         if getattr(self, "_judge_card_task", None) is None:
             self._judge_card_task = asyncio.create_task(self._judge_card_loop())
         self._settings_task = asyncio.create_task(watch_settings(self))
@@ -688,7 +688,7 @@ class XiaopMemory(Star):
                         )
                     except (ValueError, TypeError, KeyError, AttributeError):
                         logger.warning(
-                            "[xiaop_memory] invalid historical learning source skipped"
+                            "[novira] invalid historical learning source skipped"
                         )
             self._extract_task = asyncio.create_task(self._extract_loop())
         if self._bool("enabled", True) and self._bool("maintenance_enabled", True):
@@ -719,10 +719,10 @@ class XiaopMemory(Star):
                 for h in star_handlers_registry.get_handlers_by_event_type(
                     EventType.AdapterMessageEvent
                 )
-                if any(k in str(getattr(h, "handler_module_path", "")) for k in ("xiaop_memory", "novira"))
+                if any(k in str(getattr(h, "handler_module_path", "")) for k in ("novira", "novira"))
             ]
-            logger.info(f"[xiaop_memory] message handlers registered: {mine}")
-            logger.info(f"[xiaop_memory] version: v{_plugin_version()}")
+            logger.info(f"[novira] message handlers registered: {mine}")
+            logger.info(f"[novira] version: v{_plugin_version()}")
             self._first_run_hints()
             self._start_panel()
             self._register_panel_proxy()
@@ -731,21 +731,21 @@ class XiaopMemory(Star):
                 from . import compat as _compat
 
                 _rep = _compat.report()
-                logger.info("[xiaop_memory] %s" % _compat.summary())
+                logger.info("[novira] %s" % _compat.summary())
                 if _rep["missing_required"]:
                     logger.warning(
-                        "[xiaop_memory] 这个 AstrBot 版本缺接口：%s"
+                        "[novira] 这个 AstrBot 版本缺接口：%s"
                         % "、".join(_rep["missing_required"])
                     )
             except Exception as _exc:  # noqa: BLE001
-                logger.debug("[xiaop_memory] 接口体检跳过: %s" % type(_exc).__name__)
+                logger.debug("[novira] 接口体检跳过: %s" % type(_exc).__name__)
             # 路径解析结果打出来：出问题第一眼就能看出数据目录指哪去了
             try:
                 import paths as _paths_mod
 
                 info = _paths_mod.summary()
                 line = (
-                    "[xiaop_memory] paths: data=%s memory_db=%s(exists=%s) "
+                    "[novira] paths: data=%s memory_db=%s(exists=%s) "
                     "persona=%s(exists=%s)"
                     % (
                         info["data_dir"],
@@ -761,18 +761,18 @@ class XiaopMemory(Star):
                 logger.info(line)
                 if not info["memory_db_exists"]:
                     logger.warning(
-                        "[xiaop_memory] memory.db 不在预期位置，会在 %s 新建空库；"
+                        "[novira] memory.db 不在预期位置，会在 %s 新建空库；"
                         "如果不对，改插件目录下的 paths.json" % info["data_dir"]
                     )
             except Exception as _exc:
                 logger.warning(
-                    f"[xiaop_memory] paths summary failed: {type(_exc).__name__}"
+                    f"[novira] paths summary failed: {type(_exc).__name__}"
                 )
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] handler dump failed: {type(exc).__name__}")
+            logger.warning(f"[novira] handler dump failed: {type(exc).__name__}")
         try:
             _pname = str(getattr(self, "name", "") or "").strip() or "novira"
-            for _route in ("/%s/api/action" % _pname, "/xiaop_memory/api/action"):
+            for _route in ("/%s/api/action" % _pname, "/novira/api/action"):
                 try:
                     self.context.register_web_api(
                         _route,
@@ -783,7 +783,7 @@ class XiaopMemory(Star):
                 except Exception:
                     pass
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] Web API 注册失败: {exc}")
+            logger.warning(f"[novira] Web API 注册失败: {exc}")
 
     async def api_action(self):
         if web_request is None:
@@ -941,7 +941,7 @@ class XiaopMemory(Star):
                         item.get("reason") or "",
                     )
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] 语义关联失败: {exc}")
+            logger.warning(f"[novira] 语义关联失败: {exc}")
 
     def _init_observation(self):
         """第一步观测：初始化一次观测表。失败留可见诊断，不每轮建表。
@@ -965,7 +965,7 @@ class XiaopMemory(Star):
             db_path = str(getattr(getattr(self, "store", None), "db_path", "") or "")
             if not db_path:
                 logger.warning(
-                    "[xiaop_memory] affect observation unavailable: store.db_path missing"
+                    "[novira] affect observation unavailable: store.db_path missing"
                 )
                 return False
             from . import affect_obs as _obs_mod
@@ -973,13 +973,13 @@ class XiaopMemory(Star):
             self._obs_ready = bool(_obs_mod.ensure(db_path))
             if not self._obs_ready:
                 logger.warning(
-                    f"[xiaop_memory] affect observation unavailable: ensure failed at {db_path}"
+                    f"[novira] affect observation unavailable: ensure failed at {db_path}"
                 )
             return self._obs_ready
         except Exception as exc:
             self._obs_ready = False
             logger.warning(
-                f"[xiaop_memory] affect observation init failed: {type(exc).__name__}"
+                f"[novira] affect observation init failed: {type(exc).__name__}"
             )
             return False
 
@@ -1121,7 +1121,7 @@ class XiaopMemory(Star):
                 detail=type(exc).__name__,
             )
             logger.warning(
-                f"[xiaop_memory] affect context unavailable: {type(exc).__name__}: {exc}"
+                f"[novira] affect context unavailable: {type(exc).__name__}: {exc}"
             )
             return None, identity, None, trace
         if not identity:
@@ -1212,7 +1212,7 @@ class XiaopMemory(Star):
             )
         except (ValueError, TypeError, KeyError, OSError, sqlite3.Error) as exc:
             logger.warning(
-                f"[xiaop_memory] affect proposal rejected: {type(exc).__name__}"
+                f"[novira] affect proposal rejected: {type(exc).__name__}"
             )
             return None
         # apply() 内部已逐条记录权威结果（accepted/observed/rejected 与具体拒因），
@@ -1223,7 +1223,7 @@ class XiaopMemory(Star):
             sum(1 for o in outcomes if o.get("verdict") == "observed"),
             sum(1 for o in outcomes if o.get("verdict") == "rejected"),
         )
-        logger.debug("[xiaop_memory] affect apply: %s" % say_summary)
+        logger.debug("[novira] affect apply: %s" % say_summary)
         try:
             if self._bool("contact_events_enabled", False):
                 for wish in self.affect.wishes(current_identity):
@@ -1277,7 +1277,7 @@ class XiaopMemory(Star):
     def _diag(self, record):
         if not self._bool("diag_enabled", True):
             return
-        path = str(_paths_mod.PLUGIN_DATA_DIR / "xiaop_memory_diagnostics.jsonl")
+        path = str(_paths_mod.PLUGIN_DATA_DIR / "novira_diagnostics.jsonl")
         try:
             if os.path.exists(path) and os.path.getsize(path) > 2 * 1024 * 1024:
                 os.replace(path, path + ".1")
@@ -1303,7 +1303,7 @@ class XiaopMemory(Star):
                 req.extra_user_content_parts.append(part)
                 return
             except Exception as exc:  # pragma: no cover
-                logger.warning(f"[xiaop_memory] 材料分块失败，改走兜底: {exc}")
+                logger.warning(f"[novira] 材料分块失败，改走兜底: {exc}")
         # 兜底：这个版本的框架没有材料分块，或分块失败
         try:
             base = str(getattr(req, "system_prompt", "") or "")
@@ -1311,7 +1311,7 @@ class XiaopMemory(Star):
             if not getattr(self, "_append_warned", False):
                 self._append_warned = True
                 logger.warning(
-                    "[xiaop_memory] 这个 AstrBot 版本没有材料分块接口，"
+                    "[novira] 这个 AstrBot 版本没有材料分块接口，"
                     "材料改为拼进 system_prompt（行为不变，缓存命中会差一点）"
                 )
         except Exception:  # noqa: BLE001
@@ -1552,7 +1552,7 @@ class XiaopMemory(Star):
                 )
         except Exception as exc:
             logger.debug(
-                f"[xiaop_memory] learning observation unavailable: {type(exc).__name__}"
+                f"[novira] learning observation unavailable: {type(exc).__name__}"
             )
         try:
             platform = str(
@@ -1567,7 +1567,7 @@ class XiaopMemory(Star):
             self.source_ledger.ensure(turn, platform=platform)
         except Exception as exc:
             logger.debug(
-                f"[xiaop_memory] source ledger unavailable: {type(exc).__name__}"
+                f"[novira] source ledger unavailable: {type(exc).__name__}"
             )
         if _co.custom(cfg) and not _co.extracting(cfg):
             if self.learner.enabled and _co.learning(cfg):
@@ -1627,7 +1627,7 @@ class XiaopMemory(Star):
             if len(self._buffer) > 30:
                 self._buffer = self._buffer[-30:]
         except Exception as exc:  # noqa: BLE001
-            logger.debug(f"[xiaop_memory] group capture skipped: {type(exc).__name__}")
+            logger.debug(f"[novira] group capture skipped: {type(exc).__name__}")
 
     @filter.on_decorating_result(priority=100000)
     async def observe_native_output(self, event: AstrMessageEvent):
@@ -1660,7 +1660,7 @@ class XiaopMemory(Star):
             self.experiences.finish_delivery(event)
         except Exception as exc:
             logger.debug(
-                f"[xiaop_memory] learning receipt unavailable: {type(exc).__name__}"
+                f"[novira] learning receipt unavailable: {type(exc).__name__}"
             )
 
     def _ledger_rule(self, *filenames):
@@ -1719,7 +1719,7 @@ class XiaopMemory(Star):
         try:
             return self.source_ledger.start(task_key, reason)
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] ledger start failed: {type(exc).__name__}")
+            logger.warning(f"[novira] ledger start failed: {type(exc).__name__}")
             return False
 
     def _ledger_finish(self, task_key, status, reason="", error=""):
@@ -1728,7 +1728,7 @@ class XiaopMemory(Star):
         try:
             self.source_ledger.finish(task_key, status, reason, error)
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] ledger finish failed: {type(exc).__name__}")
+            logger.warning(f"[novira] ledger finish failed: {type(exc).__name__}")
 
     def _ledger_artifacts(
         self,
@@ -1758,7 +1758,7 @@ class XiaopMemory(Star):
                 )
         except Exception as exc:
             logger.warning(
-                f"[xiaop_memory] ledger artifact failed: {type(exc).__name__}"
+                f"[novira] ledger artifact failed: {type(exc).__name__}"
             )
 
     @staticmethod
@@ -1824,7 +1824,7 @@ class XiaopMemory(Star):
                 _busy._write(state)
             else:
                 _busy.clear()
-            logger.info("[xiaop_memory] 他还在说话，忙碌暂停解除")
+            logger.info("[novira] 他还在说话，忙碌暂停解除")
         except Exception:
             pass
 
@@ -2009,7 +2009,7 @@ class XiaopMemory(Star):
                         },
                     )
                     logger.info(
-                        "[xiaop_memory] Saved explicit expression feedback: %s"
+                        "[novira] Saved explicit expression feedback: %s"
                         % _style_rule[:40]
                     )
                 except Exception:
@@ -2063,7 +2063,7 @@ class XiaopMemory(Star):
                 call_me=call_me,
             )
             logger.info(
-                "[xiaop_memory] 记下忙碌 %d 分钟，叫不叫=%s" % (minutes, bool(call_me))
+                "[novira] 记下忙碌 %d 分钟，叫不叫=%s" % (minutes, bool(call_me))
             )
             try:
                 import audit_capture as _audit
@@ -2097,11 +2097,11 @@ class XiaopMemory(Star):
                 )
                 _busy2._write(state)
             logger.info(
-                "[xiaop_memory] 判断他要忙 %d 分钟（%s）"
+                "[novira] 判断他要忙 %d 分钟（%s）"
                 % (minutes, str(data.get("reason") or "")[:20])
             )
         except Exception as exc:  # noqa: BLE001
-            logger.debug(f"[xiaop_memory] busy detect failed: {type(exc).__name__}")
+            logger.debug(f"[novira] busy detect failed: {type(exc).__name__}")
 
     def _persona_id_for_read(self):
         """Read the selected persona consistently across runtime decisions."""
@@ -2555,7 +2555,7 @@ class XiaopMemory(Star):
                         "Affect fallback unavailable: %s", type(fallback_exc).__name__
                     )
             logger.warning(
-                f"[xiaop_memory] affect appraisal failed: {type(exc).__name__}"
+                f"[novira] affect appraisal failed: {type(exc).__name__}"
             )
             return meaning
 
@@ -2680,7 +2680,7 @@ class XiaopMemory(Star):
                     return text[:200]
         except Exception as exc:
             logger.warning(
-                f"[xiaop_memory] waiting line generation failed: {type(exc).__name__}"
+                f"[novira] waiting line generation failed: {type(exc).__name__}"
             )
         if emotion == "worry":
             return "你，你还在忙吗？看到回我一下。"
@@ -2698,7 +2698,7 @@ class XiaopMemory(Star):
                 await self._reply_shadow_tick()
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] reply shadow failed: {type(exc).__name__}: {exc}"
+                    f"[novira] reply shadow failed: {type(exc).__name__}: {exc}"
                 )
                 _lh.fail("reply_shadow", exc)
             finally:
@@ -2717,7 +2717,7 @@ class XiaopMemory(Star):
             from reply import shadow as reply_shadow
             from reply.config import load_config as load_reply_config
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] reply module unavailable: {exc}")
+            logger.warning(f"[novira] reply module unavailable: {exc}")
             return
         config = load_reply_config()
         if not config.get("enabled"):
@@ -2797,7 +2797,7 @@ class XiaopMemory(Star):
                         text = str(getattr(resp, "completion_text", "") or "").strip()
                     except Exception as exc:
                         logger.warning(
-                            f"[xiaop_memory] reply shadow generate failed: {type(exc).__name__}"
+                            f"[novira] reply shadow generate failed: {type(exc).__name__}"
                         )
                         text = ""
                         break
@@ -2861,7 +2861,7 @@ class XiaopMemory(Star):
                     fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
                 self._reply_shadow_last = turns[idx]["ts"]
                 reply_shadow.set_last_ts(self._reply_shadow_last)
-                logger.info(f"[xiaop_memory] reply shadow recorded: {text[:40]}")
+                logger.info(f"[novira] reply shadow recorded: {text[:40]}")
         finally:
             db.close()
 
@@ -2873,7 +2873,7 @@ class XiaopMemory(Star):
                 await self._proactive_tick()
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] proactive tick failed: {type(exc).__name__}: {exc}"
+                    f"[novira] proactive tick failed: {type(exc).__name__}: {exc}"
                 )
                 _lh.fail("proactive", exc)
             finally:
@@ -2939,9 +2939,9 @@ class XiaopMemory(Star):
             )
             if picked:
                 self.store.touch(picked)
-                logger.info("[xiaop_memory] 这轮真用到的记忆：%s" % picked)
+                logger.info("[novira] 这轮真用到的记忆：%s" % picked)
         except Exception as exc:  # noqa: BLE001
-            logger.debug(f"[xiaop_memory] touch used failed: {type(exc).__name__}")
+            logger.debug(f"[novira] touch used failed: {type(exc).__name__}")
 
     async def _rule_has_opportunity(
         self, rule: dict, user_text: str, reply_text: str
@@ -3007,7 +3007,7 @@ class XiaopMemory(Star):
                     and str(recent[0].get("text") or "") == str(text)
                     and abs(time.time() - float(recent[0].get("at") or 0)) < 180
                 ):
-                    logger.info("[xiaop_memory] 同一句刚写过，跳过: key=%s" % key)
+                    logger.info("[novira] 同一句刚写过，跳过: key=%s" % key)
                     return
             except Exception:
                 pass
@@ -3075,12 +3075,12 @@ class XiaopMemory(Star):
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.debug(
-                    "[xiaop_memory] 她的话登记来源失败: %s" % type(exc).__name__
+                    "[novira] 她的话登记来源失败: %s" % type(exc).__name__
                 )
-            logger.info("[xiaop_memory] 她自己的话已进历史并留凭证: key=%s" % key)
+            logger.info("[novira] 她自己的话已进历史并留凭证: key=%s" % key)
         except Exception as exc:
             logger.warning(
-                "[xiaop_memory] own line history failed: %s: %s"
+                "[novira] own line history failed: %s: %s"
                 % (type(exc).__name__, exc)
             )
 
@@ -3159,15 +3159,15 @@ class XiaopMemory(Star):
                     continue
                 card = _up.cached(text)
                 if card:
-                    logger.info("[xiaop_memory] 判定卡命中缓存（%d 字）" % len(card))
+                    logger.info("[novira] 判定卡命中缓存（%d 字）" % len(card))
                     return
                 card = await _up.build(text, provider)
                 if card:
-                    logger.info("[xiaop_memory] 判定卡已生成（%d 字）" % len(card))
+                    logger.info("[novira] 判定卡已生成（%d 字）" % len(card))
                     return
             except Exception as exc:  # noqa: BLE001
-                logger.warning(f"[xiaop_memory] 判定卡生成失败: {type(exc).__name__}")
-        logger.warning("[xiaop_memory] 判定卡一直没生成出来，判断先用性子那段")
+                logger.warning(f"[novira] 判定卡生成失败: {type(exc).__name__}")
+        logger.warning("[novira] 判定卡一直没生成出来，判断先用性子那段")
 
     async def _sleep_greeting_tick(self, config) -> bool:
         """醒来说一句、睡前说一句。每天各一次。真发出去了才记账。"""
@@ -3218,7 +3218,7 @@ class XiaopMemory(Star):
                 or "不说了" in text[:6]
             ):
                 self._wake_asked_at = now
-                logger.info("[xiaop_memory] 她说这会儿不必开口，醒来那句不发")
+                logger.info("[novira] 她说这会儿不必开口，醒来那句不发")
                 return False
             if not text:
                 text = "你，我醒啦。"
@@ -3229,12 +3229,12 @@ class XiaopMemory(Star):
                 )
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] wake greeting send failed: {type(exc).__name__}"
+                    f"[novira] wake greeting send failed: {type(exc).__name__}"
                 )
             if ok:
                 _sl.mark_greeting(db, now, _sl.WAKE_MSG)
                 self._note_own_line(umo, text)
-                logger.info(f"[xiaop_memory] 醒来那句发了：{text}")
+                logger.info(f"[novira] 醒来那句发了：{text}")
             return bool(ok)
 
         # 「睡前那句」也不受静音限制。
@@ -3256,12 +3256,12 @@ class XiaopMemory(Star):
                 )
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] sleep greeting send failed: {type(exc).__name__}"
+                    f"[novira] sleep greeting send failed: {type(exc).__name__}"
                 )
             if ok:
                 _sl.mark_greeting(db, now, _sl.SLEEP_MSG)
                 self._note_own_line(umo, text)
-                logger.info(f"[xiaop_memory] 睡前那句发了：{text}")
+                logger.info(f"[novira] 睡前那句发了：{text}")
             return bool(ok)
 
         return False
@@ -3418,9 +3418,9 @@ class XiaopMemory(Star):
                     "relation_type": "none",
                 },
             )
-            logger.info("[xiaop_memory] 记下她自己的作息：%s" % text[:30])
+            logger.info("[novira] 记下她自己的作息：%s" % text[:30])
         except Exception as exc:  # noqa: BLE001
-            logger.debug(f"[xiaop_memory] sleep memory failed: {type(exc).__name__}")
+            logger.debug(f"[novira] sleep memory failed: {type(exc).__name__}")
 
     async def _should_speak_while_missing(self) -> bool:
         """他让安静，她却想说话：把现场交给她，让她自己决定发不发。"""
@@ -3568,13 +3568,13 @@ class XiaopMemory(Star):
             data = json.loads(match.group(0))
             if data.get("speak"):
                 logger.info(
-                    "[xiaop_memory] 她想说话，自己判了可以：%s"
+                    "[novira] 她想说话，自己判了可以：%s"
                     % str(data.get("why") or "")[:20]
                 )
                 return True
             return False
         except Exception as exc:  # noqa: BLE001
-            logger.debug(f"[xiaop_memory] miss judge failed: {type(exc).__name__}")
+            logger.debug(f"[novira] miss judge failed: {type(exc).__name__}")
             return False
 
     async def _proactive_send_when_miss(self, started) -> bool:
@@ -3651,10 +3651,10 @@ class XiaopMemory(Star):
                 except OSError:
                     pass
                 self._note_own_line(umo, line)
-                logger.info("[xiaop_memory] 她太想他，破例说了一句：%s" % line[:30])
+                logger.info("[novira] 她太想他，破例说了一句：%s" % line[:30])
             return ok
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[xiaop_memory] miss send failed: {type(exc).__name__}")
+            logger.warning(f"[novira] miss send failed: {type(exc).__name__}")
             return False
 
     async def _busy_call_tick(self) -> bool:
@@ -3715,10 +3715,10 @@ class XiaopMemory(Star):
                 if _busy.due_call() == due:
                     _busy.mark_called()
                 self._note_own_line(umo, line)
-                logger.info("[xiaop_memory] 到点叫他：%s" % line[:30])
+                logger.info("[novira] 到点叫他：%s" % line[:30])
             return ok
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[xiaop_memory] busy call failed: {type(exc).__name__}")
+            logger.warning(f"[novira] busy call failed: {type(exc).__name__}")
             return False
 
     async def _poke_tick(self, config) -> bool:
@@ -3827,7 +3827,7 @@ class XiaopMemory(Star):
             )
             text = str(getattr(resp, "completion_text", "") or "").strip()
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] poke generate failed: {type(exc).__name__}")
+            logger.warning(f"[novira] poke generate failed: {type(exc).__name__}")
             return False
 
         text = text.strip("“”\"'` \n").splitlines()[0].strip() if text else ""
@@ -3841,7 +3841,7 @@ class XiaopMemory(Star):
                 await self._deliver_contact(umo, MessageChain().message(text), "poke", now)
             )
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] poke send failed: {type(exc).__name__}")
+            logger.warning(f"[novira] poke send failed: {type(exc).__name__}")
         if ok:
             self._note_own_line(umo, text)
             try:
@@ -3851,7 +3851,7 @@ class XiaopMemory(Star):
             except Exception:
                 pass
             logger.info(
-                f"[xiaop_memory] 她试探了一句（%.1f 小时没动静）：{text}" % hours
+                f"[novira] 她试探了一句（%.1f 小时没动静）：{text}" % hours
             )
         return bool(ok)
 
@@ -3991,7 +3991,7 @@ class XiaopMemory(Star):
             text = str(getattr(resp, "completion_text", "") or "").strip()
         except Exception as exc:
             logger.warning(
-                f"[xiaop_memory] sleep greeting generate failed: {type(exc).__name__}"
+                f"[novira] sleep greeting generate failed: {type(exc).__name__}"
             )
             return ""
 
@@ -4036,7 +4036,7 @@ class XiaopMemory(Star):
             from proactive.config import load_live_config
             from proactive.engine import tick as proactive_tick
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] proactive module unavailable: {exc}")
+            logger.warning(f"[novira] proactive module unavailable: {exc}")
             return
         config = load_live_config()
         if not config.get("enabled") or not config.get("send_enabled"):
@@ -4070,7 +4070,7 @@ class XiaopMemory(Star):
                     pass
                 busy = _busy_tick.current() or {}
                 logger.debug(
-                    "[xiaop_memory] 他在忙，跳过这轮主动消息（到 %s）"
+                    "[novira] 他在忙，跳过这轮主动消息（到 %s）"
                     % (
                         time.strftime(
                             "%H:%M", time.localtime(float(busy.get("until") or 0))
@@ -4091,7 +4091,7 @@ class XiaopMemory(Star):
                 return
         except Exception as exc:
             logger.warning(
-                f"[xiaop_memory] sleep greeting failed: {type(exc).__name__}: {exc}"
+                f"[novira] sleep greeting failed: {type(exc).__name__}: {exc}"
             )
 
         if not self._contact_allowed("ordinary"):
@@ -4105,7 +4105,7 @@ class XiaopMemory(Star):
             )
             if _heated >= proactive_anger_gate():
                 logger.info(
-                    "[xiaop_memory] 她这会儿还有气（%.2f），这次不主动找他" % _heated
+                    "[novira] 她这会儿还有气（%.2f），这次不主动找他" % _heated
                 )
                 return
         except Exception:
@@ -4123,7 +4123,7 @@ class XiaopMemory(Star):
             after_hours = float(_sl_gap.settings().get("poke_after_hours") or 8)
             if gap_now >= after_hours * 3600:
                 logger.info(
-                    "[xiaop_memory] 他 %.1f 小时没动静，主动找话先歇着"
+                    "[novira] 他 %.1f 小时没动静，主动找话先歇着"
                     % (gap_now / 3600.0)
                 )
                 return
@@ -4143,7 +4143,7 @@ class XiaopMemory(Star):
                         os.path.dirname(os.path.abspath(__file__)),
                         "data",
                         "config",
-                        "xiaop_memory_config.json",
+                        "novira_config.json",
                     ),
                 )
                 _identity = self.experiences.identity()
@@ -4373,7 +4373,7 @@ class XiaopMemory(Star):
                 # 跟上一两条太像就重说一次：同一条"尾巴尖凉"连发四条，
                 # 不是惦记，是卡住了。重说还一样就这次不说话。
                 if text and recent_lines and _too_similar(text, recent_lines):
-                    logger.info("[xiaop_memory] 主动那句跟最近太像，重说一次")
+                    logger.info("[novira] 主动那句跟最近太像，重说一次")
                     try:
                         resp2 = await provider.text_chat(
                             prompt=prompt
@@ -4402,7 +4402,7 @@ class XiaopMemory(Star):
                 return text
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] proactive generate failed: {type(exc).__name__}"
+                    f"[novira] proactive generate failed: {type(exc).__name__}"
                 )
                 _receipt("failed_unknown", "generate_exception")
                 return ""
@@ -4440,7 +4440,7 @@ class XiaopMemory(Star):
                     self._note_own_line(umo, text)
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] proactive send failed: {type(exc).__name__}: {exc}"
+                    f"[novira] proactive send failed: {type(exc).__name__}: {exc}"
                 )
                 # 抛异常＝结果未知，不重发、不当成送达。
                 _receipt("failed_unknown", "send_exception")
@@ -4457,14 +4457,14 @@ class XiaopMemory(Star):
                     self.waiting.note(f"owner:{sender}", text, target=umo)
                 except (sqlite3.Error, ValueError, TypeError, OSError) as exc:
                     logger.warning(
-                        f"[xiaop_memory] waiting note failed: {type(exc).__name__}: {exc}"
+                        f"[novira] waiting note failed: {type(exc).__name__}: {exc}"
                     )
                 try:
                     # 自己说过的话也要进历史（统一走一个方法：会去重）
                     self._note_own_line(umo, text)
                 except Exception as exc:
                     logger.warning(
-                        f"[xiaop_memory] own line history failed: "
+                        f"[novira] own line history failed: "
                         f"{type(exc).__name__}: {exc}"
                     )
             return ok
@@ -4489,7 +4489,7 @@ class XiaopMemory(Star):
                         _did = await _idle.maybe_run(self.store, time.time())
                         if _did:
                             logger.info(
-                                "[xiaop_memory] 她自己待着的时候：%s %s"
+                                "[novira] 她自己待着的时候：%s %s"
                                 % (
                                     _did.get("did"),
                                     _did.get("topic") or _did.get("said") or "",
@@ -4497,13 +4497,13 @@ class XiaopMemory(Star):
                             )
                     except Exception as exc:
                         logger.warning(
-                            f"[xiaop_memory] idle study failed: {type(exc).__name__}: {exc}"
+                            f"[novira] idle study failed: {type(exc).__name__}: {exc}"
                         )
             except Exception as exc:
                 import traceback as _tb
 
                 logger.warning(
-                    f"[xiaop_memory] self study failed: {type(exc).__name__}: {exc}\n"
+                    f"[novira] self study failed: {type(exc).__name__}: {exc}\n"
                     + _tb.format_exc()[-1200:]
                 )
                 _lh.fail("study", exc)
@@ -4522,7 +4522,7 @@ class XiaopMemory(Star):
                     _energy.step()
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] energy step failed: {type(exc).__name__}"
+                    f"[novira] energy step failed: {type(exc).__name__}"
                 )
                 _lh.fail("energy", exc)
             finally:
@@ -4615,18 +4615,18 @@ class XiaopMemory(Star):
                                     % (sender, int(time.time() // 3600)),
                                 )
                                 logger.info(
-                                    "[xiaop_memory] 他 %.1f 小时没动静，等她这一等记成一笔情绪（%s %.2f）"
+                                    "[novira] 他 %.1f 小时没动静，等她这一等记成一笔情绪（%s %.2f）"
                                     % (hours, mood, level)
                                 )
                             except Exception as exc:  # noqa: BLE001
                                 logger.debug(
-                                    f"[xiaop_memory] waiting affect failed: {type(exc).__name__}"
+                                    f"[novira] waiting affect failed: {type(exc).__name__}"
                                 )
                             self.waiting.resolve(
                                 "owner:" + sender, "他很久没动静，别追了"
                             )
                             logger.info(
-                                "[xiaop_memory] 他没动静超过两小时，这次追问收掉"
+                                "[novira] 他没动静超过两小时，这次追问收掉"
                             )
                             continue
                     except Exception:
@@ -4646,13 +4646,13 @@ class XiaopMemory(Star):
                     )
                     if not sent:
                         logger.warning(
-                            f"[xiaop_memory] waiting send not routed: {target}"
+                            f"[novira] waiting send not routed: {target}"
                         )
                     else:
                         self._note_own_line(target, line)
             except (sqlite3.Error, ValueError, TypeError, OSError) as exc:
                 logger.warning(
-                    f"[xiaop_memory] waiting affect tick failed: {type(exc).__name__}: {exc}"
+                    f"[novira] waiting affect tick failed: {type(exc).__name__}: {exc}"
                 )
                 _lh.fail("waiting", exc)
             finally:
@@ -4694,7 +4694,7 @@ class XiaopMemory(Star):
                                             break
                         except (ValueError, TypeError, KeyError, sqlite3.Error) as exc:
                             logger.warning(
-                                f"[xiaop_memory] affect replay rejected: {type(exc).__name__}"
+                                f"[novira] affect replay rejected: {type(exc).__name__}"
                             )
                 if not self._buffer:
                     self._buffer = self.automation.recover_turns()
@@ -4795,7 +4795,7 @@ class XiaopMemory(Star):
                     except Exception as exc:
                         experience_context = None
                         logger.debug(
-                            f"[xiaop_memory] experience context unavailable: {type(exc).__name__}"
+                            f"[novira] experience context unavailable: {type(exc).__name__}"
                         )
                     (
                         affect_context,
@@ -4804,7 +4804,7 @@ class XiaopMemory(Star):
                         _prep_trace,
                     ) = self._affect_prepare(turns)
                     logger.info(
-                        f"[xiaop_memory] affect prepared: "
+                        f"[novira] affect prepared: "
                         f"ctx={bool(affect_context)} turns={len(turns)} "
                         f"identity={bool(affect_identity)} trace={_prep_trace}"
                     )
@@ -4990,7 +4990,7 @@ class XiaopMemory(Star):
                             exp_status = "failed"
                             exp_reason = type(exc).__name__
                             logger.warning(
-                                f"[xiaop_memory] experience rejected: {type(exc).__name__}"
+                                f"[novira] experience rejected: {type(exc).__name__}"
                             )
                         self._ledger_finish(
                             exp_task,
@@ -5038,7 +5038,7 @@ class XiaopMemory(Star):
                             behavior_status = "failed"
                             behavior_reason = type(exc).__name__
                             logger.warning(
-                                f"[xiaop_memory] behavior shadow failed: {exc}"
+                                f"[novira] behavior shadow failed: {exc}"
                             )
                         self._ledger_finish(
                             behavior_task,
@@ -5110,7 +5110,7 @@ class XiaopMemory(Star):
                                 memory_task, "failed", type(exc).__name__
                             )
                             logger.warning(
-                                f"[xiaop_memory] 候选已保留待自动重处理: {type(exc).__name__}"
+                                f"[novira] 候选已保留待自动重处理: {type(exc).__name__}"
                             )
                             continue
                         mid = result["memory_id"]
@@ -5141,7 +5141,7 @@ class XiaopMemory(Star):
                             pending += 1
                     if cards:
                         logger.info(
-                            f"[xiaop_memory] 抽取 {len(cards)} 条，直接入 {direct}，待整理 {pending}"
+                            f"[novira] 抽取 {len(cards)} 条，直接入 {direct}，待整理 {pending}"
                         )
                         try:
                             self.relationship.refresh_from_memories(
@@ -5153,7 +5153,7 @@ class XiaopMemory(Star):
                     repaired = await asyncio.to_thread(self.automation.review_once)
                     if repaired:
                         logger.info(
-                            f"[xiaop_memory] 自动重处理 job={repaired['job_id']} state={repaired['state']}"
+                            f"[novira] 自动重处理 job={repaired['job_id']} state={repaired['state']}"
                         )
                         try:
                             raw = str(
@@ -5184,16 +5184,16 @@ class XiaopMemory(Star):
                                             break
                         except (ValueError, TypeError, KeyError, sqlite3.Error) as exc:
                             logger.warning(
-                                f"[xiaop_memory] affect replay rejected: {type(exc).__name__}"
+                                f"[novira] affect replay rejected: {type(exc).__name__}"
                             )
                 learned = await asyncio.to_thread(self.learner.run_once)
                 if learned:
                     logger.info(
-                        f"[xiaop_memory] dialogue_learning job={learned['job_id']} state={learned['state']}"
+                        f"[novira] dialogue_learning job={learned['job_id']} state={learned['state']}"
                     )
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] extraction failed: {type(exc).__name__}"
+                    f"[novira] extraction failed: {type(exc).__name__}"
                 )
                 _lh.fail("extract", exc)
             finally:
@@ -5222,16 +5222,16 @@ class XiaopMemory(Star):
                 meme_days = int(self.config.get("meme_archive_days", 365))
                 archived = self.store.decay(days, hits, meme_days)
                 if archived:
-                    logger.info(f"[xiaop_memory] 归档 {archived} 条旧记忆")
+                    logger.info(f"[novira] 归档 {archived} 条旧记忆")
                 expired = self.store.expire_pending(
                     int(self.config.get("pending_expire_days", 7))
                 )
                 if expired:
-                    logger.info(f"[xiaop_memory] 清理 {expired} 条过期待整理")
+                    logger.info(f"[novira] 清理 {expired} 条过期待整理")
 
                 # 暂停自动巩固：未评估总结不能替代已可用的来源。
             except Exception as exc:
-                logger.warning(f"[xiaop_memory] 维护失败: {exc}")
+                logger.warning(f"[novira] 维护失败: {exc}")
                 _lh.fail("maintenance", exc)
             finally:
                 _lh.beat("maintenance", 3600)
@@ -6012,7 +6012,7 @@ class XiaopMemory(Star):
                     units.extend(self.experiences.adjustment_units(adjustments))
             except Exception as exc:
                 logger.debug(
-                    f"[xiaop_memory] experience retrieval unavailable: {type(exc).__name__}"
+                    f"[novira] experience retrieval unavailable: {type(exc).__name__}"
                 )
         if not shared:
             try:
@@ -6100,7 +6100,7 @@ class XiaopMemory(Star):
                     detail=type(exc).__name__,
                 )
                 logger.debug(
-                    f"[xiaop_memory] affect background unavailable: {type(exc).__name__}"
+                    f"[novira] affect background unavailable: {type(exc).__name__}"
                 )
         if recall_info.get("explicit") and not any(
             u.get("kind")
@@ -6236,7 +6236,7 @@ class XiaopMemory(Star):
         except (OSError, ValueError, sqlite3.Error) as exc:
             provenance_error = type(exc).__name__
             logger.warning(
-                f"[xiaop_memory] injection provenance unavailable: {provenance_error}"
+                f"[novira] injection provenance unavailable: {provenance_error}"
             )
             packed = pack_units(units, cap)
             trace_request(
@@ -6413,7 +6413,7 @@ class XiaopMemory(Star):
         experience_ids = [u["id"] for u in accepted if u["kind"] == "experience"]
         if packed["critical_overflow"]:
             logger.warning(
-                "[xiaop_memory] critical_overflow: core exceeds injection budget"
+                "[novira] critical_overflow: core exceeds injection budget"
             )
         if any(u["kind"] == "nudge" for u in accepted):
             self._last_diary_nudge = time.time()
@@ -6442,7 +6442,7 @@ class XiaopMemory(Star):
             "budget_dropped": packed["dropped"],
             "critical_overflow": packed["critical_overflow"],
         }
-        setattr(req, "_xiaop_memory_ctx", bound)
+        setattr(req, "_novira_ctx", bound)
         key = self._behavior_request_key(event)
         if (
             (self._behavior_mode != "off" or self.experiences.enabled)
@@ -6489,7 +6489,7 @@ class XiaopMemory(Star):
         extra = "\n".join(parts)
         prompt = str(getattr(req, "prompt", "") or "")
         system = str(getattr(req, "system_prompt", "") or "")
-        bound = getattr(req, "_xiaop_memory_ctx", {}) or {}
+        bound = getattr(req, "_novira_ctx", {}) or {}
         if hit_ids is None:
             hit_ids = bound.get("hit_ids", [])
         if person_ids is None:
@@ -6569,11 +6569,11 @@ class XiaopMemory(Star):
         try:
             if not self._bool("enabled", True) or not _co.extracting(self.config):
                 logger.info(
-                    "[xiaop_memory] immediate remember skipped: auto_extract off"
+                    "[novira] immediate remember skipped: auto_extract off"
                 )
                 return
             if self.budget is None:
-                logger.info("[xiaop_memory] immediate remember skipped: no budget")
+                logger.info("[novira] immediate remember skipped: no budget")
                 return
 
             buffer = getattr(self, "_buffer", None) or []
@@ -6581,7 +6581,7 @@ class XiaopMemory(Star):
             if not real:
                 # 来源还没被 capture 到，不伪造；留给原接入重试
                 logger.info(
-                    f"[xiaop_memory] immediate remember deferred: no captured source "
+                    f"[novira] immediate remember deferred: no captured source "
                     f"session={session_key}"
                 )
                 return
@@ -6595,12 +6595,12 @@ class XiaopMemory(Star):
             except Exception:
                 pass
             logger.info(
-                f"[xiaop_memory] immediate remember queued: session={session_key} "
+                f"[novira] immediate remember queued: session={session_key} "
                 f"buffer={len(buffer)} real={len(real)}"
             )
         except Exception as exc:
             logger.warning(
-                f"[xiaop_memory] immediate remember failed: {type(exc).__name__}"
+                f"[novira] immediate remember failed: {type(exc).__name__}"
             )
 
     async def _reply_selftest_on_start(self):
@@ -6622,12 +6622,12 @@ class XiaopMemory(Star):
             with open(target, "w", encoding="utf-8") as fh:
                 json.dump(result, fh, ensure_ascii=False, indent=1)
             logger.info(
-                f"[xiaop_memory] reply selftest done: ok={result.get('ok')} "
+                f"[novira] reply selftest done: ok={result.get('ok')} "
                 f"fallback={result.get('fallback')}"
             )
         except Exception as exc:
             logger.warning(
-                f"[xiaop_memory] reply selftest failed: {type(exc).__name__}"
+                f"[novira] reply selftest failed: {type(exc).__name__}"
             )
 
     async def _abilities_loop(self):
@@ -6653,7 +6653,7 @@ class XiaopMemory(Star):
                     await run_once(abilities)
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] abilities tick failed: {type(exc).__name__}"
+                    f"[novira] abilities tick failed: {type(exc).__name__}"
                 )
                 _lh.fail("abilities", exc)
             finally:
@@ -6684,7 +6684,7 @@ class XiaopMemory(Star):
                 if item is not None:
                     yield item
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] poke handler failed: {type(exc).__name__}")
+            logger.warning(f"[novira] poke handler failed: {type(exc).__name__}")
 
     async def _group_should_speak(
         self, event: AstrMessageEvent, text: str, cfg: dict, provider
@@ -6723,7 +6723,7 @@ class XiaopMemory(Star):
         if mode == "ask":
             if asked:
                 return True
-            logger.info("[xiaop_memory] 群聊 ask 档：这句不是问句，不接")
+            logger.info("[novira] 群聊 ask 档：这句不是问句，不接")
             return False
 
         # 3 smart：问句，或 5 分钟内刚接过话
@@ -6733,7 +6733,7 @@ class XiaopMemory(Star):
             last = getattr(self, "_room_sent_at", {}).get(str(event.get_group_id()), 0)
             if last and (time.time() - last) <= 300:
                 return True
-            logger.info("[xiaop_memory] 群聊 smart 档：不问、也不在 5 分钟内，不接")
+            logger.info("[novira] 群聊 smart 档：不问、也不在 5 分钟内，不接")
             return False
 
         # Understand mode goes through the per-room queue before this check.
@@ -6933,7 +6933,7 @@ class XiaopMemory(Star):
             except Exception:
                 pass
             if picked:
-                logger.info(f"[xiaop_memory] 她挑了参考图：{picked}（{why[:30]}）")
+                logger.info(f"[novira] 她挑了参考图：{picked}（{why[:30]}）")
 
             self._draw_attempted_turn = True
             self._last_draw_at = time.time()
@@ -6956,7 +6956,7 @@ class XiaopMemory(Star):
             return result
         except Exception as exc:
             logger.warning(
-                f"[xiaop_memory] draw delegate failed: {type(exc).__name__}: {exc}"
+                f"[novira] draw delegate failed: {type(exc).__name__}: {exc}"
             )
             return None
 
@@ -7016,7 +7016,7 @@ class XiaopMemory(Star):
                 float(plan.get("p") or 0),
                 str(plan.get("why") or ""),
             )
-            logger.info(f"[xiaop_memory] 睡着了没回：{plan.get('why')}")
+            logger.info(f"[novira] 睡着了没回：{plan.get('why')}")
             try:
                 session_key = str(event.get_sender_id())
                 if not getattr(event, "_xiaop_batch_events", ()):
@@ -7044,13 +7044,13 @@ class XiaopMemory(Star):
                     )
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] silent record failed: {type(exc).__name__}"
+                    f"[novira] silent record failed: {type(exc).__name__}"
                 )
             event.stop_event()
             return True
         except Exception as exc:
             logger.warning(
-                f"[xiaop_memory] shared sleep gate failed: {type(exc).__name__}"
+                f"[novira] shared sleep gate failed: {type(exc).__name__}"
             )
             return False
 
@@ -7204,7 +7204,7 @@ class XiaopMemory(Star):
                         return
                 except Exception as exc:
                     logger.warning(
-                        f"[xiaop_memory] shared gate failed: {type(exc).__name__}"
+                        f"[novira] shared gate failed: {type(exc).__name__}"
                     )
             return
         if not self._bool("enabled", True) or not cfg.get("reply_enabled"):
@@ -7365,7 +7365,7 @@ class XiaopMemory(Star):
             # 这一轮从什么时候开始：画图记号要跟它比
             _turn_started_at = time.time()
             logger.info(
-                f"[xiaop_memory] reply_handler entered: sender={event.get_sender_id()} "
+                f"[novira] reply_handler entered: sender={event.get_sender_id()} "
                 f"group={group_id} private={not group_id} text={text[:24]!r}"
             )
             # 他亲口说了"下一句别回"：这一轮照常回，下一条消息不接（只这一次）。
@@ -7413,7 +7413,7 @@ class XiaopMemory(Star):
                         except Exception:
                             pass
                         logger.info(
-                            "[xiaop_memory] 他说过下一句别回，这条不回：%s" % text[:20]
+                            "[novira] 他说过下一句别回，这条不回：%s" % text[:20]
                         )
                         event.stop_event()
                         return
@@ -7455,12 +7455,12 @@ class XiaopMemory(Star):
                         )
                         if completed:
                             logger.info(
-                                "[xiaop_memory] Confirmed fulfilled wish IDs: %s",
+                                "[novira] Confirmed fulfilled wish IDs: %s",
                                 completed,
                             )
                     except Exception as exc:
                         logger.warning(
-                            "[xiaop_memory] Wish assessment skipped: %s",
+                            "[novira] Wish assessment skipped: %s",
                             type(exc).__name__,
                         )
 
@@ -7498,7 +7498,7 @@ class XiaopMemory(Star):
                                 str(_plan.get("why") or ""),
                             )
                             logger.info(
-                                f"[xiaop_memory] 睡着了没回：{_plan.get('why')}"
+                                f"[novira] 睡着了没回：{_plan.get('why')}"
                             )
                             # 不回，但他的话要记下来：不然她一醒就问"醒了没"，
                             # 像没看见他几小时前说过什么。
@@ -7535,13 +7535,13 @@ class XiaopMemory(Star):
                                     )
                             except Exception as _exc:  # noqa: BLE001
                                 logger.warning(
-                                    f"[xiaop_memory] silent record failed: {type(_exc).__name__}"
+                                    f"[novira] silent record failed: {type(_exc).__name__}"
                                 )
                             event.stop_event()
                             return
                 except Exception as exc:
                     logger.warning(
-                        f"[xiaop_memory] sleep gate failed: {type(exc).__name__}"
+                        f"[novira] sleep gate failed: {type(exc).__name__}"
                     )
             else:
                 if not cfg.get("group_reply_enabled"):
@@ -7585,7 +7585,7 @@ class XiaopMemory(Star):
             # 准入过了才处理「没有可用模型」这件事：
             # 原来这段在准入之前就往外发消息，等于没准入也会有外部动作。
             if provider is None:
-                logger.warning("[xiaop_memory] reply skipped: no provider")
+                logger.warning("[novira] reply skipped: no provider")
                 try:
                     await self.context.send_message(
                         event.unified_msg_origin,
@@ -7600,7 +7600,7 @@ class XiaopMemory(Star):
             drawn = None
             if drawn:
                 event.stop_event()
-                logger.info(f"[xiaop_memory] draw delegated: {drawn[:40]}")
+                logger.info(f"[novira] draw delegated: {drawn[:40]}")
                 # 画图到底成了没有：这段话里全是"未确认 / 没有成功 / rejected"
                 # 这种词的时候，她还按"画好了"说话，就是在撒谎。
                 _bad = (
@@ -7619,7 +7619,7 @@ class XiaopMemory(Star):
                 )
                 draw_ok = not any(mark in str(drawn) for mark in _bad)
                 if not draw_ok:
-                    logger.warning(f"[xiaop_memory] 画图没成：{drawn[:60]}")
+                    logger.warning(f"[novira] 画图没成：{drawn[:60]}")
                 try:
                     _blocked = "moderation" in str(drawn).lower()
                     if _blocked:
@@ -7635,11 +7635,11 @@ class XiaopMemory(Star):
                             event.unified_msg_origin,
                             MessageChain().message(caption),
                         )
-                        logger.info(f"[xiaop_memory] draw caption: {caption[:40]}")
+                        logger.info(f"[novira] draw caption: {caption[:40]}")
                         self._remember_side_line(caption, session_key, event)
                 except Exception as exc:
                     logger.warning(
-                        f"[xiaop_memory] draw caption failed: {type(exc).__name__}"
+                        f"[novira] draw caption failed: {type(exc).__name__}"
                     )
                 return
             image_note = ""
@@ -7878,7 +7878,7 @@ class XiaopMemory(Star):
                     )
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] reply affect failed: {type(exc).__name__}"
+                    f"[novira] reply affect failed: {type(exc).__name__}"
                 )
 
             # 对方开口了：结算等待中的追问（reply_handler 不经过 on_llm_request，得自己搬）
@@ -7925,7 +7925,7 @@ class XiaopMemory(Star):
                             event_key="left-hanging:%d" % int(time.time() // 600),
                         )
                         logger.info(
-                            "[xiaop_memory] 他 %.0f 分钟才回，等她这一等记成一笔情绪（%s %.2f）"
+                            "[novira] 他 %.0f 分钟才回，等她这一等记成一笔情绪（%s %.2f）"
                             % (_wait_minutes, _mood, _level)
                         )
                     except Exception:
@@ -8132,7 +8132,7 @@ class XiaopMemory(Star):
                                     )
                             except Exception:
                                 logger.exception(
-                                    "[xiaop_memory] Could not archive a closing message"
+                                    "[novira] Could not archive a closing message"
                                 )
                             try:
                                 from . import audit_capture
@@ -8147,7 +8147,7 @@ class XiaopMemory(Star):
                                 )
                             except Exception:
                                 logger.debug(
-                                    "[xiaop_memory] Could not record closing decision",
+                                    "[novira] Could not record closing decision",
                                     exc_info=True,
                                 )
                             logger.info(
@@ -8159,7 +8159,7 @@ class XiaopMemory(Star):
                             return
                 except Exception:
                     logger.debug(
-                        "[xiaop_memory] Closing assessment fell back to replying",
+                        "[novira] Closing assessment fell back to replying",
                         exc_info=True,
                     )
 
@@ -8365,14 +8365,14 @@ class XiaopMemory(Star):
                     except Exception as _tool_exc:  # noqa: BLE001
                         tools = None
                         logger.warning(
-                            "[xiaop_memory] 这个 AstrBot 版本没有 ToolSet，"
+                            "[novira] 这个 AstrBot 版本没有 ToolSet，"
                             "本轮不带工具（画图/表情/语音都会不可用）：%s"
                             % type(_tool_exc).__name__
                         )
                     if tools is not None:
                         try:
                             logger.info(
-                                "[xiaop_memory] 这轮给她这些工具: %s"
+                                "[novira] 这轮给她这些工具: %s"
                                 % ",".join(
                                     str(getattr(x, "name", "") or "")
                                     for x in (getattr(tools, "tools", None) or [])
@@ -8404,7 +8404,7 @@ class XiaopMemory(Star):
                     return _agent_result
                 except Exception as exc:
                     logger.warning(
-                        f"[xiaop_memory] tool loop failed: {type(exc).__name__}: {exc}"
+                        f"[novira] tool loop failed: {type(exc).__name__}: {exc}"
                     )
                     return await provider.text_chat(
                         prompt=prompt,
@@ -8572,11 +8572,11 @@ class XiaopMemory(Star):
                     _fixed = _strip_search_claim(_said)
                     result["text"] = _fixed
                     logger.info(
-                        "[xiaop_memory] 空口说要查，已拦下：%s -> %s"
+                        "[novira] 空口说要查，已拦下：%s -> %s"
                         % (_said[:30], _fixed[:30])
                     )
             except Exception as exc:  # noqa: BLE001
-                logger.debug(f"[xiaop_memory] search claim guard: {type(exc).__name__}")
+                logger.debug(f"[novira] search claim guard: {type(exc).__name__}")
 
             if result["text"] != planned_text or not result["bubbles"]:
                 limit = cfg.get(
@@ -8615,7 +8615,7 @@ class XiaopMemory(Star):
                         first_bubble = False
                 except Exception as exc:
                     logger.warning(
-                        f"[xiaop_memory] reply send failed: {type(exc).__name__}"
+                        f"[novira] reply send failed: {type(exc).__name__}"
                     )
             result["text"] = "\n".join(sent_parts)
             if group_id and sent_parts:
@@ -8721,7 +8721,7 @@ class XiaopMemory(Star):
                         pass
             except Exception as exc:
                 logger.warning(
-                    f"[xiaop_memory] capture_turn failed: {type(exc).__name__}: {exc}"
+                    f"[novira] capture_turn failed: {type(exc).__name__}: {exc}"
                 )
 
             # 对方在交代该记住的事：立刻抽一次写库，别等定时批处理
@@ -8757,12 +8757,12 @@ class XiaopMemory(Star):
                                 time.time(),
                             )
                             _hist.save()
-                        logger.info("[xiaop_memory] 记下她发过的图：%s" % _note[:40])
+                        logger.info("[novira] 记下她发过的图：%s" % _note[:40])
                     except Exception:
                         pass
                 except Exception as exc:
                     logger.warning(
-                        f"[xiaop_memory] reply image failed: {type(exc).__name__}"
+                        f"[novira] reply image failed: {type(exc).__name__}"
                     )
             else:
                 # 她嘴上说"你看""这是我自己画的"，但这一轮根本没带图——
@@ -8774,7 +8774,7 @@ class XiaopMemory(Star):
                         for w in ("你看", "给你看", "画好了", "画出来", "发你")
                     ) and any(w in _claim for w in ("画", "图", "照片")):
                         logger.warning(
-                            "[xiaop_memory] 她说了要给他看图，但这轮没有图：%s"
+                            "[novira] 她说了要给他看图，但这轮没有图：%s"
                             % _claim[:60]
                         )
                 except Exception:
@@ -8788,7 +8788,7 @@ class XiaopMemory(Star):
             # 他是不是要睡、她要不要安静，是她看时间和上下文自己判断的事。
             # 她睡着时该不该回，仍由作息与 sleep_silence 决定，与词表无关。
             logger.info(
-                f"[xiaop_memory] reply sent: bubbles={len(result['bubbles'])} "
+                f"[novira] reply sent: bubbles={len(result['bubbles'])} "
                 f"fallback={result['fallback']} attempts={result['attempts']}"
             )
             # 记忆：只有她真用到的才涨权重
@@ -8826,11 +8826,11 @@ class XiaopMemory(Star):
                             _url,
                         )
                         logger.info(
-                            "[xiaop_memory] 她自己查的这件事已记下：%s" % _query[:20]
+                            "[novira] 她自己查的这件事已记下：%s" % _query[:20]
                         )
             except Exception as exc:  # noqa: BLE001
                 logger.debug(
-                    f"[xiaop_memory] own lookup memory failed: {type(exc).__name__}"
+                    f"[novira] own lookup memory failed: {type(exc).__name__}"
                 )
             # 她回了话：把"连续没回"的计数归零，下次睡着才重新开始算
             try:
@@ -8841,7 +8841,7 @@ class XiaopMemory(Star):
                 pass
         except Exception as exc:
             logger.warning(
-                f"[xiaop_memory] reply handler failed: {type(exc).__name__}: {exc}"
+                f"[novira] reply handler failed: {type(exc).__name__}: {exc}"
             )
 
     @filter.on_llm_response(priority=100000)
@@ -8866,7 +8866,7 @@ class XiaopMemory(Star):
             if text:
                 return
             resp.completion_text = str(cfg.get("fallback_text") or "在呢，刚才卡了一下")
-            logger.info("[xiaop_memory] empty reply fallback used")
+            logger.info("[novira] empty reply fallback used")
         except Exception:
             return
 
@@ -8892,7 +8892,7 @@ class XiaopMemory(Star):
                 else None
             )
             result["request_identity_status"] = "known" if request_key else "missing"
-            result["expected_id_source"] = "xiaop_memory_config.experience_persona_id"
+            result["expected_id_source"] = "novira_config.experience_persona_id"
             result["trace_id"] = getattr(
                 getattr(req, "_xiaop_injection_trace", None), "get", lambda *_: None
             )("trace_id")
@@ -8916,7 +8916,7 @@ class XiaopMemory(Star):
             if not self._bool("enabled", True):
                 return
             raw = (event.message_str or "").strip()
-            bound = getattr(req, "_xiaop_memory_ctx", None)
+            bound = getattr(req, "_novira_ctx", None)
             if not bound:
                 self._capture_final_context(req, raw, [])
                 return
@@ -8964,7 +8964,7 @@ class XiaopMemory(Star):
                     observe_request(req, trace_path)
                 except OSError as exc:
                     logger.warning(
-                        f"[xiaop_memory] injection trace write unavailable: {type(exc).__name__}"
+                        f"[novira] injection trace write unavailable: {type(exc).__name__}"
                     )
         except Exception:
             pass
@@ -8991,12 +8991,12 @@ class XiaopMemory(Star):
             data = _busy.set_busy(int(minutes or 120), str(reason or ""))
             until = time.strftime("%H:%M", time.localtime(float(data["until"])))
             logger.info(
-                "[xiaop_memory] 她判断他要忙：到 %s（%s）"
+                "[novira] 她判断他要忙：到 %s（%s）"
                 % (until, str(reason or "")[:20])
             )
             return "已记下：忙到 %s。这段时间不主动找他。" % until
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[xiaop_memory] mark_busy failed: {type(exc).__name__}")
+            logger.warning(f"[novira] mark_busy failed: {type(exc).__name__}")
             return "没记成：" + type(exc).__name__
 
     async def send_meme(
@@ -9140,7 +9140,7 @@ class XiaopMemory(Star):
                 query=str(query),
             )
         except Exception as exc:  # noqa: BLE001 - Report adapter and provider failures at the tool boundary.
-            logger.warning("[xiaop_memory] Image resend failed: %s", type(exc).__name__)
+            logger.warning("[novira] Image resend failed: %s", type(exc).__name__)
             return media.outcome(
                 event,
                 op,
@@ -9198,7 +9198,7 @@ class XiaopMemory(Star):
             )
         except Exception as exc:  # noqa: BLE001 - Report adapter and provider failures at the tool boundary.
             logger.warning(
-                "[xiaop_memory] Sticker verification failed: %s", type(exc).__name__
+                "[novira] Sticker verification failed: %s", type(exc).__name__
             )
             return media.outcome(
                 event,
@@ -9287,7 +9287,7 @@ class XiaopMemory(Star):
                 event, "save_meme", ident, True, message, meme_id=ident_in_library
             )
         except Exception as exc:  # noqa: BLE001 - Report adapter and provider failures at the tool boundary.
-            logger.warning("[xiaop_memory] Sticker save failed: %s", type(exc).__name__)
+            logger.warning("[novira] Sticker save failed: %s", type(exc).__name__)
             return media.outcome(
                 event, "save_meme", ident, False, "这张图没有收藏成功。"
             )
@@ -9351,7 +9351,7 @@ class XiaopMemory(Star):
                 getattr(event.message_obj, "message_id", "") or ""
             ) or f"event:{id(event)}"
             event._nebula_voice_delivery_text = body
-            logger.info("[xiaop_memory] 她自己决定发语音：%s" % body[:30])
+            logger.info("[novira] 她自己决定发语音：%s" % body[:30])
             try:
                 import json as _json_v
                 import time as _time_v
@@ -9403,7 +9403,7 @@ class XiaopMemory(Star):
                 pass
             return "语音已发出去。"
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[xiaop_memory] speak_aloud failed: {type(exc).__name__}")
+            logger.warning(f"[novira] speak_aloud failed: {type(exc).__name__}")
             return "语音没发出去。就跟他说：可能出了点问题，发不出来语音。"
 
     async def qq_profile(self, event, user_id: str = "") -> str:
@@ -9587,7 +9587,7 @@ class XiaopMemory(Star):
         except Exception as exc:  # noqa: BLE001
             return "没改成：%s" % type(exc).__name__
         if res.get("ok"):
-            logger.info("[xiaop_memory] 她改了自己的人设（版本 #%s）" % res.get("id"))
+            logger.info("[novira] 她改了自己的人设（版本 #%s）" % res.get("id"))
             return "改好了，之前那版我留着，随时能退回去。"
         return "没改：%s" % res.get("why")
 
@@ -9616,7 +9616,7 @@ class XiaopMemory(Star):
         try:
             items = await _ws.search(body, count=4)
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[xiaop_memory] look_up failed: {type(exc).__name__}")
+            logger.warning(f"[novira] look_up failed: {type(exc).__name__}")
             return "这次没查到，网那边没给东西。"
         if not items:
             return "没搜到相关的东西。"
@@ -10160,7 +10160,7 @@ class XiaopMemory(Star):
             if item is not None:
                 refs.append(await _media.local_image(item))
         except Exception as exc:  # noqa: BLE001
-            logger.debug("[xiaop_memory] 取参考图失败: %s" % type(exc).__name__)
+            logger.debug("[novira] 取参考图失败: %s" % type(exc).__name__)
 
         is_self = _draw.looks_like_self_portrait(str(prompt or ""))
         if is_self:
@@ -10169,7 +10169,7 @@ class XiaopMemory(Star):
                 if anchor:
                     refs = list(anchor)
             except Exception as exc:  # noqa: BLE001
-                logger.warning("[xiaop_memory] 人脸锚图读不出: %s" % type(exc).__name__)
+                logger.warning("[novira] 人脸锚图读不出: %s" % type(exc).__name__)
 
         # 带上锚图时，提示词里明确要求保持同一张脸，否则模型会自由发挥
         prompt_text = str(prompt or "")
@@ -10194,7 +10194,7 @@ class XiaopMemory(Star):
             prompt_text = _lock + "\n画面描述：" + prompt_text
 
         logger.info(
-            "[xiaop_memory] 画图参考：%d 张（画她=%s）%s prompt=%.36s"
+            "[novira] 画图参考：%d 张（画她=%s）%s prompt=%.36s"
             % (
                 len(refs),
                 is_self,
@@ -10223,14 +10223,14 @@ class XiaopMemory(Star):
                 "xiaop" if is_self else None,
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning("[xiaop_memory] 画图调用失败: %s" % type(exc).__name__)
+            logger.warning("[novira] 画图调用失败: %s" % type(exc).__name__)
             return ""
 
         state = str(result.get("state") or "")
         path = str(result.get("path") or "")
         if state != "generated" or not path or not pathlib.Path(path).is_file():
             logger.warning(
-                "[xiaop_memory] 画图没成：state=%s error=%s"
+                "[novira] 画图没成：state=%s error=%s"
                 % (state, str(result.get("error") or "")[:80])
             )
             return ""
@@ -10241,12 +10241,12 @@ class XiaopMemory(Star):
 
             chain = MessageChain([Image.fromFileSystem(path)])
         except Exception as exc:  # noqa: BLE001
-            logger.warning("[xiaop_memory] 画好了但组消息失败: %s" % type(exc).__name__)
+            logger.warning("[novira] 画好了但组消息失败: %s" % type(exc).__name__)
             return ""
         try:
             await self.context.send_message(str(event.unified_msg_origin), chain)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("[xiaop_memory] 画好了但发送失败: %s" % type(exc).__name__)
+            logger.warning("[novira] 画好了但发送失败: %s" % type(exc).__name__)
             return ""
 
         try:
@@ -10356,19 +10356,19 @@ class XiaopMemory(Star):
             from . import panel_proxy as _proxy
 
             ok = _proxy.register(
-                self.context, getattr(self, "name", "xiaop_memory")
+                self.context, getattr(self, "name", "novira")
             )
             if ok:
                 logger.info(
-                    "[xiaop_memory] 面板代理已挂载："
+                    "[novira] 面板代理已挂载："
                     "/api/plugins/extensions/<插件>/xiaop_panel/"
                 )
             else:
-                logger.info("[xiaop_memory] 这个 AstrBot 不支持面板代理，"
+                logger.info("[novira] 这个 AstrBot 不支持面板代理，"
                             "远程访问请打开「允许局域网访问面板」")
         except Exception as exc:  # noqa: BLE001
             logger.warning(
-                "[xiaop_memory] 面板代理没挂上（不影响本机）：%s"
+                "[novira] 面板代理没挂上（不影响本机）：%s"
                 % type(exc).__name__
             )
 
@@ -10376,7 +10376,7 @@ class XiaopMemory(Star):
         """把自带面板在后台线程里跑起来；端口被占用就跳过。"""
         try:
             if not bool(self.config.get("panel_enabled", True)):
-                logger.info("[xiaop_memory] 自带面板是关着的（panel_enabled=false）")
+                logger.info("[novira] 自带面板是关着的（panel_enabled=false）")
                 return
         except Exception:  # noqa: BLE001
             pass
@@ -10391,7 +10391,7 @@ class XiaopMemory(Star):
                 probe.settimeout(0.6)
                 if probe.connect_ex(("127.0.0.1", port)) == 0:
                     logger.info(
-                        "[xiaop_memory] 面板端口 %d 已经在用了，跳过自带面板" % port
+                        "[novira] 面板端口 %d 已经在用了，跳过自带面板" % port
                     )
                     return
         except Exception:  # noqa: BLE001
@@ -10410,7 +10410,7 @@ class XiaopMemory(Star):
 
                 server_py = str(_p.PLUGIN_DIR / "panel" / "server.py")
                 if not _os.path.isfile(server_py):
-                    logger.info("[xiaop_memory] 没找到自带面板文件，跳过")
+                    logger.info("[novira] 没找到自带面板文件，跳过")
                     return
                 host = "127.0.0.1"
                 try:
@@ -10427,13 +10427,13 @@ class XiaopMemory(Star):
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
                 logger.info(
-                    "[xiaop_memory] 面板已启动：http://%s:%d"
+                    "[novira] 面板已启动：http://%s:%d"
                     % ("127.0.0.1" if host == "0.0.0.0" else host, port)
                 )
                 uvicorn.run(module.app, host=host, port=port, log_level="warning")
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
-                    "[xiaop_memory] 自带面板没起来（不影响聊天）：%s"
+                    "[novira] 自带面板没起来（不影响聊天）：%s"
                     % type(exc).__name__
                 )
 
@@ -10517,7 +10517,7 @@ class XiaopMemory(Star):
             owner = str(self.config.get("owner_id") or "").strip()
             if not owner:
                 logger.warning(
-                    "[xiaop_memory] 还没设置「主人 QQ」：私聊里谁都能聊，容易串。"
+                    "[novira] 还没设置「主人 QQ」：私聊里谁都能聊，容易串。"
                     "去面板 → 设置 → 身份 里填 owner_id。地址：%s" % panel
                 )
         except Exception:  # noqa: BLE001
@@ -10527,12 +10527,12 @@ class XiaopMemory(Star):
             key = str(self.config.get("draw_api_key") or "").strip()
             if not enabled:
                 logger.info(
-                    "[xiaop_memory] 画室是关着的：她手上没有画图工具（其他功能不受影响）。"
+                    "[novira] 画室是关着的：她手上没有画图工具（其他功能不受影响）。"
                     "要开：面板 → 画室。"
                 )
             elif not key:
                 logger.warning(
-                    "[xiaop_memory] 画室开着但没填 API Key：她画不了。"
+                    "[novira] 画室开着但没填 API Key：她画不了。"
                     "去面板 → 画室 填 Key，再重载插件。地址：%s" % panel
                 )
         except Exception:  # noqa: BLE001
@@ -10553,7 +10553,7 @@ class XiaopMemory(Star):
             ))
             if not has_face:
                 logger.info(
-                    "[xiaop_memory] 还没有「她的人脸参考图」：画她时会凭描述画，脸不稳定。"
+                    "[novira] 还没有「她的人脸参考图」：画她时会凭描述画，脸不稳定。"
                     "去面板 → 画室 → 上传一张即可。"
                 )
         except Exception:  # noqa: BLE001

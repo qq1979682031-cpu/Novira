@@ -5284,7 +5284,7 @@ def memory_export():
                 payload["tables"][table] = rows
     except sqlite3.Error as exc:
         raise HTTPException(500, "导出失败：%s" % type(exc).__name__)
-    name = "xiaop_memory_" + _dt.datetime.now().strftime("%Y%m%d_%H%M") + ".json"
+    name = "novira_" + _dt.datetime.now().strftime("%Y%m%d_%H%M") + ".json"
     return Response(
         content=json.dumps(payload, ensure_ascii=False, indent=1),
         media_type="application/json; charset=utf-8",

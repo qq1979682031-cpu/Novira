@@ -204,7 +204,7 @@ class QzoneDaily:
             await self._remember_material(materials)
         except Exception:
             pass
-        logger.info(f"[xiaop_memory] 说说已发（{reason}）：{text[:30]}")
+        logger.info(f"[novira] 说说已发（{reason}）：{text[:30]}")
         return {"ok": True, "text": text, "fid": result.get("fid", "")}
 
     # ------------------------------------------------------------ 素材
@@ -325,7 +325,7 @@ class QzoneDaily:
                         }
                     )
             except Exception as exc:
-                logger.warning(f"[xiaop_memory] 读梦失败: {exc_brief(exc)}")
+                logger.warning(f"[novira] 读梦失败: {exc_brief(exc)}")
 
         # Prefer eligible material from local memory.
         try:
@@ -471,7 +471,7 @@ class QzoneDaily:
             resp = await provider.text_chat(prompt=prompt, contexts=[])
             text = str(getattr(resp, "completion_text", "") or "").strip()
         except Exception as exc:
-            logger.warning(f"[xiaop_memory] 说说生成失败: {exc_brief(exc)}")
+            logger.warning(f"[novira] 说说生成失败: {exc_brief(exc)}")
             return ""
         try:
             decision = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", text))
