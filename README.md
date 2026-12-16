@@ -35,6 +35,7 @@
 
 ## 文档
 
+- [插件市场简介](https://github.com/qq1979682031-cpu/Novira/blob/main/docs/market-description.md)
 - [使用界面](https://github.com/qq1979682031-cpu/Novira/blob/main/docs/zh/ui.md)（[English](https://github.com/qq1979682031-cpu/Novira/blob/main/docs/en/ui.md)）
 - [更新日志](https://github.com/qq1979682031-cpu/Novira/blob/main/CHANGELOG.md)
 - [模块说明](https://github.com/qq1979682031-cpu/Novira/blob/main/DESIGN.md)
