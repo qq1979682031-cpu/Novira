@@ -8770,6 +8770,7 @@ class XiaopMemory(Star):
                         if not _queued:
                             _fixed = _fu.remove_promises(result.get("text") or "")
                             result["text"] = _fixed or "好，我知道啦。"
+                            result["bubbles"] = []
                             logger.info(
                                 "[xiaop_memory] 空口说要去私聊，已改口：%s",
                                 _promise[:40],
