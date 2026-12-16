@@ -173,7 +173,12 @@ identity_who.py      当前主人、机器人、人格和身份读取
 
 相关配置：
 
-- `followup_enabled`：是否允许真实私聊跟进。
+- `followup_enabled`：是否允许真实私聊跟进；
+- `followup_min_energy`：允许跟进的最低精力，默认 20；
+- `followup_delay_seconds`：排程后多少秒发私聊，默认 3；
+- `followup_max_retries`：发送失败最多重试次数，默认 3。
+
+跟进前会经过忙碌、安静、作息和精力检查；群聊最终说话者不是星芽时，共享说话层也会检查有没有真实行动回执。
 
 ## 安装与初次使用
 

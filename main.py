@@ -2945,6 +2945,41 @@ class XiaopMemory(Star):
         except (OSError, ValueError, TypeError, AttributeError):
             return ""
 
+    def _followup_policy(self, event):
+        """Core gates before a private follow-up action may be scheduled."""
+        try:
+            import busy_state
+
+            if busy_state.is_busy():
+                return False, "他现在忙，先不承诺去私聊。"
+        except Exception:
+            pass
+        try:
+            import contact_context
+
+            owner = str(self.config.get("owner_id") or _owner_id())
+            if contact_context.mode_of(owner, time.time()) == "quiet":
+                return False, "他现在需要安静，先不承诺去私聊。"
+        except Exception:
+            pass
+        try:
+            import sleep_cycle
+
+            if sleep_cycle._now_mode(time.time()) == "asleep":
+                return False, "现在正在睡，先不承诺去私聊。"
+        except Exception:
+            pass
+        try:
+            from energy import model as _energy
+
+            value = float(_energy.read(time.time()).get("value") or 0.0)
+            minimum = float(self.config.get("followup_min_energy", 20) or 20)
+            if value < minimum:
+                return False, "精力不够，先不承诺去私聊。"
+        except Exception:
+            pass
+        return True, ""
+
     async def schedule_private_followup(self, event, opening: str) -> str:
         """在群里决定稍后去私聊主人时，先排程真实的私聊跟进。
 
@@ -2958,16 +2993,20 @@ class XiaopMemory(Star):
                 return "私聊跟进已关闭，不要承诺去私聊。"
             if not self._owner_private_umo(event):
                 return "现在没有可用的主人私聊会话，不要承诺去私聊。"
+            allowed, reason = self._followup_policy(event)
+            if not allowed:
+                return reason
             text = str(opening or "").strip()
             if not text or len(text) > 300:
                 return "还没想好私聊第一句，先别排程，也别承诺。"
             from . import followup as _fu
 
+            delay = max(0.0, min(60.0, float(self.config.get("followup_delay_seconds", 3) or 3)))
             item = _fu.enqueue(
                 self._owner_private_umo(event),
                 text,
                 source=str(getattr(event, "message_str", "") or "")[:160],
-                at=time.time() + 3,
+                at=time.time() + delay,
             )
             event._novira_followup_queued = str(item.get("id") or "")
             logger.info("[xiaop_memory] 核心排程私聊跟进：%s", text[:40])
@@ -3003,7 +3042,11 @@ class XiaopMemory(Star):
                                 "[xiaop_memory] private followup send failed: %s",
                                 type(exc).__name__,
                             )
-                        _fu.finish(str(item.get("id") or ""), ok)
+                        _fu.finish(
+                            str(item.get("id") or ""),
+                            ok,
+                            max_retries=int(self.config.get("followup_max_retries", 3) or 3),
+                        )
                         if ok:
                             try:
                                 owner = str(self.config.get("owner_id") or _owner_id())
@@ -7392,14 +7435,35 @@ class XiaopMemory(Star):
                 return
             if getattr(event, "_novira_reply_owner", "") == "plugin":
                 return
-            if not event.is_private_chat() or str(event.get_sender_id()) != str(
+            from astrbot.api.message_components import Plain
+            from . import followup as _fu
+
+            if not event.is_private_chat():
+                result = event.get_result()
+                if result is not None and getattr(result, "chain", None) and all(
+                    isinstance(component, Plain) for component in result.chain
+                ):
+                    text = "".join(str(component.text or "") for component in result.chain)
+                    if _fu.find_promise(text) and not getattr(
+                        event, "_novira_followup_queued", ""
+                    ):
+                        fixed = _fu.remove_promises(text)
+                        if not fixed.strip():
+                            event.clear_result()
+                        else:
+                            result.chain[:] = [Plain(fixed)]
+                        logger.info(
+                            "[xiaop_memory] 共享说话层没有私聊行动回执，已改口：%s",
+                            text[:40],
+                        )
+                return
+            if str(event.get_sender_id()) != str(
                 self.config.get("owner_id") or _owner_id()
             ):
                 return
             result = event.get_result()
             if result is None or not getattr(result, "chain", None):
                 return
-            from astrbot.api.message_components import Plain
             from .style_guard import drop_terms, guard_response
 
             if not all(isinstance(component, Plain) for component in result.chain):

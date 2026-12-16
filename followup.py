@@ -68,6 +68,8 @@ def enqueue(umo: str, text: str, *, source: str = "", at: float | None = None) -
     items = _load()
     item = {
         "id": uuid.uuid4().hex,
+        "status": "scheduled",
+        "created_at": time.time(),
         "at": float(at if at is not None else time.time()),
         "umo": str(umo),
         "text": str(text or "").strip(),
@@ -82,12 +84,17 @@ def enqueue(umo: str, text: str, *, source: str = "", at: float | None = None) -
 def due(now: float | None = None) -> list[dict]:
     now = float(now if now is not None else time.time())
     return sorted(
-        [item for item in _load() if float(item.get("at") or 0) <= now],
+        [
+            item
+            for item in _load()
+            if item.get("status", "scheduled") == "scheduled"
+            and float(item.get("at") or 0) <= now
+        ],
         key=lambda item: float(item.get("at") or 0),
     )
 
 
-def finish(item_id: str, ok: bool) -> None:
+def finish(item_id: str, ok: bool, max_retries: int = 3) -> None:
     items = _load()
     keep = []
     for item in items:
@@ -100,6 +107,10 @@ def finish(item_id: str, ok: bool) -> None:
             item["attempts"] = int(item.get("attempts") or 0) + 1
         except (TypeError, ValueError):
             item["attempts"] = 1
-        if item["attempts"] < 3:
+        try:
+            limit = max(1, int(max_retries))
+        except (TypeError, ValueError):
+            limit = 3
+        if item["attempts"] < limit:
             keep.append(item)
     _save(keep)

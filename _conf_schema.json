@@ -594,5 +594,20 @@
     "type": "bool",
     "description": "群聊里承诺去私聊时，真的发一条私聊；做不到就改口",
     "default": true
+  },
+  "followup_min_energy": {
+    "type": "int",
+    "description": "允许私聊跟进的最低精力",
+    "default": 20
+  },
+  "followup_delay_seconds": {
+    "type": "int",
+    "description": "排程后多少秒发私聊",
+    "default": 3
+  },
+  "followup_max_retries": {
+    "type": "int",
+    "description": "私聊发送失败最多重试次数",
+    "default": 3
   }
 }
