@@ -2848,10 +2848,10 @@ SETTINGS_CATEGORIES = [
     {
         "key": "coexistence",
         "title": "插件共存",
-        "note": "完整模式、自由组合、插件共存决定默认分工；私聊/群聊的最终说话者可以单独覆盖。外部对话限本人私聊，需对方经过 AstrBot 的标准对话流程。",
+        "note": "完整模式由星芽完整负责；自由组合/插件共存的私聊、群聊最终说话者可以单独覆盖。外部对话限本人私聊，需对方经过 AstrBot 的标准对话流程。",
         "items": [
             _e("plugin", "coexist_mode", "工作模式", list(_co.MODES), "保存后约 2 秒生效。其他栏目的开关仍然有效。"),
-            _e("plugin", "final_speaker_private", "私聊最终说话者", list(_co.FINAL_OPTIONS), "自动跟随工作模式；选 AstrBot Agent 后，星芽的共享规则仍会提供，但最终由 Agent 生成和发送。"),
+            _e("plugin", "final_speaker_private", "私聊最终说话者", list(_co.FINAL_OPTIONS), "完整模式固定星芽；自由组合/插件共存可覆盖。选 AstrBot Agent 后，星芽的共享规则仍会提供，但最终由 Agent 生成和发送。"),
             _e("plugin", "final_speaker_group", "群聊最终说话者", list(_co.FINAL_OPTIONS), "自动跟随工作模式；选星芽后，群聊会按星芽的点名和理解后决定规则处理。"),
             *[_b("plugin", "coexist_" + key, label, note)
               for key, (_, label, note) in _co.OPTIONS.items()],

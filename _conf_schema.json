@@ -16,23 +16,25 @@
   },
   "final_speaker_private": {
     "type": "string",
-    "description": "最终说话者 · 私聊",
+    "description": "完整模式固定星芽；自由组合/插件共存时的私聊最终说话者",
     "options": [
       "自动",
       "星芽",
       "AstrBot Agent"
     ],
-    "default": "自动"
+    "default": "自动",
+    "hint": "完整模式下不生效；仅自由组合/插件共存可覆盖。"
   },
   "final_speaker_group": {
     "type": "string",
-    "description": "最终说话者 · 群聊",
+    "description": "完整模式固定星芽；自由组合/插件共存时的群聊最终说话者",
     "options": [
       "自动",
       "星芽",
       "AstrBot Agent"
     ],
-    "default": "自动"
+    "default": "自动",
+    "hint": "完整模式下不生效；仅自由组合/插件共存可覆盖。"
   },
   "coexist_history": {
     "type": "bool",

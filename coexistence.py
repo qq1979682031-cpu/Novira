@@ -82,7 +82,9 @@ def external(config):
 
 
 def final_speaker(config, private=True):
-    """Return the configured final speaker, preserving legacy mode defaults."""
+    """Return the final speaker; full mode always belongs to star itself."""
+    if config.get("coexist_mode") == MODES[0]:
+        return "star"
     key = "final_speaker_private" if private else "final_speaker_group"
     raw = str(config.get(key) or "自动").strip()
     if raw in ("星芽", "star"):
