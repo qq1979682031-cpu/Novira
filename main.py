@@ -7037,6 +7037,34 @@ class XiaopMemory(Star):
             )
             return False
 
+    @filter.on_llm_tool_respond()
+    async def record_shared_tool_receipt(
+        self, event: AstrMessageEvent, tool, tool_args=None, tool_result=None
+    ):
+        """Record generic action receipts for whichever speaker used a tool."""
+        try:
+            if getattr(tool_result, "isError", False):
+                return
+            name = str(getattr(tool, "name", "") or "")
+            mapping = {
+                "send_meme": ("image",),
+                "save_meme": ("file",),
+                "save_image": ("file",),
+                "draw_image": ("draw",),
+                "speak_aloud": ("voice",),
+            }
+            kinds = mapping.get(name, ())
+            if not kinds:
+                return
+            receipts = getattr(event, "_novira_tool_receipts", None)
+            if not isinstance(receipts, dict):
+                receipts = {}
+                event._novira_tool_receipts = receipts
+            for kind in kinds:
+                receipts[kind] = True
+        except Exception:
+            pass
+
     @filter.on_decorating_result()
     async def guard_shared_speaker_result(self, event: AstrMessageEvent):
         """Run the shared deterministic speech guard for non-star speakers."""
@@ -7064,6 +7092,25 @@ class XiaopMemory(Star):
                 return
             guarded = drop_terms(guarded)
             if not guarded.strip():
+                event.clear_result()
+                return
+            try:
+                from .reply.pipeline import claim_guard
+
+                provider = self.context.get_using_provider()
+                if provider is not None:
+                    turns = self.history.turns(str(event.get_sender_id()), 6)
+                    receipts = getattr(event, "_novira_tool_receipts", {}) or {}
+                    guarded, _claims = await claim_guard(
+                        guarded,
+                        receipts,
+                        provider,
+                        str(getattr(event, "message_str", "") or ""),
+                        turns,
+                    )
+            except Exception:
+                pass
+            if not str(guarded or "").strip():
                 event.clear_result()
                 return
             if guarded != text:
