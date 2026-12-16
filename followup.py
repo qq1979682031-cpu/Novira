@@ -23,16 +23,27 @@ _PROMISE_RE = re.compile(
     r"|(?:这就|马上|等[会会儿]|待会|一会儿|稍后|回头|现在)"
     r"[^，。！？!?\n]{0,8}?(?:私聊|私信|私你)"
 )
-_NEGATION_RE = re.compile(r"(?:不|别|没|不要|不用|不用再|谁|哪)[^，。！？!?\n]{0,4}?(?:私聊|私信|私你)")
+_GROUP_PROMISE_RE = re.compile(
+    r"(?:我|那|好|嗯|行)[^，。！？!?\n]{0,10}?"
+    r"(?:这就|马上|等[会会儿]|待会|一会儿|稍后|回头|现在|去)"
+    r"[^，。！？!?\n]{0,8}?(?:群里|群聊)"
+    r"[^，。！？!?\n]{0,8}?(?:说|发|回|讲|提|告诉)"
+    r"|(?:这就|马上|等[会会儿]|待会|一会儿|稍后|回头|现在)"
+    r"[^，。！？!?\n]{0,8}?(?:群里|群聊)"
+    r"[^，。！？!?\n]{0,8}?(?:说|发|回|讲|提|告诉)"
+)
+_NEGATION_RE = re.compile(
+    r"(?:不|别|没|不要|不用|不用再|谁|哪)[^，。！？!?\n]{0,4}?(?:私聊|私信|私你|群里|群聊)"
+)
 
 
 def find_promise(text: str) -> str:
     """Return the promised sentence, or an empty string."""
     body = str(text or "")
-    if not body or "私聊" not in body and "私信" not in body and "私你" not in body:
+    if not any(word in body for word in ("私聊", "私信", "私你", "群里", "群聊")):
         return ""
     for sentence in re.split(r"(?<=[。！？!?])", body):
-        if _PROMISE_RE.search(sentence) and not _NEGATION_RE.search(sentence):
+        if (_PROMISE_RE.search(sentence) or _GROUP_PROMISE_RE.search(sentence)) and not _NEGATION_RE.search(sentence):
             return sentence.strip()
     return ""
 

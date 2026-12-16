@@ -355,10 +355,12 @@ _LLM_TOOL_SPECS = [
         "这段时间里主动消息和追问都会停；到点自动恢复。",
     ),
     (
-        "schedule_private_followup",
-        [{"name": "opening", "type": "string", "description": "去私聊后准备说的第一句，按当前理解、关系和人设自然写"}],
-        "在群里决定稍后去私聊主人时，先调用本工具排程；opening 写你私聊要说的第一句。"
-        "只有排程成功，才可以在群里说“我这就去私聊找你”。没有私聊会话时不要承诺。",
+        "schedule_followup",
+        [{"name": "target", "type": "string", "description": "目标：留空/owner 表示发到主人私聊；填群号表示发到那个群"},
+         {"name": "opening", "type": "string", "description": "本次要发的第一句，按当前理解、关系和人设自然写"}],
+        "在群里转私聊，或私聊里转去某个群说话时，先调用本工具排程；"
+        "opening 写你准备说的第一句。只有排程成功，才可以说“我这就去私聊找你”或“我去群里说”。"
+        "没有对应会话或群时不要承诺。",
     ),
     (
         "send_meme",
@@ -2933,6 +2935,8 @@ class XiaopMemory(Star):
             owner = str(self.config.get("owner_id") or _owner_id())
             if not owner or str(event.get_sender_id() or "") != owner:
                 return ""
+            if event.is_private_chat():
+                return str(event.unified_msg_origin or "")
             import paths as _p
 
             data = json.loads((_p.PLUGIN_DATA_DIR / "last_umo.json").read_text(encoding="utf-8"))
@@ -2944,6 +2948,38 @@ class XiaopMemory(Star):
             return umo
         except (OSError, ValueError, TypeError, AttributeError):
             return ""
+
+    def _followup_target(self, event, target: str):
+        """Resolve the destination UMO; one tool serves both directions."""
+        try:
+            owner = str(self.config.get("owner_id") or _owner_id())
+            if not owner or str(event.get_sender_id() or "") != owner:
+                return "", ""
+            raw = str(target or "").strip()
+            if raw in ("", "owner", "主人", "私聊", "private"):
+                if event.is_private_chat():
+                    return "", "private"
+                return self._owner_private_umo(event), "private"
+            found = re.search(r"(\d{5,})", raw)
+            if not found:
+                return "", ""
+            gid = found.group(1)
+            try:
+                from reply.config import load_config as _load_reply_config
+
+                allow = {str(x) for x in (_load_reply_config().get("group_allow") or [])}
+                if allow and gid not in allow:
+                    return "", ""
+            except Exception:
+                pass
+            if not event.is_private_chat() and str(event.get_group_id() or "") == gid:
+                return str(event.unified_msg_origin or ""), "group"
+            prefix = str(event.unified_msg_origin or "").rsplit(":", 2)[0]
+            if not prefix:
+                return "", ""
+            return f"{prefix}:GroupMessage:{gid}", "group"
+        except Exception:
+            return "", ""
 
     def _followup_policy(self, event):
         """Core gates before a private follow-up action may be scheduled."""
@@ -2980,46 +3016,57 @@ class XiaopMemory(Star):
             pass
         return True, ""
 
-    async def schedule_private_followup(self, event, opening: str) -> str:
-        """在群里决定稍后去私聊主人时，先排程真实的私聊跟进。
+    async def schedule_followup(self, event, target: str = "", opening: str = "") -> str:
+        """排程一次真实跟进：群里转私聊，或私聊里转去某个群。
 
         Args:
-            opening(string): 去私聊后准备说的第一句，由当前理解和关系决定。
+            target(string): 留空/owner 为主人私聊；填群号发到那个群。
+            opening(string): 本次要发的第一句，由当前理解和关系决定。
         """
         try:
-            if event.is_private_chat():
-                return "这是群聊里转私聊时用的。"
+            owner = str(self.config.get("owner_id") or _owner_id())
+            if not owner or str(event.get_sender_id() or "") != owner:
+                return "只对本人排程。"
             if not self._bool("followup_enabled", True):
-                return "私聊跟进已关闭，不要承诺去私聊。"
-            if not self._owner_private_umo(event):
-                return "现在没有可用的主人私聊会话，不要承诺去私聊。"
+                return "跟进已关闭，不要承诺。"
+            raw_target = str(target or "").strip()
+            if event.is_private_chat() and raw_target in ("", "owner", "主人", "私聊", "private"):
+                return "在私聊里要发群消息，请指定群号；私聊转私聊不需要排程。"
+            umo, kind = self._followup_target(event, raw_target)
+            if not umo:
+                return "没有找到对应的会话或群，不要承诺。"
             allowed, reason = self._followup_policy(event)
             if not allowed:
                 return reason
             text = str(opening or "").strip()
             if not text or len(text) > 300:
-                return "还没想好私聊第一句，先别排程，也别承诺。"
+                return "还没想好第一句，先别排程，也别承诺。"
             from . import followup as _fu
 
             delay = max(0.0, min(60.0, float(self.config.get("followup_delay_seconds", 3) or 3)))
             item = _fu.enqueue(
-                self._owner_private_umo(event),
+                umo,
                 text,
                 source=str(getattr(event, "message_str", "") or "")[:160],
                 at=time.time() + delay,
             )
             event._novira_followup_queued = str(item.get("id") or "")
-            logger.info("[xiaop_memory] 核心排程私聊跟进：%s", text[:40])
+            logger.info("[xiaop_memory] 核心排程跟进(%s)：%s", kind, text[:40])
+            if kind == "group":
+                return (
+                    "已排程群消息跟进，第一句：%s。可以在私聊里自然说“我去群里说”。"
+                    % text[:80]
+                )
             return (
-                "已排程私聊跟进，私聊第一句：%s。可以在群里自然说“我这就去私聊找你”。"
+                "已排程私聊跟进，第一句：%s。可以在群里自然说“我这就去私聊找你”。"
                 % text[:80]
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning(
-                "[xiaop_memory] schedule_private_followup failed: %s",
+                "[xiaop_memory] schedule_followup failed: %s",
                 type(exc).__name__,
             )
-            return "排程失败，先不要承诺去私聊。"
+            return "排程失败，先不要承诺。"
 
     async def _followup_loop(self):
         await asyncio.sleep(3)
@@ -7469,6 +7516,15 @@ class XiaopMemory(Star):
             if not all(isinstance(component, Plain) for component in result.chain):
                 return
             text = "".join(str(component.text or "") for component in result.chain)
+            if _fu.find_promise(text) and not getattr(
+                event, "_novira_followup_queued", ""
+            ):
+                fixed = _fu.remove_promises(text)
+                if not fixed.strip():
+                    event.clear_result()
+                    return
+                text = fixed
+                result.chain[:] = [Plain(fixed)]
             guarded, action, _hits = guard_response(text)
             failure = ""
             if guarded is None:
@@ -8640,7 +8696,7 @@ class XiaopMemory(Star):
                         "xiaop_list_references",
                         "speak_aloud",
                         "mark_busy",
-                        "schedule_private_followup",
+                        "schedule_followup",
                         "send_meme",
                         "save_meme",
                         "meme_check",
@@ -8855,12 +8911,11 @@ class XiaopMemory(Star):
                 )
                 result["bubbles"] = [{"text": result["text"], "delay": 0}]
 
-            # A group promise to come to private chat must have an action
+            # Any promise to continue in another chat must have an action
             # receipt. The action is proposed and queued by the core tool
-            # schedule_private_followup; this guard only rejects unsupported
-            # claims and never turns a phrase into an action by itself.
+            # schedule_followup; this guard only rejects unsupported claims.
             try:
-                if group_id:
+                if group_id or event.is_private_chat():
                     from . import followup as _fu
 
                     _promise = _fu.find_promise(result.get("text") or "")
