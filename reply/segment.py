@@ -93,6 +93,14 @@ def _glue(left: str, right: str) -> str:
     return left + right
 
 
+def _is_exclaim_burst(parts: list[str]) -> bool:
+    """Preserve deliberate short exclamation chains like 现在！/去！/睡！/觉！."""
+    bare = [_EMOJI_RE.sub("", item).strip() for item in parts]
+    return len(bare) >= 3 and all(
+        item and len(item) <= 4 and item[-1] in "！!？?…" for item in bare
+    )
+
+
 def _merge_short(parts: list[str]) -> list[str]:
     result: list[str] = []
     for part in parts:
@@ -180,25 +188,36 @@ def split(text: str, max_bubbles: int = 3, rng=None) -> list[str]:
     text = (text or "").strip()
     if not text:
         return []
-    if len(text) <= 14:
+    if len(text) <= 14 and not _is_exclaim_burst(
+        [item.strip() for item in _SENTENCE_RE.split(text) if item.strip()]
+    ):
         return [clean(text)]
 
     groups: list[list[str]] = []
+    has_burst = False
     for block in _BLOCK_RE.split(text):
         block = block.strip()
         if not block:
             continue
         pieces = [item.strip() for item in _SENTENCE_RE.split(block) if item.strip()]
-        pieces = _merge_short(pieces)
+        burst = _is_exclaim_burst(pieces)
+        has_burst = has_burst or burst
+        if not burst:
+            pieces = _merge_short(pieces)
         pieces = _split_long(pieces)
-        pieces = _merge_short(pieces)
+        if not burst:
+            pieces = _merge_short(pieces)
         if pieces:
-            groups.append(pieces)
+            if burst:
+                groups.extend([piece] for piece in pieces)
+            else:
+                groups.append(pieces)
     if not groups:
         return [clean(text)]
 
     parts = [_join_parts(bucket) for bucket in _bucket(groups, max_bubbles)]
-    parts = _random_regroup(parts, rng)
+    if not has_burst:
+        parts = _random_regroup(parts, rng)
     if len(parts) > max_bubbles:
         parts = parts[: max_bubbles - 1] + [_join_parts(parts[max_bubbles - 1 :])]
 
