@@ -3020,7 +3020,57 @@ class XiaopMemory(Star):
         except Exception:
             return False
 
-    def _note_own_line(self, umo: str, text: str) -> None:
+    def _recent_proactive_context(self, turns, now=None) -> str:
+        """Return the source behind the latest unanswered proactive message."""
+        try:
+            now = time.time() if now is None else float(now)
+            for item in reversed(list(turns or [])):
+                if str(item.get("role") or "") != "assistant":
+                    continue
+                ctx = item.get("proactive_context")
+                if not isinstance(ctx, dict):
+                    return ""
+                at = float(item.get("at") or 0)
+                if at and now - at > 6 * 3600:
+                    return ""
+                parts = []
+                if ctx.get("topic"):
+                    parts.append("话题：" + str(ctx.get("topic"))[:120])
+                if ctx.get("why_now"):
+                    parts.append("当时原因：" + str(ctx.get("why_now"))[:120])
+                text = str(ctx.get("text") or "").strip()
+                if text:
+                    parts.append("来源原文：\n" + text[:2400])
+                return "\n".join(parts)
+        except (AttributeError, TypeError, ValueError):
+            return ""
+        return ""
+
+    def _resolve_user_waiting(self, event, raw_text: str) -> None:
+        """A user reply ends the wait immediately, before a follow-up can fire."""
+        try:
+            if not event.is_private_chat():
+                return
+            scope = f"owner:{event.get_sender_id()}"
+            if any(
+                word in str(raw_text or "")
+                for word in (
+                    "晚安",
+                    "睡了",
+                    "去睡",
+                    "睡觉",
+                    "先睡",
+                    "困了",
+                    "关灯",
+                )
+            ):
+                self.waiting.pause(scope)
+            else:
+                self.waiting.resolve(scope, str(raw_text or ""))
+        except (AttributeError, TypeError, ValueError):
+            pass
+
+    def _note_own_line(self, umo: str, text: str, context=None) -> None:
         """她主动说出去的话（醒来/睡前那两句）也写进自己的历史。
 
         不写的话，她只存在于你的聊天窗里：你问她"你刚醒来说了啥"，她答不上来。
@@ -3067,6 +3117,7 @@ class XiaopMemory(Star):
                         "%Y-%m-%dT%H:%M:%S", _t2.localtime(_at)
                     ),
                     "session_kind": "group" if is_group else "private",
+                    **({"proactive_context": context} if context else {}),
                 },
             )
             hist.save()
@@ -3080,7 +3131,11 @@ class XiaopMemory(Star):
                     str(text),
                     _at,
                     kind="group" if is_group else "private",
-                    meta={"message_id": _cred, "platform": "qq"},
+                    meta={
+                        "message_id": _cred,
+                        "platform": "qq",
+                        **({"proactive_context": context} if context else {}),
+                    },
                 )
             except Exception:
                 pass
@@ -4342,6 +4397,25 @@ class XiaopMemory(Star):
                 )
                 if isinstance(fact_unit, dict) and fact_unit.get("text"):
                     action_block = str(fact_unit["text"]) + "\n"
+                    _receipts["proactive_context"] = {
+                        "source": "self_study",
+                        "topic": str((_motive or {}).get("topic") or "")
+                        if isinstance(_motive, dict)
+                        else "",
+                        "why_now": str((_motive or {}).get("why_now") or "")
+                        if isinstance(_motive, dict)
+                        else "",
+                        "text": str(fact_unit.get("text") or ""),
+                        "at": time.time(),
+                    }
+                elif isinstance(_motive, dict) and _motive.get("topic"):
+                    _receipts["proactive_context"] = {
+                        "source": "motive",
+                        "topic": str(_motive.get("topic") or ""),
+                        "why_now": str(_motive.get("why_now") or ""),
+                        "text": "",
+                        "at": time.time(),
+                    }
             except Exception:
                 action_block = ""
             prompt = (
@@ -4474,7 +4548,9 @@ class XiaopMemory(Star):
                     await self._deliver_contact(umo, MessageChain().message(text), "ordinary", contact_started)
                 )
                 if ok:
-                    self._note_own_line(umo, text)
+                    self._note_own_line(
+                        umo, text, context=_receipts.get("proactive_context")
+                    )
             except Exception as exc:
                 logger.warning(
                     f"[novira] proactive send failed: {type(exc).__name__}: {exc}"
@@ -4498,7 +4574,9 @@ class XiaopMemory(Star):
                     )
                 try:
                     # 自己说过的话也要进历史（统一走一个方法：会去重）
-                    self._note_own_line(umo, text)
+                    self._note_own_line(
+                        umo, text, context=_receipts.get("proactive_context")
+                    )
                 except Exception as exc:
                     logger.warning(
                         f"[novira] own line history failed: "
@@ -5337,6 +5415,10 @@ class XiaopMemory(Star):
     async def inject_memory(self, event: AstrMessageEvent, req):
         """组装请求前：把检索到的记忆放进本轮材料，受材料预算约束。"""
         shared = None
+        try:
+            self._resolve_user_waiting(event, str(event.message_str or ""))
+        except Exception:
+            pass
         if getattr(event, "_novira_reply_owner", "") == "plugin":
             self._hook_diag(stage="skip", why="plugin_owned")
             return
@@ -5450,6 +5532,20 @@ class XiaopMemory(Star):
         hook_now = time.time()
         from . import turn_understanding as _turn_understanding
         from .reply.history import History
+
+        try:
+            _ctx_hist = (getattr(self, "history", None) or History()).turns(
+                str(event.get_sender_id()), 10
+            )
+            _proactive_ctx = self._recent_proactive_context(_ctx_hist)
+            if _proactive_ctx:
+                self._append(
+                    req,
+                    "【她刚才主动提起的话题来源（只用于接住她自己的话，不是新发生的事）】\n"
+                    + _proactive_ctx,
+                )
+        except (AttributeError, ImportError, TypeError, ValueError):
+            pass
 
         if shared:
             _hook_facts = shared["facts"]
@@ -7368,6 +7464,10 @@ class XiaopMemory(Star):
         """
         try:
             event._novira_reply_owner = "plugin"
+            try:
+                self._resolve_user_waiting(event, str(event.message_str or ""))
+            except Exception:
+                pass
             if not self._bool("enabled", True):
                 return
             import sys
@@ -8441,6 +8541,18 @@ class XiaopMemory(Star):
                         system_prompt=system_prompt,
                     )
 
+            try:
+                _proactive_ctx = self._recent_proactive_context(turns)
+                if _proactive_ctx:
+                    _conversation_note = (
+                        (
+                            _conversation_note
+                            + "\n\n【她刚才主动提起的话题来源（只用于接住她自己的话，不是新发生的事）】\n"
+                            + _proactive_ctx
+                        ).strip()
+                    )
+            except Exception:
+                pass
             if _co.custom(self.config):
                 cfg = dict(cfg, _novira_energy=_co.uses(self.config, "energy"))
             result = await pipeline.reply(
