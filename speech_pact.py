@@ -26,7 +26,8 @@ except ImportError:
 LOG = logger
 FILE = paths.PLUGIN_DATA_DIR / "speech_understanding.json"
 MAX_CHARS = 240
-MAX_BOUNDARY_CHARS = 1000
+MAX_BOUNDARY_CHARS = 1600
+MAX_BOUNDARY_GROUPS = 40
 _ATTEMPTS = {}
 
 INSTRUCTION = """阅读当前人设、本人已确认的要求，以及逐条读完完整原文后得到的表达反馈解读。每条解读保留原来源id与适用范围，新增、补充和撤回按原意合并。
@@ -193,7 +194,7 @@ def _wording_text(data):
         Compact scoped wording boundaries, or None for an invalid structure.
     """
     groups = data.get("wording_boundaries")
-    if not isinstance(groups, list) or len(groups) > 32:
+    if not isinstance(groups, list) or len(groups) > MAX_BOUNDARY_GROUPS:
         return None
     lines = []
     for group in groups:
@@ -1124,6 +1125,71 @@ async def prepare(store, provider, now=None, *, semantic_url=None):
             and len(data["meaning"].strip()) <= MAX_CHARS
             and _boundaries_complete(data, boundary_sources, persona, rules)
         ):
+            try:
+                groups = data.get("wording_boundaries") if isinstance(data, dict) else []
+                refs = []
+                if isinstance(groups, list):
+                    for group in groups:
+                        if isinstance(group, dict) and isinstance(group.get("source_refs"), list):
+                            refs.extend(group["source_refs"])
+                inactive = data.get("inactive_wording") if isinstance(data, dict) else []
+                if isinstance(inactive, list):
+                    refs.extend(
+                        item.get("source_ref")
+                        for item in inactive
+                        if isinstance(item, dict)
+                    )
+                missing = sorted(set(boundary_sources) - set(refs))
+                dup = sorted(
+                    {ref for ref in refs if refs.count(ref) > 1}
+                )
+                bad = sorted(
+                    {ref for ref in refs if ref not in boundary_sources},
+                    key=str,
+                )
+                _render_lines, _invalid_groups = [], []
+                if isinstance(groups, list):
+                    for _gi, _g in enumerate(groups):
+                        if not isinstance(_g, dict):
+                            _invalid_groups.append((_gi, "not_dict"))
+                            continue
+                        _terms = _g.get("terms")
+                        _scope = _g.get("scope")
+                        if (
+                            not isinstance(_terms, list)
+                            or not 1 <= len(_terms) <= 64
+                            or any(
+                                not isinstance(_t, str) or not 0 < len(_t.strip()) <= 40
+                                for _t in _terms
+                            )
+                            or not isinstance(_scope, str)
+                            or not 0 < len(_scope.strip()) <= 80
+                        ):
+                            _invalid_groups.append((_gi, "field_limit"))
+                            continue
+                        _render_lines.append(
+                            "/".join(dict.fromkeys(_t.strip() for _t in _terms))
+                            + "：" + _scope.strip()
+                        )
+                LOG.warning(
+                    "表达理解结构详情：missing=%d %s dup=%d %s bad=%d %s"
+                    " meaning_ok=%s wording_ok=%s complete=%s groups=%d inactive=%d refs=%d"
+                    " rendered_len=%d invalid_groups=%s",
+                    len(missing), missing[:8], len(dup), dup[:8],
+                    len(bad), [str(x) for x in bad[:8]],
+                    isinstance(data, dict) and isinstance(data.get("meaning"), str)
+                    and len(data["meaning"].strip()) <= MAX_CHARS,
+                    _wording_text(data) is not None if isinstance(data, dict) else False,
+                    _boundaries_complete(data, boundary_sources, persona, rules)
+                    if isinstance(data, dict) else False,
+                    len(groups) if isinstance(groups, list) else -1,
+                    len(inactive) if isinstance(inactive, list) else -1,
+                    len(refs),
+                    len("\n".join(_render_lines)),
+                    _invalid_groups[:8],
+                )
+            except Exception as exc:  # noqa: BLE001
+                LOG.warning("表达理解结构详情不可用：%s", type(exc).__name__)
             _note_failure(now, failure_basis)
             LOG.warning("表达理解失败①：返回结构不合规（来源%d 规则%d）", len(boundary_sources), len(rules))
             return False
