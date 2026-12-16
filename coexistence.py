@@ -404,9 +404,7 @@ async def prepare(plugin, event, req, owner, selected=None):
             LOG.exception("Native busy state unavailable")
     for note in notes:
         if note:
-            req.system_prompt = (
-                str(getattr(req, "system_prompt", "") or "") + "\n\n" + str(note)
-            )
+            plugin._append(req, str(note))
     return state
 
 

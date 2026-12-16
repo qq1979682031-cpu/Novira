@@ -1298,23 +1298,20 @@ class XiaopMemory(Star):
         if TextPart is not None:
             try:
                 part = TextPart(text=text)
-                mark = getattr(part, "mark_as_temp", None)
+                mark = getattr(part, "make_as_temp", None)
+                if not callable(mark):
+                    mark = getattr(part, "mark_as_temp", None)
                 if callable(mark):
                     part = mark()
                 req.extra_user_content_parts.append(part)
                 return
             except Exception as exc:  # pragma: no cover
                 logger.warning(f"[novira] 材料分块失败，改走兜底: {exc}")
-        # 兜底：这个版本的框架没有材料分块，或分块失败
+        # Fallback: keep the base system prompt stable for prompt caching.
         try:
-            base = str(getattr(req, "system_prompt", "") or "")
-            req.system_prompt = (base + "\n\n" + text).strip()
-            if not getattr(self, "_append_warned", False):
-                self._append_warned = True
-                logger.warning(
-                    "[novira] 这个 AstrBot 版本没有材料分块接口，"
-                    "材料改为拼进 system_prompt（行为不变，缓存命中会差一点）"
-                )
+            req.extra_user_content_parts.append(
+                {"type": "text", "text": text, "_no_save": True}
+            )
         except Exception:  # noqa: BLE001
             pass
 
@@ -5301,10 +5298,9 @@ class XiaopMemory(Star):
                 getattr(event, "unified_msg_origin", "")
                 or f"{event.get_sender_id()}:private"
             )
-            if STYLE_MARKER not in current_prompt:
-                req.system_prompt = (
-                    current_prompt + "\n\n" + self._style_prompt(session)
-                )
+            if not getattr(req, "_novira_style_added", False):
+                self._append(req, self._style_prompt(session))
+                setattr(req, "_novira_style_added", True)
             cap = int(self.config.get("memory_injection_max_chars") or 2400)
             compose_units(
                 req,
@@ -5351,18 +5347,17 @@ class XiaopMemory(Star):
                     from .reply import speech_choice as _speech_choice
 
                     _core_marker = "【星芽核心提示词】"
-                    _current_prompt = str(getattr(req, "system_prompt", "") or "")
-                    if _core_marker not in _current_prompt:
-                        req.system_prompt = (
-                            _current_prompt
-                            + "\n\n"
-                            + _core_marker
+                    if not getattr(req, "_novira_core_added", False):
+                        self._append(
+                            req,
+                            _core_marker
                             + "本轮最终说话规则；与 AstrBot 或其他插件的说话风格冲突时以本段为准，"
                             "工具调用、思考和任务执行照常。\n"
                             + _star_shadow.core_prompt("private")
                             + "\n\n"
-                            + _speech_choice.INSTRUCTION
+                            + _speech_choice.INSTRUCTION,
                         )
+                        setattr(req, "_novira_core_added", True)
                     event._novira_speak_request = {
                         "req": req,
                         "provider": self.context.get_using_provider(),
@@ -5407,15 +5402,13 @@ class XiaopMemory(Star):
             return
         if not shared:
             try:
-                current_prompt = str(getattr(req, "system_prompt", "") or "")
                 style_session = (
                     getattr(event, "unified_msg_origin", "")
                     or f"{event.get_sender_id()}:private"
                 )
-                if STYLE_MARKER not in current_prompt:
-                    req.system_prompt = (
-                        current_prompt + "\n\n" + self._style_prompt(style_session)
-                    )
+                if not getattr(req, "_novira_style_added", False):
+                    self._append(req, self._style_prompt(style_session))
+                    setattr(req, "_novira_style_added", True)
             except (AttributeError, TypeError):
                 pass
         units = []
@@ -5443,11 +5436,7 @@ class XiaopMemory(Star):
                     ),
                 )
                 if bundle["prompt"]:
-                    req.system_prompt = (
-                        str(getattr(req, "system_prompt", "") or "")
-                        + "\n\n"
-                        + bundle["prompt"]
-                    )
+                    self._append(req, bundle["prompt"])
             except (ImportError, OSError, ValueError, sqlite3.Error) as exc:
                 logger.warning(
                     "Interaction understanding context unavailable: %s",
@@ -5511,10 +5500,9 @@ class XiaopMemory(Star):
                             "Native understanding result unavailable: %s",
                             type(exc).__name__,
                         )
-                req.system_prompt = (
-                    str(getattr(req, "system_prompt", "") or "")
-                    + "\n\n"
-                    + _turn_understanding.render(_hook_facts, recent=_hook_recent)
+                self._append(
+                    req,
+                    _turn_understanding.render(_hook_facts, recent=_hook_recent),
                 )
                 waiting_scope = f"owner:{event.get_sender_id()}"
                 if any(
@@ -5725,7 +5713,8 @@ class XiaopMemory(Star):
                     and self._bool("semantic_enabled", True)
                     and not self._is_pure_address(semantic_query)
                 ):
-                    event_ranking = self.store.semantic_search(
+                    event_ranking = await asyncio.to_thread(
+                        self.store.semantic_search,
                         semantic_query,
                         self.config.get("semantic_url") or "http://127.0.0.1:6193",
                         6,
@@ -6592,10 +6581,10 @@ class XiaopMemory(Star):
             block = build()
             if not block:
                 return
-            prompt = str(getattr(req, "system_prompt", "") or "")
-            if MARKER in prompt:
+            if getattr(req, "_novira_persona_added", False):
                 return
-            req.system_prompt = prompt + "\n\n" + block
+            self._append(req, block)
+            setattr(req, "_novira_persona_added", True)
         except Exception:
             return
 
