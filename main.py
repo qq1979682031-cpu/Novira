@@ -355,6 +355,12 @@ _LLM_TOOL_SPECS = [
         "这段时间里主动消息和追问都会停；到点自动恢复。",
     ),
     (
+        "schedule_private_followup",
+        [{"name": "opening", "type": "string", "description": "去私聊后准备说的第一句，按当前理解、关系和人设自然写"}],
+        "在群里决定稍后去私聊主人时，先调用本工具排程；opening 写你私聊要说的第一句。"
+        "只有排程成功，才可以在群里说“我这就去私聊找你”。没有私聊会话时不要承诺。",
+    ),
+    (
         "send_meme",
         [{"name": "query", "type": "string", "description": "挑表情时描述想表达的意思；已知 image_id 也可直接填它"},
          {"name": "category", "type": "string", "description": "可选的表情分类"},
@@ -2938,6 +2944,43 @@ class XiaopMemory(Star):
             return umo
         except (OSError, ValueError, TypeError, AttributeError):
             return ""
+
+    async def schedule_private_followup(self, event, opening: str) -> str:
+        """在群里决定稍后去私聊主人时，先排程真实的私聊跟进。
+
+        Args:
+            opening(string): 去私聊后准备说的第一句，由当前理解和关系决定。
+        """
+        try:
+            if event.is_private_chat():
+                return "这是群聊里转私聊时用的。"
+            if not self._bool("followup_enabled", True):
+                return "私聊跟进已关闭，不要承诺去私聊。"
+            if not self._owner_private_umo(event):
+                return "现在没有可用的主人私聊会话，不要承诺去私聊。"
+            text = str(opening or "").strip()
+            if not text or len(text) > 300:
+                return "还没想好私聊第一句，先别排程，也别承诺。"
+            from . import followup as _fu
+
+            item = _fu.enqueue(
+                self._owner_private_umo(event),
+                text,
+                source=str(getattr(event, "message_str", "") or "")[:160],
+                at=time.time() + 3,
+            )
+            event._novira_followup_queued = str(item.get("id") or "")
+            logger.info("[xiaop_memory] 核心排程私聊跟进：%s", text[:40])
+            return (
+                "已排程私聊跟进，私聊第一句：%s。可以在群里自然说“我这就去私聊找你”。"
+                % text[:80]
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "[xiaop_memory] schedule_private_followup failed: %s",
+                type(exc).__name__,
+            )
+            return "排程失败，先不要承诺去私聊。"
 
     async def _followup_loop(self):
         await asyncio.sleep(3)
@@ -8533,6 +8576,7 @@ class XiaopMemory(Star):
                         "xiaop_list_references",
                         "speak_aloud",
                         "mark_busy",
+                        "schedule_private_followup",
                         "send_meme",
                         "save_meme",
                         "meme_check",
@@ -8747,39 +8791,23 @@ class XiaopMemory(Star):
                 )
                 result["bubbles"] = [{"text": result["text"], "delay": 0}]
 
-            # A group promise to come to private chat must be backed by a real
-            # delivery. If we can queue it, keep the sentence; otherwise rewrite
-            # it so she does not end up promising something that never happens.
+            # A group promise to come to private chat must have an action
+            # receipt. The action is proposed and queued by the core tool
+            # schedule_private_followup; this guard only rejects unsupported
+            # claims and never turns a phrase into an action by itself.
             try:
                 if group_id:
                     from . import followup as _fu
 
                     _promise = _fu.find_promise(result.get("text") or "")
-                    if _promise:
-                        _queued = ""
-                        if self._bool("followup_enabled", True):
-                            _umo = self._owner_private_umo(event)
-                            if _umo:
-                                _item = _fu.enqueue(
-                                    _umo,
-                                    str(self.config.get("followup_text") or "我来了。"),
-                                    source=str(result.get("text") or "")[:160],
-                                    at=time.time() + 3,
-                                )
-                                _queued = str(_item.get("id") or "")
-                        if not _queued:
-                            _fixed = _fu.remove_promises(result.get("text") or "")
-                            result["text"] = _fixed or "好，我知道啦。"
-                            result["bubbles"] = []
-                            logger.info(
-                                "[xiaop_memory] 空口说要去私聊，已改口：%s",
-                                _promise[:40],
-                            )
-                        else:
-                            logger.info(
-                                "[xiaop_memory] 已排程私聊跟进：%s",
-                                _promise[:40],
-                            )
+                    if _promise and not getattr(event, "_novira_followup_queued", ""):
+                        _fixed = _fu.remove_promises(result.get("text") or "")
+                        result["text"] = _fixed or "好，我知道啦。"
+                        result["bubbles"] = []
+                        logger.info(
+                            "[xiaop_memory] 没有私聊行动回执，已改口：%s",
+                            _promise[:40],
+                        )
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "[xiaop_memory] followup guard failed: %s",

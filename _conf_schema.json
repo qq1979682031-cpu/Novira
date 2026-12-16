@@ -594,10 +594,5 @@
     "type": "bool",
     "description": "群聊里承诺去私聊时，真的发一条私聊；做不到就改口",
     "default": true
-  },
-  "followup_text": {
-    "type": "string",
-    "description": "私聊跟进时先说的第一句",
-    "default": "我来了。"
   }
 }
