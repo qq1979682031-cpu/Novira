@@ -1313,6 +1313,22 @@ async def reply(
         _scene_unit = _scene.unit_for(store, "group" if kind == "group" else "private")
         if _scene_unit:
             candidates.append(_scene_unit)
+        if kind == "group":
+            try:
+                from identity_who import owner_label_group as _org
+
+                _gl = _org()
+                if _gl:
+                    candidates.append(
+                        {
+                            "kind": "scene",
+                            "id": "scene:group_owner_label",
+                            "text": "【这个场景的规矩】\n· 群里叫他「%s」\n"
+                            "这些是他亲口交代的，按这个来。" % _gl,
+                        }
+                    )
+            except Exception:
+                pass
         if ((event_meta or {}).get("group_record_enabled")
                 and event_meta.get("session_kind") == kind
                 and selection_conf.get("inject_recall", True)):

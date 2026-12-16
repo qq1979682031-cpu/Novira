@@ -10257,12 +10257,18 @@ class XiaopMemory(Star):
         """这一句是谁说的：本人用称呼，别人用他的昵称，取不到就「对方」。"""
         try:
             sender = str(event.get_sender_id() or "")
+            _group_label = self.config.get("owner_label_group", "")
             if sender and sender == _owner_id():
                 label = ""
                 try:
-                    from .identity_who import owner_label as _ol
+                    if not event.is_private_chat():
+                        from .identity_who import owner_label_group as _olg
 
-                    label = _ol()
+                        label = _olg()
+                    else:
+                        from .identity_who import owner_label as _ol
+
+                        label = _ol()
                 except Exception:  # noqa: BLE001
                     label = ""
                 if not label or label == "对方":

@@ -274,6 +274,12 @@ def owner_label() -> str:
     return _label_from_persona()
 
 
+def owner_label_group() -> str:
+    """Group-scene address, falling back to the private label for old installs."""
+    value = str(_load_config().get("owner_label_group") or "").strip()
+    return value or owner_label()
+
+
 _NEGATED_CALL = re.compile(
     r"(?:不是|没|别|不要|不用|谁|哪|是不是|谁说|凭什么)"
     r"[^，。！？\n]{0,6}(?:叫我|喊我|称呼我|管我叫)"

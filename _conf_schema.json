@@ -432,6 +432,12 @@
     "default": "",
     "description": "她怎么称呼本人（如「主人」「你」）。留空按「对方」处理。"
   },
+  "owner_label_group": {
+    "type": "string",
+    "description": "群聊里怎么称呼本人",
+    "hint": "私聊和群聊可以分开；留空跟随私聊称呼。",
+    "default": ""
+  },
   "draw_enabled": {
     "type": "bool",
     "default": true,

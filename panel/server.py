@@ -2836,6 +2836,13 @@ SETTINGS_CATEGORIES = [
                 note="比如「你」或「你」。留空就按「对方」处理，人设里写了称呼会盖过这里。",
                 allow_empty=True,
             ),
+            _s(
+                "plugin",
+                "owner_label_group",
+                "群聊里怎么称呼本人",
+                note="私聊和群聊可以分开；留空跟随上面的称呼。群聊优先使用这里的叫法。",
+                allow_empty=True,
+            ),
         ],
     },
     {
