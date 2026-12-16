@@ -698,6 +698,7 @@ class XiaopMemory(Star):
         if self._bool("enabled", True):
             self._proactive_task = asyncio.create_task(self._proactive_loop())
             self._diary_task = asyncio.create_task(self._diary_loop())
+            self._followup_task = asyncio.create_task(self._followup_loop())
         if self._bool("enabled", True):
             self._reply_shadow_task = asyncio.create_task(self._reply_shadow_loop())
         if self._bool("enabled", True):
@@ -2920,6 +2921,72 @@ class XiaopMemory(Star):
             await asyncio.sleep(
                 max(30, int(load_live_config().get("tick_seconds", 60)))
             )
+
+    def _owner_private_umo(self, event) -> str:
+        try:
+            owner = str(self.config.get("owner_id") or _owner_id())
+            if not owner or str(event.get_sender_id() or "") != owner:
+                return ""
+            import paths as _p
+
+            data = json.loads((_p.PLUGIN_DATA_DIR / "last_umo.json").read_text(encoding="utf-8"))
+            if time.time() - float(data.get("at") or 0) > 3 * 86400:
+                return ""
+            umo = str(data.get("umo") or "")
+            if ":FriendMessage:" not in umo or not umo.endswith(":" + owner):
+                return ""
+            return umo
+        except (OSError, ValueError, TypeError, AttributeError):
+            return ""
+
+    async def _followup_loop(self):
+        await asyncio.sleep(3)
+        while True:
+            try:
+                if self._bool("enabled", True) and self._bool("followup_enabled", True):
+                    from . import followup as _fu
+
+                    for item in _fu.due(time.time()):
+                        ok = False
+                        try:
+                            ok = bool(
+                                await self.context.send_message(
+                                    str(item.get("umo") or ""),
+                                    MessageChain().message(str(item.get("text") or "")),
+                                )
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            logger.warning(
+                                "[xiaop_memory] private followup send failed: %s",
+                                type(exc).__name__,
+                            )
+                        _fu.finish(str(item.get("id") or ""), ok)
+                        if ok:
+                            try:
+                                owner = str(self.config.get("owner_id") or _owner_id())
+                                if self.history is not None:
+                                    self.history.append(
+                                        owner,
+                                        "assistant",
+                                        str(item.get("text") or ""),
+                                        time.time(),
+                                        {"proactive": True, "umo": str(item.get("umo") or "")},
+                                    )
+                                    self.history.save()
+                            except Exception:
+                                pass
+                            logger.info(
+                                "[xiaop_memory] private followup delivered: %s",
+                                str(item.get("text") or "")[:40],
+                            )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "[xiaop_memory] private followup loop failed: %s",
+                    type(exc).__name__,
+                )
+            await asyncio.sleep(3)
 
     async def _touch_used_memories(self, reply_text: str) -> None:
         """她这句真的用到了哪几条记忆：用到的才算想起，才涨权重。"""
@@ -8679,6 +8746,44 @@ class XiaopMemory(Star):
                     o["message"] for o in _media_state["outcomes"] if o.get("message")
                 )
                 result["bubbles"] = [{"text": result["text"], "delay": 0}]
+
+            # A group promise to come to private chat must be backed by a real
+            # delivery. If we can queue it, keep the sentence; otherwise rewrite
+            # it so she does not end up promising something that never happens.
+            try:
+                if group_id:
+                    from . import followup as _fu
+
+                    _promise = _fu.find_promise(result.get("text") or "")
+                    if _promise:
+                        _queued = ""
+                        if self._bool("followup_enabled", True):
+                            _umo = self._owner_private_umo(event)
+                            if _umo:
+                                _item = _fu.enqueue(
+                                    _umo,
+                                    str(self.config.get("followup_text") or "我来了。"),
+                                    source=str(result.get("text") or "")[:160],
+                                    at=time.time() + 3,
+                                )
+                                _queued = str(_item.get("id") or "")
+                        if not _queued:
+                            _fixed = _fu.remove_promises(result.get("text") or "")
+                            result["text"] = _fixed or "好，我知道啦。"
+                            logger.info(
+                                "[xiaop_memory] 空口说要去私聊，已改口：%s",
+                                _promise[:40],
+                            )
+                        else:
+                            logger.info(
+                                "[xiaop_memory] 已排程私聊跟进：%s",
+                                _promise[:40],
+                            )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "[xiaop_memory] followup guard failed: %s",
+                    type(exc).__name__,
+                )
 
             planned_text = result["text"]
             # Semantic interaction handling owns expression choices in this path.

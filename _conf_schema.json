@@ -589,5 +589,15 @@
     "description": "插件共存 · 提供表情与图片工具分工",
     "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
     "default": "自动"
+  },
+  "followup_enabled": {
+    "type": "bool",
+    "description": "群聊里承诺去私聊时，真的发一条私聊；做不到就改口",
+    "default": true
+  },
+  "followup_text": {
+    "type": "string",
+    "description": "私聊跟进时先说的第一句",
+    "default": "我来了。"
   }
 }
