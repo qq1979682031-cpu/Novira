@@ -5308,6 +5308,7 @@ class XiaopMemory(Star):
             try:
                 if event.is_private_chat() and str(event.get_sender_id()) == _owner_id():
                     from .reply import shadow as _star_shadow
+                    from .reply import speech_choice as _speech_choice
 
                     _core_marker = "【星芽核心提示词】"
                     _current_prompt = str(getattr(req, "system_prompt", "") or "")
@@ -5319,7 +5320,14 @@ class XiaopMemory(Star):
                             + "本轮最终说话规则；与 AstrBot 或其他插件的说话风格冲突时以本段为准，"
                             "工具调用、思考和任务执行照常。\n"
                             + _star_shadow.core_prompt("private")
+                            + "\n\n"
+                            + _speech_choice.INSTRUCTION
                         )
+                    event._novira_speak_request = {
+                        "req": req,
+                        "provider": self.context.get_using_provider(),
+                        "has_tools": bool(getattr(req, "func_tool", None)),
+                    }
             except (AttributeError, ImportError, OSError, TypeError, ValueError):
                 pass
         if _co.custom(self.config):
@@ -7065,9 +7073,51 @@ class XiaopMemory(Star):
         except Exception:
             pass
 
+    async def _retry_shared_speech(self, event, reason: str, fallback: str) -> str:
+        """One automatic regeneration for a speaker that exposes a simple provider request."""
+        try:
+            ctx = getattr(event, "_novira_speak_request", None)
+            if not isinstance(ctx, dict):
+                return fallback
+            if ctx.get("has_tools"):
+                return fallback
+            provider = ctx.get("provider")
+            req = ctx.get("req")
+            if provider is None or req is None:
+                return fallback
+            prompt = str(getattr(req, "prompt", "") or "")
+            if not prompt:
+                return fallback
+            correction = (
+                "刚才生成的最终回复有问题："
+                + reason
+                + "。请只重新输出这一轮最终要发的话，不要解释原因，不要输出分析，不要重复旧问题。"
+            )
+            contexts = list(getattr(req, "contexts", ()) or [])
+            resp = await asyncio.wait_for(
+                provider.text_chat(
+                    prompt=prompt + "\n\n" + correction,
+                    contexts=contexts,
+                    system_prompt=str(getattr(req, "system_prompt", "") or ""),
+                ),
+                timeout=15,
+            )
+            candidate = str(getattr(resp, "completion_text", "") or "").strip()
+            if not candidate:
+                return fallback
+            from .style_guard import drop_terms, guard_response
+
+            safe, _action, _hits = guard_response(candidate)
+            if safe is None:
+                return fallback
+            safe = drop_terms(safe)
+            return safe.strip() or fallback
+        except Exception:
+            return fallback
+
     @filter.on_decorating_result()
     async def guard_shared_speaker_result(self, event: AstrMessageEvent):
-        """Run the shared deterministic speech guard for non-star speakers."""
+        """Run the shared speech guard for non-star final speakers."""
         try:
             if not self._bool("enabled", True):
                 return
@@ -7086,30 +7136,40 @@ class XiaopMemory(Star):
             if not all(isinstance(component, Plain) for component in result.chain):
                 return
             text = "".join(str(component.text or "") for component in result.chain)
-            guarded, _action, _hits = guard_response(text)
+            guarded, action, _hits = guard_response(text)
+            failure = ""
             if guarded is None:
-                event.clear_result()
-                return
-            guarded = drop_terms(guarded)
-            if not guarded.strip():
-                event.clear_result()
-                return
+                failure = "套话或模板句"
+                guarded = ""
+            else:
+                trimmed = drop_terms(guarded)
+                if trimmed != guarded:
+                    failure = "明确禁词"
+                if action != "unchanged":
+                    failure = failure or "套话或模板句"
+                guarded = trimmed
+
             try:
                 from .reply.pipeline import claim_guard
 
                 provider = self.context.get_using_provider()
-                if provider is not None:
+                if provider is not None and guarded.strip():
                     turns = self.history.turns(str(event.get_sender_id()), 6)
                     receipts = getattr(event, "_novira_tool_receipts", {}) or {}
-                    guarded, _claims = await claim_guard(
+                    guarded, claims = await claim_guard(
                         guarded,
                         receipts,
                         provider,
                         str(getattr(event, "message_str", "") or ""),
                         turns,
                     )
+                    if claims:
+                        failure = failure or "动作声明没有实际回执"
             except Exception:
                 pass
+
+            if failure:
+                guarded = await self._retry_shared_speech(event, failure, guarded)
             if not str(guarded or "").strip():
                 event.clear_result()
                 return
