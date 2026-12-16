@@ -77,7 +77,7 @@ except (OSError, ValueError):
 _explicit_db = str(_plugin_values.get("db_path") or "").strip()
 MEMORY_DB = _pick(
     "memory_db",
-    ("XIAOP_MEMORY_DB",),
+    ("NOVIRA_MEMORY_DB",),
     Path(_explicit_db).expanduser() if _explicit_db else DATA_DIR / "memory.db",
 )
 PERSONA_DB = _pick(
