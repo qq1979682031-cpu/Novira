@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 LOG = logger
 MODES = ("完整模式", "自由组合", "插件共存")
+FINAL_OPTIONS = ("自动", "星芽", "AstrBot Agent")
 # The schema, panel and routing use the same keys and defaults.
 OPTIONS = {
     "history": (
@@ -78,6 +79,17 @@ def custom(config):
 
 def external(config):
     return config.get("coexist_mode") == MODES[2]
+
+
+def final_speaker(config, private=True):
+    """Return the configured final speaker, preserving legacy mode defaults."""
+    key = "final_speaker_private" if private else "final_speaker_group"
+    raw = str(config.get(key) or "自动").strip()
+    if raw in ("星芽", "star"):
+        return "star"
+    if raw in ("AstrBot Agent", "astrbot", "agent"):
+        return "agent"
+    return "agent" if external(config) else "star"
 
 
 def uses(config, part):

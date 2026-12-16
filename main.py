@@ -6867,7 +6867,9 @@ class XiaopMemory(Star):
     async def _read_room(self, events):
         from .reply.group_judge import process
 
-        if self._bool("enabled", True) and not _co.external(self.config):
+        if self._bool("enabled", True) and _co.final_speaker(
+            self.config, False
+        ) == "star":
             await process(self, events)
 
     def _group_names(self) -> list[str]:
@@ -7320,8 +7322,13 @@ class XiaopMemory(Star):
         from .reply.turn_queue import ReadingQueue
 
         cfg = load_config()
-        if _co.external(self.config):
-            if self._bool("enabled", True):
+        _final_speaker_private = self.config.get("final_speaker_private", "自动")
+        _final_speaker_group = self.config.get("final_speaker_group", "自动")
+        final_speaker = _co.final_speaker(
+            self.config, bool(event.is_private_chat())
+        )
+        if final_speaker == "agent":
+            if _co.external(self.config) and self._bool("enabled", True):
                 try:
                     if await self._shared_energy_sleep_gate(
                         event, str(event.message_str or "")
