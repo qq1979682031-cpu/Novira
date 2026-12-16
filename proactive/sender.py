@@ -8,15 +8,16 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
+_DATA = Path(__import__("paths").PLUGIN_DATA_DIR)
 
 
 class ShadowSender:
     def __init__(self, log_path: Path | str | None = None, send_enabled: bool = False) -> None:
         if log_path:
             target = Path(log_path)
-            self.log_path = target if target.is_absolute() else HERE / target
+            self.log_path = target if target.is_absolute() else _DATA / target
         else:
-            self.log_path = HERE / "shadow_log.jsonl"
+            self.log_path = _DATA / "proactive_shadow_log.jsonl"
         # Disable delivery regardless of incoming configuration.
         self.send_enabled = bool(send_enabled) and False
 

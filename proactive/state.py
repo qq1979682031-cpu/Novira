@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_PATH = HERE / "shadow_state.json"
+DEFAULT_PATH = Path(__import__("paths").PLUGIN_DATA_DIR) / "proactive_shadow_state.json"
 
 
 class ShadowState:

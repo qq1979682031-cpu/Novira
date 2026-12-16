@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-STATE_PATH = HERE / "voice_state.json"
+STATE_PATH = Path(__import__("paths").PLUGIN_DATA_DIR) / "voice_state.json"
 
 # 和 local_tts 的 voice_keywords 对齐，再加用户明确点的几个
 TRIGGERS = (
@@ -36,9 +36,10 @@ def _cfg() -> dict:
     import json
 
     try:
+        import paths as _paths
+
         return json.loads(
-            (Path(__file__).resolve().parent.parent.parent.parent
-             / "plugin_data" / __import__("paths").PLUGIN_NAME / "voice_config.json").read_text(
+            (Path(_paths.PLUGIN_DATA_DIR) / "voice_config.json").read_text(
                 encoding="utf-8-sig"
             )
         )

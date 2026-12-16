@@ -15,8 +15,9 @@ from .runner import _affinity_stage, _kv_json, _promise_warm, _connect, collect
 from .scorer import score
 from .state import ShadowState
 
-LIVE_STATE = HERE / "live_state.json"
-LIVE_LOG = HERE / "live_log.jsonl"
+_DATA = Path(__import__("paths").PLUGIN_DATA_DIR)
+LIVE_STATE = _DATA / "proactive_live_state.json"
+LIVE_LOG = _DATA / "proactive_live_log.jsonl"
 
 Generate = Callable[[dict[str, Any], dict[str, Any]], Awaitable[str]]
 Send = Callable[[str, str], Awaitable[bool]]
@@ -26,7 +27,7 @@ def _state(config: dict[str, Any]) -> ShadowState:
     path = config.get("live_state_path") or LIVE_STATE
     target = Path(path)
     if not target.is_absolute():
-        target = HERE / target
+        target = _DATA / target
     st = ShadowState(target)
     st.load()
     return st
@@ -36,7 +37,7 @@ def _log(entry: dict[str, Any], config: dict[str, Any]) -> None:
     path = config.get("live_log_path") or LIVE_LOG
     target = Path(path)
     if not target.is_absolute():
-        target = HERE / target
+        target = _DATA / target
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -72,7 +73,7 @@ def recent_sent(config: dict[str, Any], limit: int = 3) -> list[str]:
     path = config.get("live_log_path") or LIVE_LOG
     target = Path(path)
     if not target.is_absolute():
-        target = HERE / target
+        target = _DATA / target
     out: list[str] = []
     try:
         lines = target.read_text(encoding="utf-8").splitlines()

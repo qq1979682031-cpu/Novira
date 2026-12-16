@@ -924,11 +924,14 @@ async def reply(
     merged_hits: list[tuple[int, str]] = []
     seen_hits: set[str] = set()
     semantic_scores: dict[int, float] = {}
-    for mid, item in (
-        semantic(store, query, top_k=top_k, scores=semantic_scores)
+    semantic_hits = (
+        await asyncio.to_thread(
+            semantic, store, query, top_k=top_k, scores=semantic_scores
+        )
         if recall_enabled
         else []
-    ):
+    )
+    for mid, item in semantic_hits:
         if item and item not in seen_hits:
             seen_hits.add(item)
             merged_hits.append((mid, item))

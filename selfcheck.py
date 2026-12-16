@@ -41,7 +41,7 @@ import novira_health as health
 
 DB = str(paths.MEMORY_DB)
 TRACE_HINT = Path(DB).with_name("memory_injection_trace.jsonl")
-SKIPS = HERE / "unit_skips.jsonl"
+SKIPS = Path(paths.PLUGIN_DATA_DIR) / "unit_skips.jsonl"
 REPORT = Path(paths.PLUGIN_DATA_DIR) / "selfcheck.json"
 
 # 必须有数据的模块（缺一个就是"功能没接上"）
