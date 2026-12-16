@@ -697,6 +697,7 @@ class XiaopMemory(Star):
             self._waiting_task = asyncio.create_task(self._waiting_loop())
         if self._bool("enabled", True):
             self._proactive_task = asyncio.create_task(self._proactive_loop())
+            self._diary_task = asyncio.create_task(self._diary_loop())
         if self._bool("enabled", True):
             self._reply_shadow_task = asyncio.create_task(self._reply_shadow_loop())
         if self._bool("enabled", True):
@@ -2864,6 +2865,45 @@ class XiaopMemory(Star):
                 logger.info(f"[novira] reply shadow recorded: {text[:40]}")
         finally:
             db.close()
+
+    async def _diary_loop(self):
+        """Write the optional nightly diary inside the plugin itself."""
+        from zoneinfo import ZoneInfo
+
+        while True:
+            try:
+                from . import diary_auto
+
+                cfg = diary_auto.load_config()
+                if cfg.get("enabled", True):
+                    now = datetime.datetime.now(ZoneInfo("Asia/Shanghai"))
+                    at = str(cfg.get("at") or "23:30")
+                    try:
+                        hour, minute = (
+                            int(part) for part in at.split(":", 1)
+                        )
+                        target = datetime.time(hour, minute)
+                    except (TypeError, ValueError):
+                        target = datetime.time(23, 30)
+                    if now.time() >= target:
+                        day = now.date().isoformat()
+                        if getattr(self, "_diary_last_day", "") != day:
+                            self._diary_last_day = day
+                            result = await asyncio.to_thread(
+                                diary_auto.run_for_day, now.date(), now=now
+                            )
+                            logger.info(
+                                "[novira] diary auto: %s",
+                                (result or {}).get("status", "done"),
+                            )
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "[novira] diary loop failed: %s", type(exc).__name__
+                )
+                await asyncio.sleep(60)
 
     async def _proactive_loop(self):
         """Run periodic contact decisions using the active delivery settings."""

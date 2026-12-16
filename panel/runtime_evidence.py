@@ -104,30 +104,11 @@ def ability_result(key, title, rows, field, error_field, now):
 
 
 def diary_task(now):
-    """Inspect the actual Windows task registration, never start or modify it."""
-    if os.name != "nt":
-        return {"checked": False, "reason": "此环境无法核验 Windows 定时任务。"}
-    if now - _TASK_CACHE["at"] < 30 and _TASK_CACHE["data"] is not None:
-        return _TASK_CACHE["data"]
-    command = (
-        "$ErrorActionPreference='Stop'; "
-        "$t = Get-ScheduledTask -TaskName 'NoviraDiary' -ErrorAction SilentlyContinue; "
-        "if (-not $t) { $t = Get-ScheduledTask -TaskName 'XiaoP-NightlyDiary' -ErrorAction SilentlyContinue }; "
-        "if (-not $t) { $t = Get-ScheduledTask -ErrorAction SilentlyContinue | "
-        "Where-Object { (($_.Actions | ForEach-Object { [string]$_.Execute + ' ' + [string]$_.Arguments }) -join ' ') -match '生成日记|nightly_diary' } | "
-        "Select-Object -First 1 }; "
-        "if (-not $t) { throw 'no diary task' }; "
-        "$i=$t|Get-ScheduledTaskInfo; "
-        "[pscustomobject]@{state=[string]$t.State;last_result=$i.LastTaskResult;last_run=$i.LastRunTime.ToString('o');next_run=$i.NextRunTime.ToString('o');name=[string]$t.TaskName}|ConvertTo-Json -Compress"
-    )
-    try:
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], capture_output=True, timeout=4, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
-        data = json.loads(result.stdout.decode("utf-8-sig")) if result.returncode == 0 else {}
-        data = {"checked": True, **data} if data else {"checked": False, "reason": "未能读取定时任务登记，日记落库记录仍可查看。"}
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        data = {"checked": False, "reason": "定时任务核验未完成，不能确认下次是否会执行。"}
-    _TASK_CACHE.update(at=now, data=data)
-    return data
+    """The nightly diary is now an internal plugin task, not a Windows task."""
+    return {
+        "checked": False,
+        "reason": "自动日记由星芽内部后台任务运行，不需要外部计划任务。",
+    }
 
 
 def collect(db, plugin_dir, data_dir, now=None, check_task=True):

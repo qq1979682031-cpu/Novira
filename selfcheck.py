@@ -447,7 +447,7 @@ def check_diary_schedule() -> dict:
             "name": "日记还在写",
             "state": "fail",
             "detail": "最近两天没有新日记；最后一篇：" + (last or "没有"),
-            "hint": "23:30 的定时任务可能没跑",
+            "hint": "检查日记设置里的时间，以及星芽内部自动任务是否在运行",
         }
     return {
         "name": "日记还在写",

@@ -106,7 +106,8 @@ def build_router(store):
             last=con.execute("SELECT date,status,diary_id FROM diary_schedule_runs WHERE date NOT LIKE 'manual:%' ORDER BY date DESC LIMIT 1").fetchone() if exists else None
         finally:
             con.close()
-        return {'enabled':bool(settings.get('enabled')),'at':'23:30','range':'当天00:00—23:30','last':dict(last) if last else None}
+        at = str(settings.get('at') or '23:30')
+        return {'enabled':bool(settings.get('enabled')),'at':at,'range':'当天00:00—'+at,'last':dict(last) if last else None}
 
     @router.get('/api/search')
     def search(q: str = '', scope: str = 'all', limit: int = 40):

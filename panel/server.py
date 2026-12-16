@@ -3427,9 +3427,10 @@ SETTINGS_CATEGORIES = [
     {
         "key": "diary",
         "title": "日记",
-        "note": "日记由 Windows 计划任务每天 23:30 写，这里只控制怎么用它。",
+        "note": "自动日记由星芽插件内部每天到点写；手动写是额外一篇，两者独立。",
         "items": [
-            _b("diary", "enabled", "每天23:30自动写日记"),
+            _b("diary", "enabled", "启用自动写日记"),
+            _s("diary", "at", "每天写日记时间（HH:MM）", "例：23:30"),
             _i("diary", "max_material_chars", "日记素材字符上限", 1000, 100000),
             _b("plugin", "inject_diary", "兼容工具链路问起时带上日记"),
             _b("plugin", "diary_nudge", "到点提醒她写"),

@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import sqlite3
+import sys
 import threading
 import uuid
 from contextlib import closing
@@ -13,21 +14,13 @@ from zoneinfo import ZoneInfo
 
 
 def diary_paths(db):
-    """日记脚本与配置在哪：环境变量 > 安装器写的 diary_install.json > 插件数据目录。"""
-    env_script = os.environ.get('NEBULA_DIARY_SCRIPT') or ''
-    env_config = os.environ.get('NEBULA_DIARY_CONFIG') or ''
+    """用插件自己的内部写日记模块；保留第二个返回值给旧设置页读取。"""
     _plugin_root = Path(__file__).resolve().parent.parent
-    _legacy_data = (
-        _plugin_root.parents[2] / "data" / "plugin_data" / _plugin_root.name / "diary"
-    )
-    pointer = {}
-    try:
-        pointer = json.loads((Path(db).parent / 'diary_install.json').read_text(encoding='utf-8-sig'))
-    except (OSError, ValueError):
-        pointer = {}
-    script = env_script or str(pointer.get('script') or '') or str(_legacy_data / 'nightly_diary.py')
-    config = env_config or str(pointer.get('config') or '') or str(_legacy_data / 'runtime_config.json')
-    return Path(script), Path(config)
+    if str(_plugin_root) not in sys.path:
+        sys.path.insert(0, str(_plugin_root))
+    import diary_auto
+
+    return Path(diary_auto.__file__), Path(diary_auto.config_path())
 
 
 class ManualDiary:
@@ -74,15 +67,13 @@ class ManualDiary:
 
     def _run(self, request_id):
         try:
-            script, config_path = diary_paths(self.db)
-            spec = importlib.util.spec_from_file_location('xiaop_manual_diary_writer', script)
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            config = json.loads(config_path.read_text(encoding='utf-8-sig'))
-            if Path(config['memory_db']).resolve() != Path(self.db).resolve():
-                raise ValueError('diary_database_mismatch')
+            _plugin_root = Path(__file__).resolve().parent.parent
+            if str(_plugin_root) not in sys.path:
+                sys.path.insert(0, str(_plugin_root))
+            import diary_auto
+
             now = datetime.now(ZoneInfo('Asia/Shanghai'))
-            module.run(config, now.date(), now=now, manual_id=request_id)
+            diary_auto.run_for_day(now.date(), now=now, manual_id=request_id)
         except Exception as exc:
             # Only a still-queued job can be classified as not sent.
             with closing(sqlite3.connect(self.db, timeout=15)) as c, c:
