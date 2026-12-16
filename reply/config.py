@@ -18,6 +18,8 @@ DEFAULTS: dict[str, Any] = {
     "enabled": False,
     "reply_enabled": True,
     "unified_speech": True,
+    "unified_speech_agent": True,
+    "unified_speech_exclude": "",
     "allow_users": [],
     "group_reply_enabled": False,
     "group_allow": [],

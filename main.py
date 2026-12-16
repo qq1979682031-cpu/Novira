@@ -5422,7 +5422,7 @@ class XiaopMemory(Star):
         if getattr(event, "_novira_reply_owner", "") == "plugin":
             self._hook_diag(stage="skip", why="plugin_owned")
             return
-        if self._bool("enabled", True) and self._unified_speech_enabled():
+        if self._bool("enabled", True) and self._unified_speech_receives(req):
             try:
                 if event.is_private_chat() and str(event.get_sender_id()) == _owner_id():
                     from .reply import shadow as _star_shadow
@@ -7093,6 +7093,29 @@ class XiaopMemory(Star):
             from reply.config import load_config as _load_reply_config
 
             return bool(_load_reply_config().get("unified_speech", True))
+        except Exception:
+            return True
+
+    def _unified_speech_receives(self, req) -> bool:
+        """Whether this request should receive the shared speech prompts."""
+        if not self._unified_speech_enabled():
+            return False
+        try:
+            from reply.config import load_config as _load_reply_config
+
+            cfg = _load_reply_config()
+            plugin_id = str(getattr(req, "_plugin_id", "") or "")
+            if not plugin_id and not bool(cfg.get("unified_speech_agent", True)):
+                return False
+            raw = str(cfg.get("unified_speech_exclude") or "")
+            excluded = {
+                part.strip()
+                for part in __import__("re").split(r"[,，\s]+", raw)
+                if part.strip()
+            }
+            if excluded and (plugin_id in excluded or "agent" in excluded and not plugin_id):
+                return False
+            return True
         except Exception:
             return True
 

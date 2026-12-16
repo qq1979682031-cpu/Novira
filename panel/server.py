@@ -3273,6 +3273,18 @@ SETTINGS_CATEGORIES = [
                 "unified_speech",
                 "统一说话层（所有最终说话者共用星芽规则）",
             ),
+            _b(
+                "reply",
+                "unified_speech_agent",
+                "AstrBot Agent 接收统一说话层",
+                "关闭后 Agent 不接收星芽核心提示词和共享材料，星芽自己的回复不受影响。",
+            ),
+            _s(
+                "reply",
+                "unified_speech_exclude",
+                "不接收统一说话层的插件 ID（逗号分隔，留空都不排除）",
+                "按 AstrBot ProviderRequest 的插件 ID 匹配；普通 AstrBot Agent 可用上面的单独开关控制。",
+            ),
             _b("reply", "group_reply_enabled", "群里也回（被 @ 或叫名字时）"),
             _i("reply", "max_bubbles_private", "私聊最多分几条", 1, 6),
             _i("reply", "max_bubbles_group", "群聊最多分几条", 1, 6),
