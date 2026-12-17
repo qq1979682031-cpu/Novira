@@ -1,8 +1,16 @@
 {
   "product": "星芽 · Novira",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "updated": "2026-12-16",
   "entries": [
+    {
+      "title": "v1.4.8",
+      "date": "2026-12-18",
+      "items": [
+        "修复 1.4.7 引入的导入错误：waiting_affect 的路径缺少 Path 别名、main 读取 reply_config 时的运算符优先级错误；1.4.7 请升级到 1.4.8。",
+        "包含 1.4.7 的全部更新。"
+      ]
+    },
     {
       "title": "v1.4.7",
       "date": "2026-12-18",

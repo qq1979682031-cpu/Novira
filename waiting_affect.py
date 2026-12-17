@@ -21,7 +21,7 @@ import paths as _paths
 
 TZ = datetime.timezone(datetime.timedelta(hours=8))
 
-LIVE_CONFIG = str(Path(_paths.PLUGIN_DATA_DIR) / "live_config.json")
+LIVE_CONFIG = str(_Path(_paths.PLUGIN_DATA_DIR) / "live_config.json")
 
 
 class WaitingAffect:
@@ -168,7 +168,7 @@ class WaitingAffect:
             ).fetchone()
 
 
-LIVE_CONFIG = str(Path(_paths.PLUGIN_DATA_DIR) / "live_config.json")
+LIVE_CONFIG = str(_Path(_paths.PLUGIN_DATA_DIR) / "live_config.json")
 
 
 def _wait_cfg() -> dict:
