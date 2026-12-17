@@ -4814,7 +4814,23 @@ def _forgetting_overview():
     from collections import Counter
     from forgetting import soft_floor, hard_floor
 
-    nodes = _graph_filtered()["nodes"]
+    con = store._conn()
+    try:
+        rows = con.execute(
+            "SELECT m.id, m.text, m.category, m.kind, m.mem_level, m.group_id, "
+            "m.subject_id, m.confidence, m.importance, m.importance AS base_importance, "
+            "COALESCE(s.repeat_boost, 0) AS repeat_boost, "
+            "COALESCE(s.confirmed_count, 0) AS repeat_count, "
+            "COALESCE(s.effective_importance, m.importance) AS effective_importance, "
+            "m.protected, m.status "
+            "FROM memories m LEFT JOIN memory_repeat_stats s ON s.canonical_id = m.id "
+            "WHERE m.status IN ('active', 'consolidated')"
+        ).fetchall()
+        nodes = [_node_view(dict(row), con=con) for row in rows]
+        nodes = [node for node in nodes if node]
+    finally:
+        con.close()
+    _attach_forgetting(nodes)
     buckets = Counter(n.get("forgetting") or "待计算" for n in nodes)
     fading = []
     for n in nodes:

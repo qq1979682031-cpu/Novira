@@ -2274,13 +2274,53 @@ window.addEventListener('message', function (e) {
 
 <script>
 
-// 星图地址带时间戳：浏览器缓存旧页会导致改了配色看不到
+// 星图只在「星河」可见时加载；离开后卸载，概览页不启动新版星图。
 
 (function () {
 
   var f = document.getElementById('starmapFrame');
 
-  if (f) f.src = '/starmap?live=' + Date.now() + (window.__nebulaEmbedToken ? '&__nebula_embed=' + encodeURIComponent(window.__nebulaEmbedToken) : '');
+  if (!f) return;
+
+  var loaded = false;
+
+  function starActive() {
+
+    var b = document.querySelector('[data-view="star"]');
+
+    return !!(b && b.classList.contains('is-active'));
+
+  }
+
+  function sync() {
+
+    var active = starActive();
+
+    if (active && !loaded) {
+
+      loaded = true;
+
+      f.src = '/starmap?live=' + Date.now() + (window.__nebulaEmbedToken ? '&__nebula_embed=' + encodeURIComponent(window.__nebulaEmbedToken) : '');
+
+    } else if (!active && loaded) {
+
+      loaded = false;
+
+      f.src = 'about:blank';
+
+    }
+
+  }
+
+  document.querySelector('#rail')?.addEventListener('click', function () {
+
+    setTimeout(sync, 0);
+
+  });
+
+  new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+  sync();
 
 })();
 
