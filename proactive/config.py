@@ -19,14 +19,25 @@ if _plugin_dir not in _sys.path:
 import paths as _paths
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
 from .scorer import DEFAULTS
 
 HERE = Path(__file__).resolve().parent
-CONFIG_PATH = HERE / "shadow_config.json"
-LIVE_CONFIG_PATH = HERE / "live_config.json"
+CONFIG_PATH = Path(_paths.PLUGIN_DATA_DIR) / "shadow_config.json"
+LIVE_CONFIG_PATH = Path(_paths.PLUGIN_DATA_DIR) / "live_config.json"
+for _legacy, _target in (
+    (HERE / "shadow_config.json", CONFIG_PATH),
+    (HERE / "live_config.json", LIVE_CONFIG_PATH),
+):
+    if not _target.exists() and _legacy.exists():
+        try:
+            _target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(_legacy, _target)
+        except OSError:
+            pass
 
 # Simulation never delivers messages.
 SHADOW_DEFAULTS: dict[str, Any] = dict(DEFAULTS)

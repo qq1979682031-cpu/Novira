@@ -515,11 +515,7 @@ class XiaopMemory(Star):
                 str(x)
                 for x in (
                     json.loads(
-                        (
-                            Path(__file__).resolve().parent
-                            / "reply"
-                            / "reply_config.json"
-                        )
+                        Path(_paths_mod.PLUGIN_DATA_DIR) / "reply_config.json"
                         .read_text(encoding="utf-8")
                         .lstrip("\ufeff")
                     ).get("allow_users")

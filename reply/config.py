@@ -8,11 +8,24 @@ except ImportError:  # 单独运行脚本时
     from identity_who import owner_id as _owner_id
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
+try:
+    from .. import paths
+except ImportError:
+    import paths
+
 HERE = Path(__file__).resolve().parent
-CONFIG_PATH = HERE / "reply_config.json"
+CONFIG_PATH = Path(paths.PLUGIN_DATA_DIR) / "reply_config.json"
+_LEGACY_CONFIG_PATH = HERE / "reply_config.json"
+if not CONFIG_PATH.exists() and _LEGACY_CONFIG_PATH.exists():
+    try:
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(_LEGACY_CONFIG_PATH, CONFIG_PATH)
+    except OSError:
+        pass
 
 DEFAULTS: dict[str, Any] = {
     "enabled": False,

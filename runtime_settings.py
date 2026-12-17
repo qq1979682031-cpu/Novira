@@ -203,7 +203,7 @@ async def watch_settings(plugin):
                         )
                 applied_at = time.time()
                 signature = digest
-            abilities_path = paths.PLUGIN_DIR / "abilities" / "abilities_config.json"
+            abilities_path = paths.PLUGIN_DATA_DIR / "abilities_config.json"
             if abilities_path.is_file():
                 raw_abilities = abilities_path.read_bytes()
                 abilities_digest = hashlib.sha256(raw_abilities).hexdigest()

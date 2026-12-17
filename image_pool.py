@@ -26,7 +26,7 @@ def _keep() -> int:
     from pathlib import Path as _P
 
     try:
-        p = _P(__file__).resolve().parent / "reply" / "reply_config.json"
+        p = _P(_paths.PLUGIN_DATA_DIR) / "reply_config.json"
         return max(
             1,
             min(

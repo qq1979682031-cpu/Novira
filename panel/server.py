@@ -1577,7 +1577,7 @@ def _runtime_status():
 
         cfg = _reply_cfg.load_config()
     except Exception:  # noqa: BLE001
-        cfg = _read_json(os.path.join(reply_dir, "reply_config.json"), {})
+        cfg = _read_json(os.path.join(PLUGIN_DATA, "reply_config.json"), {})
     turns = [t for v in hist.values() for t in v if isinstance(t, dict)]
     today = datetime.date.today().isoformat()
     today_turns = 0
@@ -1665,14 +1665,14 @@ def _runtime_status():
 
     # 主动
     live_state = _read_json(
-        os.path.join(PLUGIN_DIR, "proactive", "live_state.json"), {}
+        os.path.join(PLUGIN_DATA, "proactive_live_state.json"), {}
     )
-    live_cfg = _read_json(os.path.join(PLUGIN_DIR, "proactive", "live_config.json"), {})
+    live_cfg = _read_json(os.path.join(PLUGIN_DATA, "live_config.json"), {})
     sess = (live_state.get("sessions") or {}).get(_current_owner()) or {}
     last_text = ""
     try:
         with open(
-            os.path.join(PLUGIN_DIR, "proactive", "live_log.jsonl"), encoding="utf-8"
+            os.path.join(PLUGIN_DATA, "proactive_live_log.jsonl"), encoding="utf-8"
         ) as fh:
             for line in fh:
                 try:
@@ -1720,7 +1720,7 @@ def _runtime_status():
 
     # 能力层
     ab_cfg = _read_json(
-        os.path.join(PLUGIN_DIR, "abilities", "abilities_config.json"), {}
+        os.path.join(PLUGIN_DATA, "abilities_config.json"), {}
     )
     ab_kv = _read_json(os.path.join(PLUGIN_DATA, "abilities_kv.json"), {})
     qq = ab_cfg.get("qq_extra") or {}
@@ -2760,9 +2760,9 @@ PLUGIN_CONF = os.environ.get("NEBULA_PLUGIN_CONF", str(_canonical_paths.PLUGIN_C
 
 SETTINGS_FILES = {
     "group": PLUGIN_CONF,
-    "reply": os.path.join(PLUGIN_DIR, "reply", "reply_config.json"),
-    "proactive": os.path.join(PLUGIN_DIR, "proactive", "live_config.json"),
-    "abilities": os.path.join(PLUGIN_DIR, "abilities", "abilities_config.json"),
+    "reply": os.path.join(PLUGIN_DATA, "reply_config.json"),
+    "proactive": os.path.join(PLUGIN_DATA, "live_config.json"),
+    "abilities": os.path.join(PLUGIN_DATA, "abilities_config.json"),
     "plugin": PLUGIN_CONF,
     "energy": os.path.join(PLUGIN_DATA, "energy_config.json"),
     "prompt": os.path.join(PLUGIN_DATA, "prompt_config.json"),

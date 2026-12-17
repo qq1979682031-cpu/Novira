@@ -20,7 +20,16 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 DATA_DIR = _paths.PLUGIN_DATA_DIR
 KV_PATH = DATA_DIR / "abilities_kv.json"
-ABILITIES_CONFIG = HERE / "abilities_config.json"
+ABILITIES_CONFIG = DATA_DIR / "abilities_config.json"
+_LEGACY_ABILITIES_CONFIG = HERE / "abilities_config.json"
+if not ABILITIES_CONFIG.exists() and _LEGACY_ABILITIES_CONFIG.exists():
+    try:
+        import shutil
+
+        ABILITIES_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(_LEGACY_ABILITIES_CONFIG, ABILITIES_CONFIG)
+    except OSError:
+        pass
 
 DEFAULTS: dict[str, Any] = {
     "enabled": False,
