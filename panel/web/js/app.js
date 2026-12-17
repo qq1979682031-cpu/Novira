@@ -1,5 +1,13 @@
 
 
+async function refreshMemoryView(){
+  if (typeof window.refreshMemorySummary === 'function') {
+    await window.refreshMemorySummary();
+    return;
+  }
+  return requestJSON('/api/stats');
+}
+
 async function loadPending(){
 
   const list=document.getElementById('pendingList');
@@ -96,7 +104,7 @@ window.addEventListener('unhandledrejection',()=>{
 
   document.getElementById('stats').textContent='加载失败，正在重试…';
 
-  setTimeout(load,2000);
+  setTimeout(refreshMemoryView,2000);
 
 });
 
@@ -196,6 +204,7 @@ function resultCard(item,onClick){
           sourceCache=sourceCache.filter(x=>x.id!==item.id);
           const c=document.getElementById('sourceCount');
           if(c)c.textContent='已删除 #'+item.id;
+          refreshMemoryView().catch(()=>{});
         }else{
           del.disabled=false;
           del.textContent='删除';
@@ -240,10 +249,6 @@ document.getElementById('search').onkeydown=e=>{if(e.key==='Enter'){e.preventDef
 document.getElementById('searchScope').onchange=runSearch;
 
 document.getElementById('searchClose').onclick=()=>document.getElementById('searchResults').hidden=true;
-
-const nebulaOriginalSelect=select;
-
-select=function(n){nebulaOriginalSelect(n);hidePanel();openRecord(n.id,false);};
 
 async function openRecord(id,focus=false){
 
@@ -329,7 +334,7 @@ async function openRecord(id,focus=false){
 
           execute.onclick=async()=>{for(const b of box.querySelectorAll('.ui-actions button,.review-confirmation button'))b.disabled=true;question.textContent='正在处理，请稍候…';
 
-            try{const result=await requestJSON(`/api/memory/${id}/review-decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,version:d.review_version,confirmed:true})});question.textContent=result.text;await openRecord(id);notify(result.text);Promise.allSettled([load(),document.getElementById('pendingPanel').style.display==='block'?loadPending():Promise.resolve()]);}
+            try{const result=await requestJSON(`/api/memory/${id}/review-decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,version:d.review_version,confirmed:true})});question.textContent=result.text;await openRecord(id);notify(result.text);Promise.allSettled([refreshMemoryView(),document.getElementById('pendingPanel').style.display==='block'?loadPending():Promise.resolve()]);}
 
             catch(e){question.textContent=e.message;notify(e.message);for(const b of box.querySelectorAll('.ui-actions button,.review-confirmation button'))b.disabled=false;}
 
@@ -342,8 +347,6 @@ async function openRecord(id,focus=false){
       }box.append(actions);
 
     }
-
-    if(focus){const n=nodes.find(n=>n.id===id);if(n){nebulaOriginalSelect(n);hidePanel();}}
 
   }catch(e){box.textContent=e.message;}
 
@@ -403,11 +406,11 @@ document.getElementById('manualSave').onclick=async()=>{const button=document.ge
 
   if(!text)return status.textContent='先写下希望留下的内容。';if(mode==='confirmed'&&!confirmed)return status.textContent='请勾选确认，避免把随手草稿当成事实。';const local=document.getElementById('manualUntil').value;if(mode==='confirmed'&&retention==='short'&&!local)return status.textContent='请填写这件事的结束时间。';
 
-  button.disabled=true;status.textContent='正在保存…';try{const data=await requestJSON(manualPendingId?`/api/pending/${manualPendingId}/confirm`:'/api/manual-memory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,category:document.getElementById('manualCategory').value,mode,retention,valid_until:local&&retention==='short'?new Date(local).toISOString():null,confirmed})});document.getElementById('manualPanel').hidden=true;notify(data.text);await load();if(document.getElementById('pendingPanel').style.display==='block')await loadPending();if(data.id&&data.enabled)await openRecord(data.id,true);}catch(e){status.textContent=e.message;}finally{button.disabled=false;}};
+  button.disabled=true;status.textContent='正在保存…';try{const data=await requestJSON(manualPendingId?`/api/pending/${manualPendingId}/confirm`:'/api/manual-memory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,category:document.getElementById('manualCategory').value,mode,retention,valid_until:local&&retention==='short'?new Date(local).toISOString():null,confirmed})});document.getElementById('manualPanel').hidden=true;notify(data.text);await refreshMemoryView();if(document.getElementById('pendingPanel').style.display==='block')await loadPending();if(data.id&&data.enabled)await openRecord(data.id,true);}catch(e){status.textContent=e.message;}finally{button.disabled=false;}};
 
 loadPending=async function(){const list=document.getElementById('pendingList'),review=document.getElementById('reviewList');list.textContent='正在读取…';try{const [data,rv,st]=await Promise.all([requestJSON('/api/pending'),requestJSON('/api/review'),requestJSON('/api/stats')]);list.replaceChildren();if(!data.items.length)list.textContent='现在没有待整理候选。';for(const it of data.items){const card=document.createElement('div');card.className='pitem';const p=document.createElement('p');p.textContent=it.text;const why=document.createElement('p');why.className='record-meta';why.textContent=it.reason?'留下的原因 / 待核对点：'+it.reason:'这条还没有确认进入聊天记忆。';const actions=document.createElement('div');actions.className='ui-actions';
 
-  for(const [label,handler] of [['查看原话',async()=>{const d=await requestJSON(`/api/pending/${it.id}/detail`);const evidence=card.querySelector('.pending-evidence')||document.createElement('div');evidence.className='pending-evidence';evidence.replaceChildren();if(!d.evidence.length)evidence.textContent='旧候选没有带上完整原话。可以核对后手动确认，不会冒充已查到的聊天证据。';for(const e of d.evidence){const q=document.createElement('blockquote');q.textContent=(e.who||'')+'：'+e.text;evidence.append(q);}card.append(evidence);}],['确认收下',()=>openManual(it)],['不收录',async()=>{if(!confirm('保留候选处理记录，但不让这条进入聊天记忆？'))return;const d=await requestJSON(`/api/pending/${it.id}/dismiss`,{method:'POST'});notify(d.text);await loadPending();await load();}]]){const b=document.createElement('button');b.type='button';b.className='small-action';b.textContent=label;b.onclick=()=>Promise.resolve().then(handler).catch(e=>notify(e.message));actions.append(b);}card.append(p,why,actions);list.append(card);}
+  for(const [label,handler] of [['查看原话',async()=>{const d=await requestJSON(`/api/pending/${it.id}/detail`);const evidence=card.querySelector('.pending-evidence')||document.createElement('div');evidence.className='pending-evidence';evidence.replaceChildren();if(!d.evidence.length)evidence.textContent='旧候选没有带上完整原话。可以核对后手动确认，不会冒充已查到的聊天证据。';for(const e of d.evidence){const q=document.createElement('blockquote');q.textContent=(e.who||'')+'：'+e.text;evidence.append(q);}card.append(evidence);}],['确认收下',()=>openManual(it)],['不收录',async()=>{if(!confirm('保留候选处理记录，但不让这条进入聊天记忆？'))return;const d=await requestJSON(`/api/pending/${it.id}/dismiss`,{method:'POST'});notify(d.text);await loadPending();await refreshMemoryView();}]]){const b=document.createElement('button');b.type='button';b.className='small-action';b.textContent=label;b.onclick=()=>Promise.resolve().then(handler).catch(e=>notify(e.message));actions.append(b);}card.append(p,why,actions);list.append(card);}
 
   const rd=st.review_detail||{};document.getElementById('reviewSummary').textContent=`真正待确认 ${st.review} 条`;review.replaceChildren();if(!rv.items.length)review.textContent='现在没有待评估/待复核。';for(const it of rv.items){review.append(resultCard({...it,history_only:true},()=>openRecord(it.id)));}
 
@@ -421,9 +424,7 @@ loadDiary=async function(){await diaryOriginalLoad();try{const d=await requestJS
 
 
 
-for(const id of ['graphKind','graphLevel']){const el=document.getElementById(id);if(el)el.onchange=()=>load();}
 
-load();loop();
 
 if(new URLSearchParams(location.search).has('diary')) setTimeout(()=>document.getElementById('diaryBtn').click(),500);
 

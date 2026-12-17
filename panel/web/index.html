@@ -736,8 +736,6 @@ body.instarmap #search:focus{
 
 <body>
 
-<canvas id="c"></canvas>
-
 <iframe id="starmapFrame" src="about:blank" title="记忆星图" loading="eager"></iframe>
 
 <nav id="rail" aria-label="主导航">
@@ -1133,14 +1131,6 @@ body.instarmap #search:focus{
 
         <p>保存多久和每轮是否带上，是两件不同的事。</p>
 
-        <div class="overview-filters">
-
-          <select id="graphKind" aria-label="按类型筛选"><option value="">全部类型</option><option value="fact">事实</option><option value="self">自我</option><option value="habit">习惯</option><option value="event">事件</option><option value="pref">喜好</option><option value="manner">相处</option><option value="affection">疼爱</option><option value="promise">约定</option><option value="boundary">底线</option><option value="relation">关系</option></select>
-
-          <select id="graphLevel" aria-label="按等级筛选"><option value="">全部等级</option><option value="core">永久</option><option value="slow">长期</option><option value="fast">中期</option><option value="short">短期</option><option value="unknown">待归类</option></select>
-
-        </div>
-
       </div>
 
     </details>
@@ -1274,19 +1264,9 @@ body.instarmap #search:focus{
 
 
 
-<script src="/web/js/three.min.js?v=r160"></script>
-
 <script src="/web/js/api.js?v=v2a"></script>
 
-<script src="/web/js/state.js?v=v5"></script>
-
-<script src="/web/js/graph.v3.js?v=3"></script>
-
-<script src="/web/js/panels.js?v=v2a"></script>
-
-<script src="/web/js/app.js?v=v9"></script>
-
-<script src="/web/js/nebula.js?v=v2a"></script>
+<script src="/web/js/app.js?v=v10"></script>
 
 
 
@@ -1620,22 +1600,6 @@ try {
 
       setText('ovCooldown', p.cooldown != null ? p.cooldown + ' 分钟' : '—');
 
-      const ab = data.abilities || {};
-
-      const di = data.diary || {};
-
-      document.getElementById('ovStrip').innerHTML = [
-
-        `<span>空间 <b>${ab.qzone_ok ? '正常' : '不可用'}</b></span>`,
-
-        `<span>语音 <b>${data.voice?.status ?? '—'}</b></span>`,
-
-        `<span>日记下次 <b>${di.next_run ?? '—'}</b></span>`,
-
-        `<span>库 <b>memory.db</b></span>`,
-
-      ].join('');
-
       setText('ovKicker', (data.now || '') + (data.version ? '　v' + data.version : ''));
 
       refreshForgetting();
@@ -1909,39 +1873,85 @@ try {
 
     try {
 
-      const g = await (await sharedFetch('/api/graph', {cache: 'no-store'})).json();
+      const st = await (await sharedFetch('/api/stats', {cache: 'no-store'})).json();
 
-      const nodes = g.nodes || [];
+      const active = Number(st.active ?? st.nodes ?? 0) || 0;
 
-      const edges = g.edges || [];
+      const always = Number(st.always_inject ?? 0) || 0;
 
-      const core = nodes.filter((n) => n.mem_level === 'core' || n.core_retention).length;
+      const core = Number(st.core ?? 0) || 0;
 
-      const always = nodes.filter((n) => n.always_inject).length;
+      const edges = Number(st.edges ?? 0) || 0;
 
-      const repeat = nodes.filter((n) => (n.repeat_count || 0) > 0).length;
+      const repeat = Number(st.repeat ?? 0) || 0;
 
       live = [
 
-        ['可用', nodes.length],
+        ['可用', active],
 
         ['常驻', always],
 
         ['永久', core],
 
-        ['关联', edges.length],
+        ['关联', edges],
 
         ['重复', repeat],
 
       ];
 
+      const statsEl = document.getElementById('stats');
+
+      if (statsEl) statsEl.textContent = `${active} 条可用 · 常驻 ${always} · 永久 ${core} · 关联 ${edges} · 重复 ${repeat}`;
+
+      for (const [id, value] of [
+
+        ['countCurrent', active],
+
+        ['countAlways', always],
+
+        ['countCore', core],
+
+        ['countSlow', st.slow ?? 0],
+
+        ['countEdges', edges],
+
+      ]) {
+
+        const el = document.getElementById(id);
+
+        if (el) el.textContent = String(value);
+
+      }
+
+      const pending = Number(st.pending ?? 0) || 0;
+
+      const review = Number(st.review ?? 0) || 0;
+
+      const total = pending + review;
+
+      const pendingBtn = document.getElementById('pendingBtn');
+
+      if (pendingBtn) {
+
+        pendingBtn.textContent = total ? `待处理 ${total}` : '处理记录';
+
+        pendingBtn.classList.toggle('has-items', total > 0);
+
+        pendingBtn.title = `待整理 ${pending} 条 · 待复核 ${review} 条`;
+
+        pendingBtn.setAttribute('aria-label', `查看处理记录，待整理 ${pending} 条，待复核 ${review} 条`);
+
+      }
+
     } catch (e) {}
+
+    let extra = [];
 
     try {
 
       const s = await (await sharedFetch('/api/status', {cache: 'no-store'})).json();
 
-      const extra = [
+      extra = [
 
         ['空间', s.abilities?.qzone_ok ? '正常' : '不可用'],
 
@@ -1953,15 +1963,17 @@ try {
 
       ];
 
-      box.innerHTML = [...live, ...extra]
-
-        .map(([k, v]) => `<span>${k} <b>${v}</b></span>`)
-
-        .join('');
-
     } catch (e) {}
 
+    box.innerHTML = [...live, ...extra]
+
+      .map(([k, v]) => `<span>${k} <b>${v}</b></span>`)
+
+      .join('');
+
   }
+
+  window.refreshMemorySummary = chips;
 
   chips();
 
@@ -2354,7 +2366,7 @@ window.addEventListener('message', function (e) {
 
 </script>
 
-<script src="/web/js/selftest.js"></script>
+
 
 <script src="/web/js/brand.js?v=1"></script>
 

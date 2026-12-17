@@ -1026,7 +1026,6 @@ def relationship_state():
 
 @app.get("/api/stats")
 def stats():
-    g = _graph_filtered()
     con = store._conn()
     try:
         total = con.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
@@ -1048,17 +1047,44 @@ def stats():
         restored_sources = con.execute(
             "SELECT COUNT(*) FROM memory_audit WHERE event='restore_consolidated_source'"
         ).fetchone()[0]
+        rows = con.execute(
+            "SELECT m.id, m.protected, "
+            "COALESCE(s.confirmed_count, 0) AS repeat_count, "
+            "e.retention, e.always_inject "
+            "FROM memories m LEFT JOIN memory_eval e ON e.memory_id = m.id "
+            "LEFT JOIN memory_repeat_stats s ON s.canonical_id = m.id "
+            "WHERE m.status IN ('active', 'consolidated')"
+        ).fetchall()
+        available = set()
+        protected = always = core = slow = repeat = 0
+        for row in rows:
+            mid = int(row["id"])
+            if not store.injectable(mid, con=con):
+                continue
+            available.add(mid)
+            protected += bool(row["protected"])
+            always += bool(row["always_inject"])
+            retention = row["retention"]
+            core += retention == "core"
+            slow += retention == "slow"
+            repeat += int(row["repeat_count"] or 0) > 0
+        edges = 0
+        if available:
+            for edge in con.execute("SELECT a_id, b_id FROM associations").fetchall():
+                if int(edge["a_id"]) in available and int(edge["b_id"]) in available:
+                    edges += 1
     finally:
         con.close()
     return {
-        "nodes": len(g["nodes"]),
-        "edges": len(g["edges"]),
-        "protected": sum(1 for n in g["nodes"] if n.get("protected")),
-        "active": len(g["nodes"]),
-        "always_inject": sum(1 for n in g["nodes"] if n.get("always_inject")),
-        "core": sum(1 for n in g["nodes"] if n.get("core_retention")),
-        "slow": sum(1 for n in g["nodes"] if n.get("slow_retention")),
-        "long_term": sum(1 for n in g["nodes"] if n.get("long_term")),
+        "nodes": len(available),
+        "edges": edges,
+        "protected": protected,
+        "active": len(available),
+        "always_inject": always,
+        "core": core,
+        "slow": slow,
+        "long_term": core + slow,
+        "repeat": repeat,
         "pending": pending,
         "review": review,
         "review_detail": review_detail,
