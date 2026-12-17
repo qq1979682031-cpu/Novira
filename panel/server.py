@@ -1048,7 +1048,7 @@ def stats():
             "SELECT COUNT(*) FROM memory_audit WHERE event='restore_consolidated_source'"
         ).fetchone()[0]
         rows = con.execute(
-            "SELECT m.id, m.protected, "
+            "SELECT m.id, m.protected, m.mem_level, "
             "COALESCE(s.confirmed_count, 0) AS repeat_count, "
             "e.retention, e.always_inject "
             "FROM memories m LEFT JOIN memory_eval e ON e.memory_id = m.id "
@@ -1056,7 +1056,7 @@ def stats():
             "WHERE m.status IN ('active', 'consolidated')"
         ).fetchall()
         available = set()
-        protected = always = core = slow = repeat = 0
+        protected = always = core = permanent = slow = repeat = 0
         for row in rows:
             mid = int(row["id"])
             if not store.injectable(mid, con=con):
@@ -1066,6 +1066,7 @@ def stats():
             always += bool(row["always_inject"])
             retention = row["retention"]
             core += retention == "core"
+            permanent += row["mem_level"] == "core" or retention == "core"
             slow += retention == "slow"
             repeat += int(row["repeat_count"] or 0) > 0
         edges = 0
@@ -1082,6 +1083,7 @@ def stats():
         "active": len(available),
         "always_inject": always,
         "core": core,
+        "permanent": permanent,
         "slow": slow,
         "long_term": core + slow,
         "repeat": repeat,

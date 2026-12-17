@@ -1881,6 +1881,8 @@ try {
 
       const core = Number(st.core ?? 0) || 0;
 
+      const permanent = Number(st.permanent ?? core) || 0;
+
       const edges = Number(st.edges ?? 0) || 0;
 
       const repeat = Number(st.repeat ?? 0) || 0;
@@ -1891,7 +1893,7 @@ try {
 
         ['常驻', always],
 
-        ['永久', core],
+        ['永久', permanent],
 
         ['关联', edges],
 
@@ -1901,7 +1903,7 @@ try {
 
       const statsEl = document.getElementById('stats');
 
-      if (statsEl) statsEl.textContent = `${active} 条可用 · 常驻 ${always} · 永久 ${core} · 关联 ${edges} · 重复 ${repeat}`;
+      if (statsEl) statsEl.textContent = `${active} 条可用 · 常驻 ${always} · 永久 ${permanent} · 关联 ${edges} · 重复 ${repeat}`;
 
       for (const [id, value] of [
 
