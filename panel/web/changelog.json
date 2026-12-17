@@ -1,8 +1,15 @@
 {
   "product": "星芽 · Novira",
-  "version": "1.4.9",
+  "version": "1.5.0",
   "updated": "2026-12-16",
   "entries": [
+    {
+      "title": "v1.5.0",
+      "date": "2026-12-18",
+      "items": [
+        "修复面板异步接口里的同步网络请求：表情重新识别改用 AsyncClient；音色上传和保存改用 AsyncClient，避免阻塞事件循环。"
+      ]
+    },
     {
       "title": "v1.4.9",
       "date": "2026-12-18",

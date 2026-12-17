@@ -216,8 +216,8 @@ def register(app) -> None:
                     }
                 ],
             }
-            with _httpx.Client(timeout=120, trust_env=False) as client:
-                r = client.post(
+            async with _httpx.AsyncClient(timeout=120, trust_env=False) as client:
+                r = await client.post(
                     url,
                     headers={"Authorization": "Bearer " + str(_key or "")},
                     json=payload,

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import os
@@ -2123,7 +2124,7 @@ def api_voice_list():
 @app.post("/api/voice/upload")
 async def api_voice_upload(request: Request):
     """上传一段参考音色，让 Breeze 克隆出一个新音色，并直接设成当前音色。"""
-    import urllib.request as _urq
+    import httpx as _httpx
 
     form = await request.form()
     upload = form.get("file")
@@ -2164,27 +2165,26 @@ async def api_voice_upload(request: Request):
             ("--%s--\r\n" % boundary).encode("utf-8"),
         ]
     )
-    req = _urq.Request(
-        "https://api.breeze.blue/v1/voices/add",
-        data=body,
-        headers={
-            "xi-api-key": key,
-            "Content-Type": "multipart/form-data; boundary=" + boundary,
-        },
-        method="POST",
-    )
-    opener = _urq.build_opener(_urq.ProxyHandler({}))
+    async def _breeze_post(url, content, headers):
+        async with _httpx.AsyncClient(timeout=120, trust_env=False) as client:
+            resp = await client.post(url, content=content, headers=headers)
+        if resp.status_code >= 400:
+            raise HTTPException(502, resp.text[:300])
+        return resp.json()
+
     try:
-        with opener.open(req, timeout=120) as resp:
-            info = json.loads(resp.read().decode("utf-8"))
+        info = await _breeze_post(
+            "https://api.breeze.blue/v1/voices/add",
+            body,
+            {
+                "xi-api-key": key,
+                "Content-Type": "multipart/form-data; boundary=" + boundary,
+            },
+        )
+    except HTTPException as exc:
+        raise HTTPException(502, "上传没成：" + str(exc.detail))
     except Exception as exc:  # noqa: BLE001
-        detail = ""
-        if hasattr(exc, "read"):
-            try:
-                detail = exc.read(300).decode("utf-8", "replace")
-            except Exception:
-                detail = ""
-        raise HTTPException(502, "上传没成：" + (detail or type(exc).__name__))
+        raise HTTPException(502, "上传没成：" + type(exc).__name__)
     voice_id = str(
         info.get("voice_id")
         or info.get("id")
@@ -2198,24 +2198,17 @@ async def api_voice_upload(request: Request):
         save_body = json.dumps(
             {"generated_voice_id": generated, "voice_name": name}
         ).encode("utf-8")
-        save_req = _urq.Request(
-            "https://api.breeze.blue/v1/text-to-voice",
-            data=save_body,
-            headers={"xi-api-key": key, "Content-Type": "application/json"},
-            method="POST",
-        )
         try:
-            with opener.open(save_req, timeout=120) as resp2:
-                saved = json.loads(resp2.read().decode("utf-8"))
+            saved = await _breeze_post(
+                "https://api.breeze.blue/v1/text-to-voice",
+                save_body,
+                {"xi-api-key": key, "Content-Type": "application/json"},
+            )
             voice_id = str(saved.get("voice_id") or "").strip()
+        except HTTPException as exc:
+            raise HTTPException(502, "音色保存没成：" + str(exc.detail))
         except Exception as exc:  # noqa: BLE001
-            detail = ""
-            if hasattr(exc, "read"):
-                try:
-                    detail = exc.read(300).decode("utf-8", "replace")
-                except Exception:
-                    detail = ""
-            raise HTTPException(502, "音色保存没成：" + (detail or type(exc).__name__))
+            raise HTTPException(502, "音色保存没成：" + type(exc).__name__)
     if not voice_id.startswith("voc_"):
         raise HTTPException(
             502, "Breeze 没返回音色 ID：" + json.dumps(info, ensure_ascii=False)[:200]
