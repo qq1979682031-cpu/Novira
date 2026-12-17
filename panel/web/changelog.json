@@ -1,8 +1,15 @@
 {
   "product": "星芽 · Novira",
-  "version": "1.4.8",
+  "version": "1.4.9",
   "updated": "2026-12-16",
   "entries": [
+    {
+      "title": "v1.4.9",
+      "date": "2026-12-18",
+      "items": [
+        "修复睡够后“没醒透”概率被时间分档覆盖的问题：睡够 wake_on_message_hours（当前 5 小时）后，按 wake_residual_silence 生效，默认 10% 没醒透、90% 被叫醒；没睡够仍按 60%/70%/85%。"
+      ]
+    },
     {
       "title": "v1.4.8",
       "date": "2026-12-18",

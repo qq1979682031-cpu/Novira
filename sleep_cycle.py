@@ -390,13 +390,14 @@ def silence_plan(db: str, now: float) -> dict:
         if residual <= 0:
             return {"silent": False, "p": 0.0, "why": "睡够了，他来了就醒"}
         base, why = residual, "睡够了但还没醒透"
-    _st = settings()
-    if hours_to_wake <= 2:
-        base, why = float(_st.get("p_silent_near", P_NEAR)), "快起床了"
-    elif hours_to_wake >= 6:
-        base, why = float(_st.get("p_silent_soon", P_SOON)), "刚睡下"
     else:
-        base, why = float(_st.get("p_silent_mid", P_MID)), "睡中间"
+        _st = settings()
+        if hours_to_wake <= 2:
+            base, why = float(_st.get("p_silent_near", P_NEAR)), "快起床了"
+        elif hours_to_wake >= 6:
+            base, why = float(_st.get("p_silent_soon", P_SOON)), "刚睡下"
+        else:
+            base, why = float(_st.get("p_silent_mid", P_MID)), "睡中间"
 
     # 今天从"最后一次正常回复"之后，连着装作没看见几次
     streak = 0
