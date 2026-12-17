@@ -84,8 +84,11 @@ def _mark(marker: Path, count: int, last: float) -> None:
 def _recent_message_gap() -> float:
     """他上一次说话到现在多久（秒）。找不到就当作很久。"""
     try:
-        # 历史存在插件目录的 reply/history.json，不是 plugin_data
-        hist = Path(__file__).resolve().parent / "reply" / "history.json"
+        try:
+            from . import paths
+        except ImportError:
+            import paths
+        hist = Path(paths.PLUGIN_DATA_DIR) / "history.json"
         data = json.loads(hist.read_text(encoding="utf-8"))
         latest = 0.0
         for rows in (data or {}).values():

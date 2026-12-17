@@ -139,7 +139,7 @@ def collect(db, plugin_dir, data_dir, now=None, check_task=True):
         loops.append({"key": key, "title": label, "state": state, "at": last or None, "interval": interval, "reason": clean(value.get("error"))})
         if state != "recent":
             alerts.append({"state": state, "title": label + ("最近检查报错" if state == "failed" else "未见近期检查记录"), "detail": clean(value.get("error")) or "这不是业务失败结论，请结合该项最近一次结果查看。", "link": "/selfcheck"})
-    history = read_json(plugin / "reply/history.json")
+    history = read_json(data / "history.json")
     sent = [turn for turns in history.values() if isinstance(turns, list) for turn in turns if isinstance(turn, dict) and turn.get("role") == "assistant" and turn.get("text")]
     latest = max(sent, key=lambda row: stamp(row.get("at")), default={})
     items.append(record("reply", "聊天回复", "recorded" if latest else "unknown", "最近有回复留档" if latest else "暂无回复记录", "回复文本已留在历史中；单靠历史记录不能确认完整发送链路或对方已读。" if latest else "对话总数不能替代发送结果。", latest.get("at"), "回复历史记录", "/trace", current))

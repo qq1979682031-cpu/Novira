@@ -26,7 +26,7 @@ from pathlib import Path
 
 PERSONA_DB = str(_paths.PERSONA_DB)  # 别人机器上路径不同，统一从 paths 拿
 MEMORY_DB = str(_paths.MEMORY_DB)
-HISTORY = Path(__file__).resolve().parent / "reply" / "history.json"
+HISTORY = Path(_paths.PLUGIN_DATA_DIR) / "history.json"
 PERSONA_ID = ""  # 不再写死；调用方传进来，或用面板里选的那张
 
 

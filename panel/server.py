@@ -1571,8 +1571,7 @@ def _runtime_status():
     routing = _read_json(PLUGIN_CONF, {})
     master_enabled = routing.get("enabled", True) is True
     # 回复
-    reply_dir = os.path.join(PLUGIN_DIR, "reply")
-    hist = _read_json(os.path.join(reply_dir, "history.json"), {})
+    hist = _read_json(os.path.join(PLUGIN_DATA, "history.json"), {})
     try:
         from reply import config as _reply_cfg
 
@@ -2418,7 +2417,7 @@ def api_runtime_evidence():
 @app.get("/api/recent")
 def api_recent(limit: int = 6):
     """最近几轮真实对话，给概览页用。"""
-    hist = _read_json(os.path.join(PLUGIN_DIR, "reply", "history.json"), {})
+    hist = _read_json(os.path.join(PLUGIN_DATA, "history.json"), {})
     rows = []
     for turns in hist.values():
         for item in turns or []:
@@ -4624,7 +4623,7 @@ def _prompt_profile(preview=None):
     # 历史段：读真实对话记录里最近 N 轮
     history_len = 0
     try:
-        hist = _read_json(os.path.join(PLUGIN_DIR, "reply", "history.json"), {})
+        hist = _read_json(os.path.join(PLUGIN_DATA, "history.json"), {})
         rows = []
         for turns in hist.values():
             rows.extend(turns or [])
@@ -4903,7 +4902,7 @@ def dashboard():
     except Exception:
         out["forgetting"] = {}
     try:
-        hist = _read_json(os.path.join(PLUGIN_DIR, "reply", "history.json"), {})
+        hist = _read_json(os.path.join(PLUGIN_DATA, "history.json"), {})
         rows = []
         for turns in hist.values():
             rows.extend(turns or [])

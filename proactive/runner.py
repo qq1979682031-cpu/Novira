@@ -156,7 +156,12 @@ def _history_last_ts(session_id: str) -> float:
     import json as _json
     from pathlib import Path as _Path
 
-    p = _Path(__file__).resolve().parent.parent / "reply" / "history.json"
+    try:
+        from .. import paths as _paths
+    except ImportError:
+        import paths as _paths
+
+    p = _Path(_paths.PLUGIN_DATA_DIR) / "history.json"
     try:
         data = _json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):

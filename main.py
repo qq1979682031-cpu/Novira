@@ -6118,7 +6118,8 @@ class XiaopMemory(Star):
                 for m in raw_keyword
                 if not self.store.recall_eligible(m, text_q)
             ]
-            semantic_result = semantic_runtime(
+            semantic_result = await asyncio.to_thread(
+                semantic_runtime,
                 store=self.store,
                 text_q=text_q,
                 qdir=qdir,

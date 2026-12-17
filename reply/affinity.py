@@ -6,7 +6,12 @@ import json
 import time
 from pathlib import Path
 
-HISTORY = Path(__file__).resolve().parent / "history.json"
+try:
+    from .. import paths
+except ImportError:
+    import paths
+
+HISTORY = Path(paths.PLUGIN_DATA_DIR) / "history.json"
 WINDOW_DAYS = 30
 
 

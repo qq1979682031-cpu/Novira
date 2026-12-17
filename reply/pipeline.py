@@ -61,9 +61,22 @@ def _skip(part: str, exc: BaseException) -> None:
     """取不到就留一行账。静默失败比报错难查得多。"""
     try:
         import json
+        import shutil
         from pathlib import Path
 
-        target = Path(__file__).resolve().parent.parent / "unit_skips.jsonl"
+        try:
+            from .. import paths as _paths
+        except ImportError:
+            import paths as _paths
+
+        target = Path(_paths.PLUGIN_DATA_DIR) / "unit_skips.jsonl"
+        legacy = Path(__file__).resolve().parent.parent / "unit_skips.jsonl"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists() and legacy.exists():
+            try:
+                shutil.copy2(legacy, target)
+            except OSError:
+                pass
         with target.open("a", encoding="utf-8") as fh:
             fh.write(
                 json.dumps(

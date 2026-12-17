@@ -4,12 +4,32 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
 
+try:
+    from .. import paths
+except ImportError:
+    import paths
+
 HERE = Path(__file__).resolve().parent
-DEFAULT_PATH = HERE / "history.json"
+LEGACY_PATH = HERE / "history.json"
+DEFAULT_PATH = Path(paths.PLUGIN_DATA_DIR) / "history.json"
+
+
+def _copy_legacy() -> None:
+    if DEFAULT_PATH.exists() or not LEGACY_PATH.exists():
+        return
+    try:
+        DEFAULT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(LEGACY_PATH, DEFAULT_PATH)
+    except OSError:
+        pass
+
+
+_copy_legacy()
 # 每条 = 一轮里的一句话（他说 + 她回）。40 条正好 20 轮，
 # 所以以前面板调到 20 以上全是空转。这里放宽到 120 条（约 60 轮）。
 MAX_TURNS = 120
@@ -17,7 +37,11 @@ MAX_TURNS = 120
 
 class History:
     def __init__(self, path: Path | str | None = None) -> None:
-        self.path = Path(path) if path else DEFAULT_PATH
+        if path:
+            self.path = Path(path)
+        else:
+            self.path = DEFAULT_PATH
+            _copy_legacy()
         self.data: dict[str, list[dict[str, Any]]] = {}
         self._loaded = False
 

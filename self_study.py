@@ -80,7 +80,16 @@ def _log(entry):
     try:
         import time as _time
 
-        target = Path(__file__).resolve().parent / "self_study_log.jsonl"
+        target = Path(paths.PLUGIN_DATA_DIR) / "self_study_log.jsonl"
+        legacy = Path(__file__).resolve().parent / "self_study_log.jsonl"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists() and legacy.exists():
+            try:
+                import shutil
+
+                shutil.copy2(legacy, target)
+            except OSError:
+                pass
         with target.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except Exception:  # noqa: BLE001 - 记账失败不影响她做事
@@ -238,7 +247,7 @@ def _human_gap_seconds(now_ts) -> float:
     """他最后一次说话是多久以前。给她当"要不要自己玩"的信号。"""
     try:
         hist = json.loads(
-            (paths.REPLY_DIR / "history.json").read_text(encoding="utf-8-sig")
+            (Path(paths.PLUGIN_DATA_DIR) / "history.json").read_text(encoding="utf-8-sig")
         )
     except (OSError, ValueError):
         return 0.0
