@@ -1,7 +1,7 @@
 /* Present the same composition data in a summary and a readable workspace. */
 (() => {
   'use strict';
-  const labels={persona:'人设段',affect:'情绪',energy:'精力',memory:'记忆',history:'对话',rules:'规则等'};
+  const labels={persona:'人设段',affect:'情绪',energy:'精力',memory:'记忆',history:'对话',rules:'规则',other:'其他/未分类'};
   const integer=value=>Number.isFinite(Number(value))?Math.max(0,Math.round(Number(value))):0;
   const tokens=chars=>Math.round(chars*.59);
   const signed=value=>(value>0?'+':'')+Number(value).toLocaleString('zh-CN');
@@ -52,7 +52,7 @@
         article.querySelector('.prompt-workspace-stamp').textContent=recent.at?'上次请求 · '+new Date(Number(recent.at)*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'尚无请求记录';
       }
     }
-    if(hasRecent&&integer(recent.composition_version)<3)container.append(node('p','prompt-gap-note','上次请求的材料分类记录较早，下次聊天后更新；合计仍取当时记录。'));
+    if(hasRecent&&integer(recent.composition_version)<4)container.append(node('p','prompt-gap-note','上次请求的材料分类记录较早，下次聊天后更新；合计仍取当时记录。'));
     const expression=data.expression||{};
     if(expression.available&&integer(expression.chars)>0){
       container.append(node('p','prompt-gap-note prompt-expression-summary',

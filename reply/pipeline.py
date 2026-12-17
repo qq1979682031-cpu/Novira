@@ -2378,7 +2378,15 @@ async def reply(
                     "history": sum(len(str(t.get("text") or "")) for t in prompt_turns),
                 }
                 total = sum(len(m["content"]) for m in messages)
-                parts["rules"] = max(0, total - sum(parts.values()))
+                try:
+                    _rules_text = shadow._profile_rules()
+                except Exception:
+                    _rules_text = ""
+                _rules_chars = len(_rules_text) + (
+                    len(_wording_constraints) + 2 if _wording_constraints else 0
+                )
+                parts["rules"] = min(total, max(0, _rules_chars))
+                parts["other"] = max(0, total - sum(parts.values()))
                 # Record measured additions without changing the request text.
                 _source_persona = shadow._localize(shadow._profile_persona())
                 _scene_chars = (
@@ -2438,7 +2446,7 @@ async def reply(
                 sample = {
                     "at": time.time(),
                     "stage": "local_request_not_provider_capture",
-                    "composition_version": 3,
+                    "composition_version": 4,
                     "generation_route": "understood_reply"
                     if messages is not _ordinary_messages
                     else "ordinary_generation",

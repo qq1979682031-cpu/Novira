@@ -4632,6 +4632,7 @@ def _prompt_profile(preview=None):
         "memory": memory_len,
         "history": history_len,
         "rules": rules_len,
+        "other": 0,
     }
     total = sum(parts.values()) or 1
     return {

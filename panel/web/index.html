@@ -983,6 +983,8 @@ body.instarmap #search:focus{
 
         <div><dt>规则</dt><dd id="ovShareRules">—</dd></div>
 
+        <div><dt>其他</dt><dd id="ovShareOther">—</dd></div>
+
         <div><dt>合计</dt><dd id="ovShareTotal">—</dd></div>
 
       </dl>
@@ -2039,7 +2041,7 @@ try {
 
 (() => {
 
-  const FIELDS = ['persona', 'affect', 'energy', 'memory', 'history', 'rules'];
+  const FIELDS = ['persona', 'affect', 'energy', 'memory', 'history', 'rules', 'other'];
 
   async function loadShares() {
 
@@ -2098,6 +2100,7 @@ try {
       set('ovShareHistory', (share.history || 0) + '%');
 
       set('ovShareRules', (share.rules || 0) + '%');
+      set('ovShareOther', (share.other || 0) + '%');
 
       const _actual = d.last_request && d.last_request.total
 
