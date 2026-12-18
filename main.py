@@ -2340,7 +2340,7 @@ class XiaopMemory(Star):
                     )
                     + "输出紧凑JSON，先输出understanding(不超过150字：先核对本句涉及的事实、说话人和指代；"
                     "若在纠正先前说法且现场已有明确事实，写出实际是什么，不只归纳为亲近或调侃。"
-                    "若是在据已知时间、数量等推算答案，理解里核对关系并写出可确定的结果，不只写需要计算；未知条件仍保留未知。"
+                    "若是在据已知时间、数量等推算答案，先统一单位，列算式并代回原始条件验算，理解里写出可确定的结果，不只写需要计算；未知条件仍保留未知。"
                     "再说明这句如何承接前文、事实与指代是什么，是否在提问、应声、亲近、玩笑或表达不同意见；这些可以同时存在。"
                     "省略、应声或亲近本身也可能已经回答前文，另起话头也不欠旧问题的答案。"
                     "若对方用反问回应上一问（例如「你说呢」），先核对前文是否已有事实或共同经历，不要因为对方没有直接复述就断定「没提供事实」。"
@@ -2356,7 +2356,8 @@ class XiaopMemory(Star):
                     "名字、称呼或问号本身不决定要查。原话与当前现场已经足够完成的亲近、应声、玩笑或感受表达，不为丰富回复另外搜索旧话。"
                     "若对方在说一件已知事情的后续，查询沿用前文可确认的具体事件与对象，区分计划、进展、结果和纠正；同类经历没有依据时分开。询问你做过的事要选择self。"
                     "角色确实想联想到有关旧事也可以查询。只有消解省略和指代才借必要前文，不拼进上一句无关话题，不补造查询答案。"
-                    "material_focus为材料类型数组：本轮最需要哪类材料，只从memory（旧事或个人习惯偏好）、self（自己近日真实活动）、daynote（近期日记）、profile（人物印象）、commitment（约定进度）、affect（情绪来源）中选，没有明确需要就为空数组。角色确实想主动谈自己的活动也可以选self。"
+                    "material_focus为材料类型数组：本轮最需要哪类材料，只从memory（旧事或个人习惯偏好）、self（自己近日真实活动）、daynote（近期日记）、profile（人物印象）、commitment（约定进度）、affect（角色本人情绪的来源，单纯倾诉对方自己的感受不用选）中选，没有明确需要就为空数组。角色确实想主动谈自己的活动也可以选self。"
+                    "exchange按前文和这句在两人之间起的作用选一项：settled（应答、接梗、亲近，话已接上），sharing（分享或倾诉），open（真有问题或需要帮忙），repair（纠正或指出误解），task（纯操作、计算或技术事务）。以尚待回应的实际问题为准，包括请你选择；提及功能不等于要求操作。answered布尔值表示对方已经回答了你前面的问题或邀约（含用自己的感受作答），没有前文依据为false。不写回复。"
                     "expression_context只表示当前互动的性质：casual（日常随口、应声、玩笑或亲近）、praise（正在夸赞角色）、support（在表达感受、希望被听见）、other（询问事实、认真求助、讨论要求或其他）。结合前文、否定和转述判断，不按出现的词分类；同一句既表达感受又明确求助时以实际求助为准。这个字段只供已有表达经验选材，不规定回复长短或台词。"
                     + "expression_reference选一类适合本轮的表达教学参考，填写类别名，不合适就填空串。按已经理解的前后关系和实际需要选择，不按词语触发，不把亲近中的应答误作新的事实问题。类别："
                     + reference_catalog
@@ -2413,6 +2414,10 @@ class XiaopMemory(Star):
                 )
             ):
                 understanding_state["expression"] = {
+                    "answered": data.get("answered") is True,
+                    "exchange": data.get("exchange") if data.get("exchange") in (
+                        "settled", "sharing", "open", "repair", "task"
+                    ) else "",
                     "context": data["expression_context"]
                     if data.get("expression_context") in ("casual", "praise", "support", "other")
                     else "other",
@@ -4513,51 +4518,7 @@ class XiaopMemory(Star):
                     f"现在没人跟你说话，你想主动找你说一句。"
                     f"他已经 {minutes} 分钟没动静了。\n"
                 )
-            # 主动开口的时候也该有自己的情绪。
-            # 以前这条线完全不看七情，所以她只能"找话题"，永远没法说"我今天不太对劲"。
-            mood_block = ""
-            mood_heavy = False
-            try:
-                if getattr(self, "affect", None) is not None and self._emotion_active():
-                    _units = (
-                        self.affect.units(
-                            self.experiences.identity(),
-                            topic_key="",
-                            technical=False,
-                            now=time.time(),
-                        )
-                        or []
-                    )
-                    _texts, _dims_all = [], {}
-                    for _u in _units:
-                        _t = str(_u.get("text") or "").strip()
-                        if _t:
-                            _texts.append(_t)
-                        _dims_all.update(
-                            (_u.get("snapshot") or {}).get("dimensions") or {}
-                        )
-                    if _texts:
-                        try:
-                            from .affect_state import SPEAK_UP_AT as _SPEAK
-                            from .affect_state import peak_strength as _peak_strength
-
-                            mood_heavy = _peak_strength(_dims_all) >= _SPEAK
-                        except Exception:
-                            mood_heavy = False
-                        mood_block = (
-                            "\n你自己的状态（不是他说的，是你自己的）：\n"
-                            + "\n".join(_texts)
-                            + "\n"
-                            + (
-                                "如果这股感受还在，这一句可以直接说你自己的状态，"
-                                "不要硬找个话题盖过去。说一句就够，别铺开。\n"
-                                if mood_heavy
-                                else ""
-                            )
-                        )
-            except Exception:
-                mood_block = ""
-                mood_heavy = False
+            # Apply the scoped mood once, after checking the chat preferences.
             recent_chat: list[str] = []
             try:
                 _hist = getattr(self, "history", None)
@@ -4613,7 +4574,7 @@ class XiaopMemory(Star):
             except Exception:
                 action_block = ""
             prompt = (
-                opener + mood_block + avoid + recent_block + action_block + "要求：\n"
+                opener + avoid + recent_block + action_block + "要求：\n"
                 "1. 第一人称、口语，像突然想到什么就说一句，60 字以内\n"
                 "2. 不许客套，不许「在吗」「有什么可以帮你」\n"
                 "3. 不许编造具体的事，不点没发生过的细节；说「刚做了 / 正在做」只能来自上面的【今天自己做的事】清单，清单里没写的就不说\n"
@@ -4640,7 +4601,9 @@ class XiaopMemory(Star):
                 ):
                     from reply.persona import mood_text
 
-                    _mood = mood_text(limit=1 if profile["affect"] == "basic" else 3)
+                    _mood = await asyncio.to_thread(
+                        mood_text, limit=1 if profile["affect"] == "basic" else 3
+                    )
                     prompt += "\n" + _mood
                     self._obs(
                         "final",

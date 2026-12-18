@@ -4513,13 +4513,16 @@ def _prompt_profile(preview=None):
     cfg = dict(preview or pp.config())
     persona_len = len(pp.trim_persona(shadow.persona_text(), cfg["persona"]))
     rules_len = len(pp.rules_block(cfg["rules"], shadow.persona_text()[:1500]))
+    from reply.speech_choice import INSTRUCTION
+    rules_len += len(INSTRUCTION)
 
     # 情绪段：拿真实的七情 + 精力提示按模式组装
     mood = ""
     try:
         from reply.persona import mood_text
 
-        mood = mood_text(limit=1 if cfg["affect"] == "basic" else 3)
+        if cfg["affect"] != "off":
+            mood = mood_text(limit=1 if cfg["affect"] == "basic" else 3)
     except Exception:
         mood = ""
     if _read_json(PLUGIN_CONF, {}).get("affect_mode", "assist") != "assist":
@@ -4534,7 +4537,7 @@ def _prompt_profile(preview=None):
         energy_mode = state["mode"]
     except Exception:
         pass
-    affect_len = len(pp.affect_block(mood, "", energy_mode, cfg["affect"]))
+    affect_len = len(mood)
     energy_len = len(
         pp.affect_block("", energy_hint, energy_mode, cfg.get("energy", "basic"))
     )

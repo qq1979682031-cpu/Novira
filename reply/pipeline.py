@@ -1219,6 +1219,13 @@ async def reply(
     # 开关按 profile.affect 判断——关掉心境短语时不该还留着情绪材料。
     affect_units = []
     # 技术任务不塞情绪材料：与 on_llm_request 用同一张关键词表。
+    from . import speech_choice as _reply_module
+
+    exchange = _reply_module.exchange_for(understanding, user_text) if kind == "private" else ""
+    recent_causes = (
+        exchange == "feelings" and focused_kinds == {"affect"}
+        and retrieval.get("focus_complete") is True and not retrieval.get("query")
+    )
     technical = any(
         _w in str(user_text or "").lower()
         for _w in (
@@ -1241,19 +1248,26 @@ async def reply(
             "工具",
         )
     )
-    try:
-        _affect_on = (
-            prompt_profile.config().get("affect") != "off"
-            and selection_conf.get("affect_mode") == "assist"
-        )
-    except Exception:
-        _affect_on = True
-    if affect is not None and identity and _affect_on and not technical:
+    if exchange:
+        technical = exchange == "task"
+    _affect_on = (
+        kind == "private"
+        and prompt_cfg.get("affect") != "off"
+        and selection_conf.get("affect_mode") == "assist"
+        and not technical
+        and affect is not None
+        and getattr(affect, "enabled", True)
+        and identity
+    )
+    mood_limit = 3 if prompt_cfg.get("affect") == "detailed" else 1
+    if _affect_on:
         try:
             affect_units = (
                 affect.units(
                     identity,
                     topic_key=str(topic_key or ""),
+                    recent_causes=recent_causes,
+                    mood_limit=mood_limit,
                     technical=False,
                     now=render_now,
                 )
@@ -1561,7 +1575,14 @@ async def reply(
             store, understanding=understanding, current_text=user_text
         )
         if _lu:
-            candidates.append(_lu)
+            # An example selected for the social tone must not replace a pending answer.
+            compatible = {
+                "open": ("answer",), "repair": ("answer",), "task": ("answer",),
+                "feelings": ("feelings",), "sharing": ("listen",),
+                "settled": ("reconnect", "affection", "stance"),
+            }
+            if not _lu.get("reference") or exchange not in compatible or _lu["reference"] in compatible[exchange]:
+                candidates.append(_lu)
         # 攒到新材料就提炼一条候选（不生效，等人在面板上点）。
         await asyncio.to_thread(_lessons.maybe_extract, store)
     except Exception as exc:  # noqa: BLE001
@@ -1587,8 +1608,7 @@ async def reply(
         _ar = plugin_module("affect_recall")
         _mood_now = (
             _ar.mood_now(str(store.db_path), scope_key=affect.scope(identity))
-            if selection_conf.get("affect_mode") != "off" and affect is not None
-            and identity and getattr(affect,"enabled",True) else None
+            if _affect_on else None
         )
         if _mood_now:
             _weighted = []
@@ -1661,16 +1681,7 @@ async def reply(
     # 按已检索记忆的**真实来源坐标**找回当时的感受，作为独立单元进同一份预算。
     # 坐标读不出来就不产出（未知，不猜），memory ID 不当作原消息 ID。
     recall_scope = ""
-    # 生产里 experience 的 identity 常常是空的，一空整段回忆就被跳过。
-    # 空的时候退回按 owner 拼场景键，让它至少有机会跑。
-    if affect is not None and not identity and not technical:
-        try:
-            _uid = str((event_meta or {}).get("sender_id") or "").strip()
-            if _uid:
-                recall_scope = "owner:%s" % _uid
-        except Exception:
-            recall_scope = ""
-    if affect is not None and identity and not technical:
+    if _affect_on:
         try:
             _recall = plugin_module("recall_feelings")
 
@@ -1752,6 +1763,8 @@ async def reply(
                     for u in affect.units(
                         identity,
                         topic_key=str(topic_key or ""),
+                        recent_causes=recent_causes,
+                        mood_limit=mood_limit,
                         technical=technical,
                         now=render_now,
                     )
@@ -2072,7 +2085,7 @@ async def reply(
     except Exception:
         energy_hint = ""
 
-    profile = prompt_profile.config()
+    profile = prompt_cfg
     mood = ""
     mood_why = ""
     mood_ctx = {"text": "", "basis": [], "reason": "", "expired": False, "age": None}
@@ -2174,9 +2187,12 @@ async def reply(
         and isinstance(_speech_expression, dict)
         and _speech_expression.get("text_sha")
         == __import__("hashlib").sha256(str(user_text).encode("utf-8")).hexdigest()[:16]
+        and exchange not in ("open", "repair", "task", "feelings")
+        and not (query_from_understanding and (retrieval.get("query") or focused_kinds - {"affect"}))
         and not _speech_expression.get("feelings_asked")
         and (
-            _speech_expression.get("reference") in ("reconnect", "affection", "listen", "stance", "feelings")
+            exchange in ("settled", "sharing")
+            or _speech_expression.get("reference") in ("reconnect", "affection", "listen", "stance", "feelings")
             or (_speech_expression.get("context") in ("casual","praise","support")
                 and query_from_understanding and retrieval.get("focus_complete") is True
                 and not retrieval.get("query") and not focused_kinds)
@@ -2204,10 +2220,7 @@ async def reply(
         "",
     )
     _reply_job = None
-    _reply_module = None
     if kind == "private":
-        from . import speech_choice as _reply_module
-
         _reply_job = _reply_module.request_for(
             understanding,
             user_text,
@@ -2215,6 +2228,13 @@ async def reply(
             wording_constraints=_wording_constraints,
             behavior_context=behavior_context,
             expression_preferences=_expression_preferences,
+            no_recalled_history=not conversation_context and not any(
+                u.get("kind") in ("memory", "scene", "archive") for u in kept_units
+            ),
+            mood_context=next((
+                u["text"] for u in kept_units
+                if u.get("kind") == "affect" and u.get("affect_role") == "mood"
+            ), ""),
             expression_reference=next(
                 (
                     u["text"] for u in kept_units
@@ -2408,7 +2428,7 @@ async def reply(
                     _rules_text = shadow._profile_rules()
                 except Exception:
                     _rules_text = ""
-                _rules_chars = len(_rules_text) + (
+                _rules_chars = len(_rules_text) + (_reply_job or {}).get("delivery_chars", 0) + (
                     len(_wording_constraints) + 2 if _wording_constraints else 0
                 )
                 parts["rules"] = min(total, max(0, _rules_chars))
@@ -2421,6 +2441,8 @@ async def reply(
                     else 0
                 )
                 _additions = [
+                    {"key": "expression_delivery", "label": "当轮表达与语气",
+                     "chars": (_reply_job or {}).get("delivery_chars", 0)},
                     {"key": "scene", "label": "场景与身份说明", "chars": _scene_chars},
                     {
                         "key": "behavior",

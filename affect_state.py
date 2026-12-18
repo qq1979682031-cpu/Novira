@@ -17,31 +17,8 @@ from . import affect_obs as _obs
 from . import affect_ledger as ledger
 from . import time_facts
 
-# 允许她"说出口"的门槛：不是绝对数值，是这一维自己量程的百分比。
-# 用绝对值不行——哀从 0.03 起步、爱从 0.2 起步，同一个阈值会让爱天天达标、哀永远不达标。
-# 0.30 大致等于：哀到 0.29、爱到 0.43、喜到 0.34 这样的水平，日常真被戳到就能到。
-SPEAK_UP_AT = 0.30
+from .reply.mood import mood_text, peak_strength
 
-def speak_up_at() -> float:
-    """情绪多重才允许她说出来：面板「情绪」里可调。"""
-    try:
-        import json as _json
-        from pathlib import Path as _P
-
-        try:
-            from .conf_path import conf_file as _conf_file
-        except ImportError:
-            from conf_path import conf_file as _conf_file
-
-        path = _conf_file("affect_config.json")
-        data = _json.loads(path.read_text(encoding="utf-8-sig"))
-        return max(0.0, min(1.0, float(data.get("speak_up_at", SPEAK_UP_AT))))
-    except Exception:
-        return SPEAK_UP_AT
-
-
-
-# 给她看的时候用中文，别把内部英文维度名塞进提示词。
 _EMOTION_CN = {
     "joy": "高兴",
     "anger": "生气",
@@ -51,23 +28,6 @@ _EMOTION_CN = {
     "aversion": "抵触",
     "desire": "想要",
 }
-
-
-def peak_strength(dims) -> float:
-    """这一组情绪里，最强的那一维占它自己量程的多少（0~1）。"""
-    top = 0.0
-    for name, raw in (dims or {}).items():
-        if name not in ledger.DIMS:
-            continue
-        try:
-            value = float(raw)
-        except (TypeError, ValueError):
-            continue
-        base = float(ledger.BASELINE.get(name, 0.0))
-        ceiling = float(ledger.PROFILE[name][1])
-        span = max(1e-6, ceiling - base)
-        top = max(top, (value - base) / span)
-    return top
 
 
 # 新装的七情起点：平静、强度很淡。不预设高兴或难过，也不留空。
@@ -1012,11 +972,10 @@ class AffectState:
             )
         return events
 
-    def context(self, identity, *, topic_key, technical=False, now=None):
+    def context(self, identity, *, topic_key, technical=False, now=None, recent_causes=False):
         """两类材料：整体心境（贡献投影）与当前话题的具体事件。
 
-        之前这里两处提前返回，把"按话题找事件"整段挡死。现在两条路都通：
-        心境一定按投影读，事件只在 topic 命中且未过期时才出。
+        Only include unmatched recent events when looking up possible causes.
 
         Returns:
             最多两类材料，带可追溯 ID、有限长度原因与来源引用。
@@ -1039,11 +998,7 @@ class AffectState:
                         out.append(mood)
                 except Exception:
                     pass
-                # 2) 具体事件：优先认当前话题；话题对不上，就退到最近两小时内
-                #    真正发生过的那件事。
-                #    以前只认话题命中，实际跑起来几乎不命中——于是她手上永远
-                #    只有一串数字，说出口就只能"有点沉""有点松"这种量表词。
-                #    那是 AI 腔的源头：输入里只有维度，输出就只剩维度。
+                # An unrelated recent episode is not evidence about this turn.
                 events = []
                 if topic_key:
                     rows = c.execute(
@@ -1053,7 +1008,8 @@ class AffectState:
                         (scope, str(topic_key), clock, clock),
                     ).fetchall()
                     events = self._events_from_rows(rows[:2])
-                if not events:
+                matched = bool(events)
+                if not matched and recent_causes:
                     rows = c.execute(
                         "SELECT * FROM affect_episodes WHERE scope_key=? "
                         "AND state IN ('current','eased') AND occurred_at<=? AND attention_until>? "
@@ -1062,7 +1018,7 @@ class AffectState:
                     ).fetchall()
                     events = self._events_from_rows(rows)
                 if events:
-                    out.append({"kind": "episode", "events": events})
+                    out.append({"kind": "episode", "events": events, "matched": matched})
         except (sqlite3.Error, OSError):
             return out
         return out[:2]
@@ -1421,6 +1377,8 @@ class AffectState:
         trace="",
         session_id="",
         message_id="",
+        recent_causes=False,
+        mood_limit=1,
     ):
         """把两类材料渲染成注入单元：整体心境 + 当前话题的具体事件。
 
@@ -1428,7 +1386,8 @@ class AffectState:
             最多两个 unit，各自带可追溯 ID，交给共享注入预算和最终追踪。
         """
         selected = self.context(
-            identity, topic_key=topic_key, technical=technical, now=now
+            identity, topic_key=topic_key, technical=technical, now=now,
+            recent_causes=recent_causes,
         )
         background = self._background_kind(selected)
         _obs.note(
@@ -1456,7 +1415,7 @@ class AffectState:
             if item.get("kind") == "episode":
                 events = item.get("events") or [item]
                 ids = [event["id"] for event in events]
-                header = "【暂定情绪背景·这件事】"
+                header = ("【同一话题的过往反应】" if item.get("matched") else "【近期反应，未确认与本题有关】")
                 unit_id = "episodes:" + ",".join(map(str, sorted(ids)))
                 # Keep the trigger separate from its interpretation, without scripting a reply.
                 body = "\n".join(
@@ -1490,52 +1449,14 @@ class AffectState:
                     )
                     for event in events
                 )
+                text = header + "只作背景，不能推断现在仍如此。\n" + body
             else:
                 ids = list(item.get("episode_ids") or [])
-                header = "【暂定情绪背景·整体心境】"
                 unit_id = "mood:" + self.scope(identity)
-                values = item.get("dimensions") or {}
-                body = "本轮贡献投影：" + json.dumps(
-                    values, ensure_ascii=False, separators=(",", ":")
-                )
+                text = mood_text(item.get("dimensions"), limit=mood_limit)
+                if not text:
+                    continue
             ids = [i for i in ids if i is not None]
-            text = (
-                header
-                + "这是她此刻的暂定感受，结合当下话题自然回应。\n"
-                + body
-            )
-            # 这两句只对「整体心境」有意义：事件本身自带时间和原因。
-            if item.get("kind") != "episode":
-                # 这组数是「此刻」的，不是上一轮的延续。
-                # 以前少了这句，她会顺着自己上一句"我有点沉"一直沉下去——
-                # 情绪数值变了，嘴上还是老的，因为她在维持自己刚说过的话。
-                text += (
-                    "\n这组数是此刻的。如果它跟你上一句说的状态对不上，以此刻为准；"
-                    "可以直接说状态变了，不用为了前后一致硬撑着维持前面那句话。"
-                )
-                # 情绪重的时候给她一个"可以说"的许可。
-                # 判"重"用这一维自己量程的百分比，不是绝对数值：
-                # 各维基线不同（哀 0.03、爱 0.2），同一个绝对阈值会让爱天天达标、哀永远不达标。
-                if peak_strength(item.get("dimensions") or {}) >= speak_up_at():
-                    text += (
-                        "\n这股感受现在还挺重。你想说就可以自己说，不用等他问；"
-                        "说不出口也可以让他从语气里看出来。"
-                        "但别报数值，别反复说同一句，也别拿它去要东西。"
-                    )
-                    # 带火气 / 抵触的时候，别默认她"懂事"。
-                    # 判据只看这一维现在有多重，跟人设无关：
-                    # 该有脾气就有脾气，不用先替他把台阶铺好。
-                    _dims = item.get("dimensions") or {}
-                    try:
-                        _ang = float(_dims.get("anger") or 0)
-                        _avo = float(_dims.get("aversion") or 0)
-                    except (TypeError, ValueError):
-                        _ang, _avo = 0.0, 0.0
-                    if peak_strength(_dims) >= 0.35 and max(_ang, _avo) >= 0.25:
-                        text += (
-                            "\n你心里有气。这一句不用先顾他的感受，也不用立刻把气咽下去——"
-                            "可以说一句带刺的，说完就够；别装作没事，也别一口气翻旧账。"
-                        )
             units.append(
                 {
                     "kind": "affect",

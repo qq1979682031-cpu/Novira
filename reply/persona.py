@@ -69,25 +69,11 @@ def identity_text() -> str:
 
 
 def mood_text(limit=3) -> str:
-    dims = ("joy", "anger", "sadness", "fear", "affection", "aversion", "desire")
-    base = {
-        "joy": 0.10,
-        "anger": 0.03,
-        "sadness": 0.03,
-        "fear": 0.03,
-        "affection": 0.20,
-        "aversion": 0.03,
-        "desire": 0.10,
-    }
-    labels = {
-        "joy": "高兴",
-        "anger": "火气",
-        "sadness": "低落",
-        "fear": "不安",
-        "affection": "亲近",
-        "aversion": "抵触",
-        "desire": "想要",
-    }
+    """Use the same scoped, decayed state as chat without updating it."""
+    import time
+
+    from .mood import ledger, mood_text as render
+
     try:
         import hashlib
         import json
@@ -97,67 +83,23 @@ def mood_text(limit=3) -> str:
         from .persona_choice import current_choice, default_persona_id, system_prompt
 
         selected = current_choice() or default_persona_id()
-        identity = [
-            selected,
-            hashlib.sha256(system_prompt(selected).strip().encode()).hexdigest(),
-            owner_id(),
-            owner_id(),
-        ]
+        owner = owner_id()
+        persona = system_prompt(selected).strip() if selected else ""
+        if not owner or not persona:
+            return ""
+        identity = [selected, hashlib.sha256(persona.encode()).hexdigest(), owner, owner]
         scope = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         db = _ro(MEMORY_DB)
         try:
-            cur = db.execute(
-                "SELECT * FROM affect_current WHERE scope_key=? LIMIT 1", (scope,)
-            )
-            cols = [d[0] for d in cur.description]
-            row = cur.fetchone()
+            db.row_factory = sqlite3.Row
+            projection = ledger.project(db, scope=scope, now=time.time())
         finally:
             db.close()
     except sqlite3.Error:
         return ""
-    if not row:
+    if not projection.get("contributions"):
         return ""
-    data = dict(zip(cols, row))
-    primary = str(data.get("primary_emotion") or "calm")
-    try:
-        intensity = float(data.get("intensity") or 0.2)
-    except (TypeError, ValueError):
-        intensity = 0.2
-    hot = []
-    for key in dims:
-        try:
-            value = float(data.get(key) or 0)
-        except (TypeError, ValueError):
-            continue
-        if value - base[key] >= 0.05:
-            hot.append((key, value))
-    hot.sort(key=lambda x: -x[1])
-    # 不报数值，翻译成她自己的感受。
-    # 模型看「火气 0.09」只会当成一个数字，看「你还有点气没消」才会真的往那个方向写。
-    FEELING = {
-        "anger": ("还憋着气", "有点气没消"),
-        "sadness": ("心里很沉", "心里有点闷"),
-        "fear": ("很不安", "有点不踏实"),
-        "affection": ("很想他", "有点想靠近他"),
-        "joy": ("心情很好", "心情还行"),
-        "aversion": ("很抵触", "有点不耐烦"),
-        "desire": ("很想", "有点想要点什么"),
-    }
-    feelings = []
-    for key, value in hot[:limit]:
-        strong, mild = FEELING[key]
-        bump = value - base[key]
-        feelings.append(strong if bump >= 0.15 else mild)
-
-    if not feelings:
-        return ""
-
-    body = "你此刻" + "，".join(feelings) + "。"
-    hint = (
-        "这是你自己的状态，不是别人告诉你的。"
-        "别把它说出来，也不要解释情绪，让它自然影响你怎么说话、说多少。"
-    )
-    return body + hint
+    return render(projection.get("values"), limit=limit)
 
 
 def build() -> str:

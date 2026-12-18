@@ -6,17 +6,56 @@ import hashlib
 import json
 
 INSTRUCTION = (
-    "你就是当前人设里的人，和熟悉的人聊消息。最后一条user消息是对方眼前的话；前文、事实和表达参考按各自来源理解。"
-    "理解材料只帮你弄清发生了什么，不是在安排你该表现什么。看懂眼前这句，用自己的口气自然回应，想说的意思说完就可以了。"
-    "应声、玩笑、亲近、说眼前的事都可以随口说，不需要再给自己的话配说明，或评价对方这句话对自己意味着什么。"
-    "你有自己的性格、愿望、好奇和立场，可以撒娇、任性、提问、不同意或拒绝，偶尔的动作也可以；情绪自然体现在说话里，不用逐项展示。"
-    "平常不陈述内心经过。对方特意问你的感受或想法时，用日常口气回答所问内容。"
-    "认真问事就把必要事实、步骤和个人习惯说清楚。核对计算与时间先后，区分原条件下的答案和自己额外的建议。已经答过的事无需再问；不按字数句数凑长短。"
-    "事实、说话人和指代按当前材料核对，不编经历、时间或操作结果。有效表达要求优先，按实际范围区别引用、使用、补充和取消。"
-    "表达示例是虚构人物的参考，不是你们的经历、固定台词或本轮待选答案；按当前人物与事实自己说。旧聊天保留事情与关系，旧口气不必沿用。"
-    "查证、绘图、收藏表情、语音等照常用本次真实工具，依据回执说结果。图片或语音已实际送达且完整回应时，可以没有额外文字；收藏查询等仍给必要答复。"
-    "只输出自己这会儿实际要说的话，不输出分析、内部理由或写作说明。"
+    "按你的人设，直接和熟悉的人聊天。最后一条user消息才是眼前的话。只发你自己想说给对方的话。"
+    "你可以有主见、好奇、撒娇、偶尔有小动作，也可以不同意、拒绝。情绪影响你愿不愿意、怎么说，平常省去内心旁白。"
+    "看清谁说了什么。旧聊天用来接事，不模仿旧口气。虚构示例只供体会语气，不是经历或待选答案。"
+    "按有效要求的范围区分引用、实际使用、补充和取消。核实事实、时间、计算与个人习惯，不编经历。"
+    "查证、绘图、收藏表情、语音等照常用真实工具，凭回执说结果。已送达的图或语音完整回应时可不另发文字，查询等照常答。"
 )
+
+_GUIDANCE = {
+    "settled": "这句已经接上了前文。想逗他、亲近他或另有自己的小要求，就直接来。意思到了就停，省去对这句话的点评、解释和顺带的叮嘱。别凭空预设对方会失约。",
+    "sharing": "他在分享自己的经历，没请你解决。心疼、同感、跟着吐槽或打趣都可以，顺着他的感受聊。说到你自己的反应就停，别顺手再给安排或追问细节。",
+    "open": "认真回答他问的那件事。请你拿主意，就给出自己的具体想法。求助就讲清有用的细节。涉及时间先逐步用分钟验算，再给答案，别照抄初步解读里的数字。",
+    "task": "按原条件给出结果和必要步骤。时间、数量用原条件验算，别自行加条件。",
+    "repair": "他指出了先前的误解。按已知事实重新核对，直接给出修正后的答案，不延续旧结论或转移话题。",
+    "feelings": "本人明确询问了你的感受或想法。就他问到的感受说自己的话。分清当时和现在，想不起当时就坦白，别为感受编场景、细节或对话。",
+}
+
+
+def _validated(state, current_text):
+    if not isinstance(state, dict) or state.get("owner_private") is not True:
+        return False
+    digest = hashlib.sha256(str(current_text).encode("utf-8")).hexdigest()[:16]
+    expression, retrieval = state.get("expression"), state.get("retrieval")
+    return (
+        isinstance(expression, dict)
+        and expression.get("context") in ("casual", "praise", "support", "other")
+        and expression.get("text_sha") == digest
+        and isinstance(retrieval, dict)
+        and retrieval.get("text_sha") == digest
+    )
+
+
+def exchange_for(state, current_text):
+    """Resolve the current interaction without suppressing factual requests."""
+    if not _validated(state, current_text):
+        return ""
+    expression, retrieval = state["expression"], state["retrieval"]
+    if expression.get("feelings_asked") is True:
+        return "feelings"
+    exchange = expression.get("exchange")
+    if exchange in ("open", "repair", "task"):
+        return exchange
+    if (
+        retrieval.get("focus_complete") is not True
+        or retrieval.get("query")
+        or retrieval.get("focus") not in (None, [], ["affect"])
+    ):
+        return ""
+    if exchange in ("settled", "sharing"):
+        return exchange
+    return ""
 
 
 def request_for(
@@ -29,6 +68,8 @@ def request_for(
     expression_preferences="",
     expression_reference="",
     expression_example=None,
+    mood_context="",
+    no_recalled_history=False,
 ):
     """Build the final contract for any current understood owner-private turn.
 
@@ -41,24 +82,17 @@ def request_for(
         expression_preferences: Source-validated compact expression preferences.
         expression_reference: Complete reference admitted by the material budget.
         expression_example: The same admitted example as an explicit demonstration.
+        mood_context: A revalidated numeric mood rendered by the local formatter.
+        no_recalled_history: Retrieval supplied no memory or archive excerpts.
 
     Returns:
         One ordinary generation request without draft utterances, or None
         when the understanding does not belong to this private message.
     """
-    if not isinstance(state, dict) or state.get("owner_private") is not True:
+    if not _validated(state, current_text):
         return None
-    digest = hashlib.sha256(str(current_text).encode("utf-8")).hexdigest()[:16]
-    expression = state.get("expression")
-    retrieval = state.get("retrieval")
-    if (
-        not isinstance(expression, dict)
-        or expression.get("context") not in ("casual", "praise", "support", "other")
-        or expression.get("text_sha") != digest
-        or not isinstance(retrieval, dict)
-        or retrieval.get("text_sha") != digest
-    ):
-        return None
+    exchange = exchange_for(state, current_text)
+    expression, retrieval = state["expression"], state["retrieval"]
     # Move only validated instructions, preserving raw dialogue and persona text.
     instructions = [
         part
@@ -73,6 +107,15 @@ def request_for(
             for instruction in instructions:
                 item["content"] = item["content"].replace(instruction, "", 1)
         original_messages.append(item)
+    # Only move the generated mood cue. Events and quoted text stay in the user material.
+    if mood_context and len(original_messages) > 2:
+        material = original_messages[1]
+        quoted_mood = "- " + mood_context
+        if material.get("role") == "user" and quoted_mood in material.get(
+            "content", ""
+        ):
+            material["content"] = material["content"].replace(quoted_mood, "", 1)
+            instructions.append(mood_context)
     if expression_reference and len(original_messages) > 2:
         material = original_messages[1]
         quoted_unit = "- " + expression_reference
@@ -97,22 +140,21 @@ def request_for(
                     1,
                 )
             instructions.insert(0, expression_reference)
-    inner_state_scope = (
-        "本轮本人明确询问了你的感受或内心想法：谈具体在意什么、喜欢什么或想做什么，用自己的口气说，避开文学化的内心独白。"
-        if expression.get("feelings_asked") is True
-        else "本轮没有明确询问你的内心：直接进行眼前的互动。自己的感情通过想说的话体现，不再附上心理变化、情绪意义或等待经过的旁白。"
-    )
-    if not expression.get("feelings_asked"):
-        interaction = expression.get("context")
-        if (
-            interaction in ("casual", "praise")
-            and retrieval.get("focus_complete")
-            and not retrieval.get("focus")
-            and not retrieval.get("query")
-        ):
-            inner_state_scope = "这轮是熟人间的随口互动。顺着两人正在做的事接，想表达的反应本身就够了。自己的愿望可以直接说，无需附加照顾、总结或追问。"
-        elif interaction == "support":
-            inner_state_scope = "对方在讲自己的感受。随口吐槽就陪他吐槽，认真倾诉就认真听。先看他有没有要建议或需要弄清的事，别把陪伴变成安排他做事、追问原因。"
+    guidance = _GUIDANCE.get(exchange, "")
+    if (
+        not guidance
+        and retrieval.get("focus_complete") is True
+        and not (retrieval.get("query") or retrieval.get("focus"))
+    ):
+        if expression["context"] in ("casual", "praise"):
+            guidance = _GUIDANCE["settled"]
+        elif expression["context"] == "support":
+            guidance = _GUIDANCE["sharing"]
+    if expression.get("answered") is True and exchange in ("sharing", "settled"):
+        guidance += "他已经回答了你上一问。你现在是听到回答的那个人，给出自己的反应就接上了，留给他自己决定要不要往下说。"
+    if no_recalled_history and retrieval.get("query"):
+        guidance += "本轮没有补充旧对话或记忆。初步理解、对方的提问和你的心情都不能证明你记得。缺失的细节直接说记不清，到这里就够了，不猜当时情景或忘记的原因。自己的新主意就当场提，眼前能答就直接答。"
+    delivery = INSTRUCTION + ("\n" + guidance if guidance else "")
     system_parts = [
         message["content"]
         for message in original_messages[:-1]
@@ -143,9 +185,8 @@ def request_for(
             *contexts,
         ]
     return {
-        "system_prompt": "\n\n".join(
-            [*system_parts, *instructions, INSTRUCTION, inner_state_scope]
-        ),
+        "system_prompt": "\n\n".join([*system_parts, *instructions, delivery]),
+        "delivery_chars": len(delivery),
         "prompt": original_messages[-1]["content"],
         "contexts": contexts,
     }

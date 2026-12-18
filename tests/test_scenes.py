@@ -699,6 +699,148 @@ class Replays(unittest.IsolatedAsyncioTestCase):
         client.post.assert_called_once()
         self.assertEqual(judge.judge_usage.today()["estimated_calls"], 1)
 
+    def test_emotion_levels(self):
+        from test_novira.reply import mood
+
+        values = dict(mood.ledger.BASELINE)
+        self.assertFalse(mood.mood_text(values))
+        self.assertFalse(mood.mood_text(dict(anger=float("inf"), joy="invalid")))
+        for name in values:
+            high = dict(values, **{name: mood.ledger.PROFILE[name][1]})
+            self.assertEqual(mood.peak_strength(high), 1)
+            self.assertNotIn(name, mood.mood_text(high))
+        mixed = dict(affection=0.94, joy=0.76, fear=0.71, anger=0.25)
+        self.assertIn("亲近", mood.mood_text(mixed))
+        self.assertNotIn("恼火", mood.mood_text(mixed, limit=3))
+        self.assertNotIn("愉快", mood.mood_text(mixed))
+        self.assertIn("愉快", mood.mood_text(mixed, limit=3))
+        self.assertIn("不安", mood.mood_text(mixed, limit=3))
+        with patch.object(mood, "speak_up_at", return_value=1):
+            self.assertNotIn("拒绝", mood.mood_text(mixed))
+        self.assertIn("拒绝", mood.mood_text(mixed))
+
+    def test_mood_and_causes(self):
+        from test_novira import affect_state as af
+
+        ident = dict(
+            owner_id="test", session_id="test", persona_id="moon", persona_sha256="m1"
+        )
+        a = af.AffectState(self.store.db_path, enabled=True, mode="assist")
+        with closing(self.store._conn()) as db, db:
+            db.execute(
+                """INSERT INTO affect_episodes
+                (scope_key,identity_json,emotion,target,appraisal,intensity,confidence,context,state,
+                 topic_key,source_key,source_version,sources_json,occurred_at,attention_until,recorded_at)
+                VALUES(?, '{}', 'anger', 'book', '旧事', 'moderate', .8, '', 'eased', 'book',
+                       's', 'v', '[]', 100, 300, 110)""",
+                (a.scope(ident),),
+            )
+        projection = dict(
+            values=dict(affection=0.9, joy=0.7), contributions=[{"id": 1}]
+        )
+        with (
+            patch.object(af.ledger, "project", return_value=projection),
+            patch.object(af._obs, "note"),
+        ):
+
+            def units(key, **kw):
+                return a.units(ident, topic_key=key, now=kw.pop("now", 150), **kw)
+
+            actual = units("movie")
+            self.assertEqual([u["affect_role"] for u in actual], ["mood"])
+            self.assertIn("亲近", actual[0]["text"])
+            self.assertNotIn("愉快", actual[0]["text"])
+            self.assertIn("愉快", units("movie", mood_limit=3)[0]["text"])
+            self.assertEqual(units("book", technical=True), [])
+            self.assertIn("已经缓和", units("book")[1]["text"])
+            self.assertIn("未确认", units("movie", recent_causes=True)[1]["text"])
+            self.assertEqual(len(units("book", now=301)), 1)
+            self.assertEqual(
+                len(
+                    a.units(dict(ident, persona_id="other"), topic_key="book", now=150)
+                ),
+                1,
+            )
+            a.enabled = False
+            self.assertEqual(units("book"), [])
+
+    def test_exchange_scope(self):
+        import hashlib
+        from test_novira.reply import speech_choice as sc
+
+        txt = "我刚才提到日记了"
+        sha = hashlib.sha256(txt.encode()).hexdigest()[:16]
+        state = dict(
+            owner_private=True,
+            expression=dict(context="casual", text_sha=sha),
+            retrieval=dict(text_sha=sha, query="", focus_complete=True, focus=[]),
+        )
+        msgs = [
+            dict(role="system", content="小月"),
+            dict(role="user", content="一段引文"),
+            dict(role="user", content=txt),
+        ]
+        for action in ("settled", "sharing", "open", "task", "repair"):
+            state["expression"]["exchange"] = action
+            self.assertEqual(sc.exchange_for(state, txt), action)
+            req = sc.request_for(state, txt, msgs)
+            self.assertIn(sc._GUIDANCE[action], req["system_prompt"])
+            self.assertNotIn("一段引文", req["system_prompt"])
+            self.assertEqual(
+                req["delivery_chars"],
+                len(sc.INSTRUCTION) + 1 + len(sc._GUIDANCE[action]),
+            )
+        self.assertFalse(sc.exchange_for(state, txt + "!"))
+        self.assertFalse(sc.exchange_for(dict(state, owner_private=False), txt))
+        state["expression"]["exchange"] = "settled"
+        state["retrieval"]["focus"] = ["memory"]
+        self.assertFalse(sc.exchange_for(state, txt))
+        self.assertNotIn(
+            sc._GUIDANCE["settled"], sc.request_for(state, txt, msgs)["system_prompt"]
+        )
+        state["expression"]["feelings_asked"] = True
+        self.assertEqual(sc.exchange_for(state, txt), "feelings")
+        self.assertEqual(
+            sc.reply_text("先听我说。再帮我看看。"), "先听我说。再帮我看看。"
+        )
+
+    def test_answered_and_open(self):
+        import hashlib
+        from test_novira.reply import speech_choice as sc
+
+        txt = "忙了一天好累"
+        sha = hashlib.sha256(txt.encode()).hexdigest()[:16]
+        state = dict(
+            owner_private=True,
+            expression=dict(
+                context="support", text_sha=sha, exchange="sharing", answered=True
+            ),
+            retrieval=dict(
+                text_sha=sha, query="", focus_complete=True, focus=["affect"]
+            ),
+        )
+        mood = "【当下心境】想亲近"
+        messages = [
+            dict(role="system", content="小月"),
+            dict(role="user", content="- " + mood + "\\n- 来源引文"),
+            dict(role="user", content=txt),
+        ]
+        job = sc.request_for(state, txt, messages, mood_context=mood)
+        self.assertIn("已经回答", job["system_prompt"])
+        self.assertEqual(str(job).count(mood), 1)
+        self.assertNotIn("来源引文", job["system_prompt"])
+        self.assertIn("来源引文", str(job["contexts"]))
+        state["expression"]["exchange"] = "open"
+        job = sc.request_for(state, txt, messages)
+        self.assertNotIn("已经回答", job["system_prompt"])
+        self.assertIn(sc._GUIDANCE["open"], job["system_prompt"])
+        state["retrieval"]["query"] = "以前的活动"
+        job = sc.request_for(state, txt, messages, no_recalled_history=True)
+        self.assertIn("忘记的原因", job["system_prompt"])
+        self.assertNotIn(
+            "自己的新主意", sc.request_for(state, txt, messages)["system_prompt"]
+        )
+
     def test_preflight(self):
         import runpy
 
