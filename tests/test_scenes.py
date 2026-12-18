@@ -1,0 +1,616 @@
+"""Offline scene replays. Run with python -B tests/test_scenes.py."""
+
+import ast
+import json
+import logging
+import os
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace as Obj, ModuleType
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def setUpModule():
+    global judge, context, intake, scene, ledger
+    temp = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(temp.cleanup)
+    pkg = ModuleType("test_novira")
+    pkg.__path__ = [str(ROOT)]
+    mods = patch.dict(
+        sys.modules,
+        {"astrbot.api": Obj(logger=logging.getLogger("test")), "test_novira": pkg},
+    )
+    mods.start()
+    unittest.addModuleCleanup(mods.stop)
+    env = patch.dict(
+        os.environ,
+        XIAOP_DATA_DIR=temp.name,
+        XIAOP_PLUGIN_DATA=temp.name,
+        NOVIRA_MEMORY_DB=str(Path(temp.name) / "memory.db"),
+        XIAOP_OWNER_ID="12",
+        XIAOP_BOT_ID="34",
+    )
+    env.start()
+    unittest.addModuleCleanup(env.stop)
+    from test_novira.reply import group_judge as judge, group_context as context
+    from test_novira import (
+        group_intake as intake,
+        memory_scene as scene,
+        source_ledger as ledger,
+    )
+
+    judge.identity_who.persona_id = lambda: "moon"
+    judge.identity_who.bot_id = lambda: "34"
+    judge.identity_who.owner_id = lambda: "12"
+    judge.judge_usage.LOG = Path(temp.name) / "usage.jsonl"
+    context._max_lines = lambda: 6
+    judge.snapshot = lambda *args, **kwargs: {
+        "性格": "小月，爱好观星，愿意和大家一起玩。"
+    }
+
+
+def message(mid, text, sender="12", gid="7", parts=()):
+    return Obj(
+        message_str=text,
+        get_sender_id=lambda: sender,
+        get_group_id=lambda: gid,
+        get_sender_name=lambda: "群友",
+        get_platform_name=lambda: "aiocqhttp",
+        message_obj=Obj(
+            message_id=str(mid), timestamp=int(time.time()), self_id="34", message=parts
+        ),
+    )
+
+
+class Replays(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        db = Path(folder.name) / "memory.db"
+        self.store = Obj(db_path=db, _conn=lambda: sqlite3.connect(db))
+        db.touch()
+        self.sent = []
+        self.observed = []
+        self.calls = []
+        self.record = True
+        self.answer = {"action": "listen", "target": 0}
+        self.config = {"owner_id": "12"}
+        self.context = Obj(get_using_provider=lambda: self)
+
+    def _group_names(self):
+        return ["小月"]
+
+    def _bool(self, key, default):
+        return self.record
+
+    def _capture_group_turn(self, event, reply):
+        self.observed.append((event.message_str, reply))
+
+    async def _reply_turn(self, event):
+        self.sent.append((event.message_str, event._novira_scene))
+        event._novira_sent = "在呢"
+
+    async def text_chat(self, **kw):
+        self.calls.append(json.loads(kw["prompt"]))
+        return Obj(
+            completion_text=json.dumps(self.answer),
+            raw_completion={
+                "usage": {
+                    "prompt_tokens": 9,
+                    "completion_tokens": 3,
+                    "total_tokens": 12,
+                }
+            },
+        )
+
+    async def test_call_then_question(self):
+        self.answer = {"action": "reply", "target": 5, "related": [1, 5]}
+        batch = (
+            [message(1, "小月")]
+            + [message(i, "闲聊" + str(i), str(i + 20)) for i in range(2, 5)]
+            + [message(5, "刚才的披萨好吃吗")]
+        )
+        await judge.process(self, batch)
+        self.assertEqual([x[0] for x in self.sent], ["刚才的披萨好吃吗"])
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("小月", self.sent[0][1])
+        self.assertNotIn("刚才的披萨好吃吗", [x[0] for x in self.observed])
+
+    async def test_third_party(self):
+        await judge.process(self, [message(1, "我问的小林，小月不用回")])
+        self.assertFalse(self.sent)
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_listening(self):
+        await judge.process(
+            self, [message(1, "我喜欢吃火锅"), message(2, "我喜欢唱歌", "99")]
+        )
+        self.assertFalse(self.sent)
+        self.assertEqual(self.observed, [("我喜欢吃火锅", "")])
+        self.assertEqual(len(self.calls), 1)
+        await judge.process(self, [message(1, "我喜欢吃火锅")])
+        self.assertEqual(len(self.observed), 1)
+
+    async def test_batch_usage(self):
+        with patch.object(
+            judge.judge_usage, "LOG", self.store.db_path.with_suffix(".jsonl")
+        ):
+            await judge.process(self, [message(i + 1, "观星") for i in range(13)])
+            stats = judge.judge_usage.today()
+            self.assertEqual(stats["kinds"], {"群聊判断": 2})
+            self.assertEqual(stats["known_tokens"], 24)
+            self.assertEqual(stats["estimated_tokens"], 0)
+            self.assertFalse(self.sent)
+
+    async def test_join(self):
+        self.record = False
+        self.answer = {"action": "join", "target": 2}
+        await judge.process(
+            self, [message(1, "明天有流星雨", "80"), message(2, "还有人想去吗", "81")]
+        )
+        self.assertIn("主动", self.sent[0][1])
+        self.assertFalse(self.observed)
+        self.assertEqual(self.store.db_path.stat().st_size, 0)
+
+    async def test_persisted_context(self):
+        ts = time.time()
+        with closing(self.store._conn()) as db, db:
+            db.executescript(
+                "CREATE TABLE chat_archive(id INTEGER PRIMARY KEY,role,text,at,meta,message_id,session_kind,session_id);"
+            )
+            db.execute(
+                "INSERT INTO chat_archive VALUES(1,'assistant','在呢',?,'{}','','group','group:7')",
+                (ts - 11,),
+            )
+        for gid, mid, txt in [
+            ("7", "1", "小月"),
+            ("8", "1", "隔壁群"),
+            ("7", "2", "刚刚说的事"),
+        ]:
+            intake.record(
+                self.store,
+                group_id=gid,
+                sender_id="12",
+                message_id=mid,
+                text=txt,
+                occurred_at=ts - 22,
+            )
+        with closing(self.store._conn()) as db, db:
+            db.execute(
+                "UPDATE source_events SET occurred_at=?",
+                (datetime.fromtimestamp(ts - 22).astimezone().isoformat(),),
+            )
+        self.answer = {"action": "reply", "target": 1}
+        await judge.process(self, [message(4, "好吃吗")])
+        old = self.calls[0]["上文"]
+        self.assertIn("小月", [x[-1] for x in old])
+        self.assertNotIn("隔壁群", [x[-1] for x in old])
+        self.assertEqual(old[-1][1:], ["自己", "在呢"])
+
+    def test_recall_distinct_before_limit(self):
+        ts = int(time.time())
+        with closing(self.store._conn()) as db, db:
+            db.executescript(intake.DDL)
+            for i in range(7):
+                for p, gid in [("aiocqhttp", "7"), ("qq", "7"), ("qq", "group:7")]:
+                    db.execute(
+                        "INSERT INTO source_events(source_key,platform,session_id,session_kind,owner_id,message_id,text,occurred_at) VALUES(?,?,?,'group','12',?,?,?)",
+                        (
+                            p + gid + str(i),
+                            p,
+                            gid,
+                            str(i),
+                            "内容" + str(i),
+                            ts - 10 + i,
+                        ),
+                    )
+        text = context.recent(self.store, owner_id="12", now=ts)["text"]
+        self.assertEqual([text.count("内容" + str(i)) for i in range(7)], [0] + [1] * 6)
+
+    def test_source_keys(self):
+        ts = int(time.time())
+        for p in ["qq", "aiocqhttp"]:
+            intake.record(
+                self.store,
+                platform=p,
+                group_id="7",
+                sender_id="12",
+                message_id="51",
+                text="原话",
+                occurred_at=ts,
+            )
+        with closing(self.store._conn()) as db:
+            keys = db.execute("SELECT source_key FROM source_events").fetchall()
+        self.assertEqual(
+            keys, [(ledger._digest(["source", "qq", "12", "group:7", "51"]),)]
+        )
+
+    def test_private_only(self):
+        t = dict(
+            user="我喜欢火锅",
+            assistant="",
+            user_msg_id="3",
+            user_sender_id="12",
+            session_kind="group",
+            session_id="group:7",
+            group_id="7",
+            scene_persona="moon",
+            platform="qq",
+            captured_at=datetime.now().isoformat(),
+        )
+        item = dict(
+            text="喜欢火锅",
+            category="喜好",
+            novelty="fact",
+            decision="keep",
+            visibility="private",
+            scene_visibility="private",
+            memory_scope="person",
+            slot="饮食",
+            eval=dict(
+                evidence_refs=[dict(turn=0, role="user")],
+                claim_owner="user",
+                source_type="explicit",
+            ),
+        )
+        self.assertEqual(
+            scene.route_card(self.store, item, [t])["state"], "group_scoped"
+        )
+
+        def recall(kind, sender="12"):
+            return scene.unit(
+                self.store,
+                dict(
+                    session_kind=kind,
+                    sender_id=sender,
+                    owner_id="12",
+                    session_id=sender if kind == "private" else "group:7",
+                    group_id="" if kind == "private" else "7",
+                ),
+                "火锅",
+            )
+
+        self.assertIn("火锅", recall("private")["text"])
+        self.assertIsNone(recall("private", "14"))
+        self.assertIsNone(recall("group"))
+        self.assertEqual(
+            scene.classify(item, [dict(t, user_sender_id="14")])[0], "skip"
+        )
+
+    async def test_multiple_targets_and_duplicate_speaker(self):
+        self.answer = {"action": "reply", "target": 1, "extra": [5, 3, 5, True, 99]}
+        await judge.process(
+            self,
+            [
+                message(1, "小月"),
+                message(2, "早上好", "31"),
+                message(3, "小月几点了", "42"),
+                message(4, "别的事", "91"),
+                message(5, "那家店在哪"),
+            ],
+        )
+        self.assertEqual([x[0] for x in self.sent], ["小月几点了", "那家店在哪"])
+        self.assertNotIn("那家店在哪", [x[0] for x in self.observed])
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_off_and_invalid(self):
+        self.record = False
+        self.answer = {"action": "reply", "target": -1}
+        await judge.process(self, [message(1, "小月")])
+        self.assertFalse(self.sent or self.observed)
+        self.assertEqual(self.store.db_path.stat().st_size, 0)
+
+    def test_group_scope(self):
+        from test_novira.reply import group_member, group_profile
+
+        for idx, group in enumerate(["8", "7", "7"]):
+            intake.record(
+                self.store,
+                group_id=group,
+                sender_id="13",
+                message_id=str(idx + 1),
+                text="隔壁群秘密" if group == "8" else "本群消息" + str(idx),
+            )
+        self.assertNotIn(
+            "秘密",
+            str(
+                group_profile.build(self.store.db_path, "13", time.time(), group_id="7")
+            ),
+        )
+        self.assertEqual(
+            len(group_member.rows_for(self.store.db_path, "13", group_id="7")), 2
+        )
+        self.assertNotIn(
+            "秘密", str(group_member.rows_for(self.store.db_path, "13", group_id="7"))
+        )
+
+    def test_ledger_matches(self):
+        reg = ledger.SourceLedger(self.store.db_path)
+        ts = int(time.time())
+        stamp = datetime.fromtimestamp(ts).astimezone().isoformat()
+        intake.record(
+            self.store,
+            platform="aiocqhttp",
+            group_id="7",
+            sender_id="12",
+            message_id="31",
+            text="原话",
+            occurred_at=ts,
+        )
+        reg.ensure_many(
+            [
+                dict(
+                    platform="qq",
+                    session_kind="group",
+                    session_id="group:7",
+                    user_sender_id="12",
+                    user_msg_id="31",
+                    user="原话",
+                    captured_at=stamp,
+                    occurred_at=stamp,
+                )
+            ],
+            platform="aiocqhttp",
+        )
+        with closing(self.store._conn()) as con:
+            self.assertEqual(
+                con.execute(
+                    "SELECT count(*),sum(conflict) FROM source_events"
+                ).fetchone(),
+                (1, 0),
+            )
+
+    def test_capture_to_queue(self):
+        import uuid
+        import datetime as dt
+        from test_novira import memory_automation as auto
+
+        node = next(
+            x
+            for x in ast.walk(ast.parse((ROOT / "main.py").read_text("utf-8")))
+            if isinstance(x, ast.FunctionDef) and x.name == "_capture_group_turn"
+        )
+        env = dict(
+            __package__="test_novira",
+            __name__="test_novira.main",
+            AstrMessageEvent=object,
+            datetime=dt,
+            uuid=uuid,
+            time=time,
+            _co=Obj(custom=lambda cfg: False),
+            logger=logging.getLogger("test"),
+        )
+        exec(compile(ast.Module([node], []), "main.py", "exec"), env)
+
+        def connect():
+            c = sqlite3.connect(self.store.db_path)
+            c.row_factory = sqlite3.Row
+            return c
+
+        self.store._conn = connect
+        self.store.eval_enabled = True
+        self.automation = auto.MemoryAutomation(self.store)
+        self._buffer = []
+        with patch.object(auto, "_owner_id", return_value="12"):
+            for author in ("12", "13"):
+                env["_capture_group_turn"](self, message(22, "我喜欢火锅", author), "")
+        queued = self.automation.recover_turns()
+        self.assertEqual(len(queued), 1)
+        self.assertEqual(queued[0]["assistant"], "")
+        self.assertEqual(queued[0]["assistant_origin"], "group_observation")
+        self.assertEqual(queued[0]["scene_persona"], "moon")
+
+    def test_overview_matches_injection(self):
+        from test_novira.memory_store import MemoryStore
+
+        store = MemoryStore.__new__(MemoryStore)
+        with closing(self.store._conn()) as db, db:
+            db.row_factory = sqlite3.Row
+            db.executescript("""
+                CREATE TABLE memories(id INTEGER PRIMARY KEY,status,mem_level,protected,category);
+                CREATE TABLE memory_eval(memory_id INTEGER PRIMARY KEY,state,retention,always_inject);
+                CREATE TABLE memory_repeat_stats(canonical_id INTEGER PRIMARY KEY,confirmed_count);
+                CREATE TABLE memory_split_containers(source_id INTEGER PRIMARY KEY);
+                CREATE TABLE memory_strength(memory_id INTEGER PRIMARY KEY,half_life,last_recall_at);
+                INSERT INTO memory_eval VALUES (2,'review','slow',0),(3,'recovered','slow',0),
+                    (4,'pending_eval','slow',0),(5,'split_container','slow',0),(6,'active','core',1);
+                INSERT INTO memory_split_containers VALUES (7);
+                INSERT INTO memory_strength VALUES (8,1,'2001-01-01 00:00:00');
+            """)
+            db.executemany(
+                "INSERT INTO memories VALUES(?,?,'slow',0,'习惯')",
+                [(i, "active" if i != 9 else "consolidated") for i in range(1, 101)],
+            )
+            expected = {i for i in range(1, 101) if store.injectable(i, con=db)}
+            sql = []
+            db.set_trace_callback(sql.append)
+            actual = {r["id"] for r in store.overview_rows(db)}
+            self.assertEqual(expected, actual)
+            self.assertLess(len(sql), 10)
+            self.assertFalse(actual.intersection({2, 4, 5, 7, 9}))
+
+    async def test_member_metering(self):
+        from test_novira.reply import group_member
+
+        with (
+            patch.object(
+                judge.judge_usage, "LOG", self.store.db_path.with_suffix(".jsonl")
+            ),
+            patch.object(group_member, "rows_for", return_value=["a", "b", "c"]),
+            patch.object(group_member, "store_fact", return_value=True) as save,
+        ):
+
+            async def respond(**kwargs):
+                return Obj(completion_text='{"facts":["喜欢观星"]}')
+
+            saved = await group_member.learn(
+                Obj(text_chat=respond), str(self.store.db_path), "13", group_id="7"
+            )
+            self.assertEqual(saved, 1)
+            self.assertEqual(save.call_args.args[1], "qq:group:7:13")
+            self.assertEqual(judge.judge_usage.today()["kinds"], {"群成员印象": 1})
+
+    def test_scoped_emotion(self):
+        from test_novira import affect_recall
+
+        with closing(self.store._conn()) as db, db:
+            db.executescript("""CREATE TABLE affect_current(scope_key,updated_at,joy,anger,sadness,fear,affection,aversion,desire);
+                INSERT INTO affect_current VALUES ('a',100,0.8,0,0,0,0,0,0),('b',200,0,0.8,0,0,0,0,0);""")
+        self.assertEqual(
+            list(affect_recall.mood_now(self.store.db_path, scope_key="a")), ["joy"]
+        )
+        self.assertEqual(affect_recall.mood_now(self.store.db_path), {})
+
+    def test_activity_upgrade_and_focus(self):
+        from test_novira import free_time, self_facts
+
+        with closing(self.store._conn()) as db, db:
+            db.executescript("""CREATE TABLE free_activity(id INTEGER PRIMARY KEY,at REAL,day,kind,text);
+                INSERT INTO free_activity VALUES(1,1,'x','翻旧账','old');""")
+        now = time.time()
+        self.assertTrue(
+            free_time._remember(self.store.db_path, now, 1, "private detail")
+        )
+        self.assertIsNone(
+            self_facts.unit_for(self.store, "你喜欢做什么", now, selected=False)
+        )
+        text = self_facts.unit_for(self.store, "后来呢", now, selected=True)["text"]
+        self.assertIn("重读了旧日记", text)
+        self.assertNotIn("private detail", text)
+        with patch.object(judge.identity_who, "persona_id", return_value="new"):
+            self.assertFalse(self_facts.recent_activity(self.store, now))
+        self.assertFalse(self_facts.recent_activity(self.store, now - 1))
+
+    def test_event_progress(self):
+        from test_novira.reply.continuity import annotate
+        from test_novira.event_recall import event_frame
+
+        with closing(self.store._conn()) as db, db:
+            db.executescript("""CREATE TABLE memories(id,status,category);
+                CREATE TABLE memory_eval(memory_id,relation_id,relation_type,state);
+                CREATE TABLE memory_evidence_check(memory_id,details);""")
+            for i, quote in enumerate(
+                [
+                    "明天我要去青桥面试",
+                    "今天青桥面试结束了",
+                    "今天收到了录取通知",
+                    "也许",
+                ],
+                1,
+            ):
+                db.execute("INSERT INTO memories VALUES(?,'active','事件')", (i,))
+                db.execute(
+                    "INSERT INTO memory_eval VALUES(?,?,?,'active')",
+                    (i, i - 1, "supplement" if 1 < i < 4 else "none"),
+                )
+                db.execute(
+                    "INSERT INTO memory_evidence_check VALUES(?,?)",
+                    (
+                        i,
+                        json.dumps(
+                            dict(
+                                quote_match=i < 4,
+                                matches=[
+                                    dict(
+                                        quote=quote,
+                                        role="user",
+                                        message_id=str(i),
+                                        occurred_at=f"2026-01-0{i}T12:00:00+08:00",
+                                    )
+                                ],
+                            )
+                        ),
+                    ),
+                )
+        items = [dict(kind="memory", id=i, text="事情" + str(i)) for i in range(1, 5)]
+        result = annotate(self.store.db_path, items, event_frame)
+        self.assertIn("2026-01-02", result[0]["text"])
+        self.assertIn("计划", result[0]["text"])
+        self.assertIn("补充记录2", result[2]["text"])
+        self.assertEqual(result[3], items[3])
+        self.assertNotIn(
+            "补充记录", annotate(self.store.db_path, items[2:], event_frame)[0]["text"]
+        )
+
+    def test_speech_scope(self):
+        from test_novira.reply.speech_choice import request_for
+        import hashlib
+
+        for txt, mode, ask in [
+            ("归你啦", "casual", False),
+            ("我有点累", "support", False),
+            ("你怎么想", "other", True),
+        ]:
+            sha = hashlib.sha256(txt.encode()).hexdigest()[:16]
+            state = dict(
+                owner_private=True,
+                expression=dict(text_sha=sha, context=mode, feelings_asked=ask),
+                retrieval=dict(text_sha=sha, focus_complete=True, query="", focus=[]),
+            )
+            msgs = [dict(role="system", content="小月"), dict(role="user", content=txt)]
+            job = request_for(state, txt, msgs, wording_constraints="仅本轮规则")
+            self.assertEqual(job["prompt"], txt)
+            self.assertIn("仅本轮规则", job["system_prompt"])
+            self.assertEqual("明确询问了你的感受" in job["system_prompt"], ask)
+            self.assertIsNone(request_for(state, txt + "？", msgs))
+            self.assertIsNone(request_for(dict(state, owner_private=False), txt, msgs))
+
+    def test_sleep_duration(self):
+        from test_novira import turn_understanding
+
+        now = time.time()
+        with closing(self.store._conn()) as db, db:
+            db.execute("CREATE TABLE sleep_log(id INTEGER PRIMARY KEY,at,kind,note)")
+            db.executemany(
+                "INSERT INTO sleep_log(at,kind) VALUES(?,?)",
+                [(now - 8 * 3600, "sleep"), (now, "wake")],
+            )
+        with patch.dict(
+            sys.modules, {"test_novira.busy_state": Obj(current=lambda t: None)}
+        ):
+            state = turn_understanding.capture(
+                self.store.db_path, now, owner_private=True
+            )
+        self.assertEqual(state["sleep_minutes"], 480)
+        self.assertNotIn(
+            "sleep_minutes", turn_understanding.capture(self.store.db_path, now)
+        )
+
+    def test_preflight(self):
+        import runpy
+
+        checks = runpy.run_path(str(ROOT / "tools/cloud_preflight.py"))
+        graph = checks["graph"]
+        for name in [
+            "history.json",
+            "sub/settings_runtime.json",
+            "memory.db",
+            "logs/service.log",
+        ]:
+            self.assertTrue(checks["BAD_NAME"].search(name))
+        source = {
+            "main.py": "from . import extractor\nasync def tick():\n    extractor.parse()",
+            "extractor.py": "def parse():\n    from . import review as r\n    return r.ask()",
+            "review.py": "import httpx\ndef ask(): return httpx.post('https://example.invalid')",
+        }
+        self.assertEqual(len(graph(source)), 1)
+        source["main.py"] = (
+            "from . import extractor\nimport asyncio\nasync def tick():\n    await asyncio.to_thread(extractor.parse)"
+        )
+        self.assertEqual(graph(source), [])
+        source["main.py"] = (
+            "import httpx\nasync def call():\n    async with httpx.AsyncClient() as client:\n        await client.post('https://example.invalid')"
+        )
+        self.assertEqual(graph(source), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

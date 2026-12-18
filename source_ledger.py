@@ -236,7 +236,7 @@ class SourceLedger:
         if not row:
             return
         missing = self._metadata_missing(row)
-        if row["conflict"]:
+        if row["conflict"] not in (None, "", 0, "0"):
             status = "conflict"
         elif missing:
             status = "incomplete"
@@ -350,7 +350,7 @@ class SourceLedger:
     def ensure_many(self, turns, platform="unknown"):
         if not self.enabled:
             return []
-        return [self.ensure(t, platform=platform) for t in (turns or [])]
+        return [self.ensure(t, platform=t.get("platform") or platform) for t in (turns or [])]
 
     def task(
         self,

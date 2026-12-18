@@ -11,14 +11,17 @@ from __future__ import annotations
 import datetime
 import hashlib
 import sqlite3
+import uuid
 from contextlib import closing
+
+from .source_ledger import _digest
 
 DDL = """
 CREATE TABLE IF NOT EXISTS source_events(
     source_key TEXT PRIMARY KEY, receive_id TEXT, platform TEXT, owner_id TEXT,
     session_id TEXT, session_kind TEXT, message_id TEXT, occurred_at REAL,
     captured_at TEXT, text TEXT, text_sha256 TEXT, text_len INTEGER,
-    status TEXT, missing_fields TEXT, conflict TEXT, created_at TEXT,
+    status TEXT, missing_fields TEXT, conflict INTEGER NOT NULL DEFAULT 0, created_at TEXT,
     sender_name TEXT);
 """
 
@@ -47,10 +50,23 @@ def record(
     if not db or not group_id or not body.strip():
         return False
     ts = float(occurred_at or datetime.datetime.now().timestamp())
-    key = "%s:group:%s:%s" % (platform, group_id, message_id or body[:16])
+    platform = "qq" if platform in {"aiocqhttp", "qq"} else str(platform)
+    group_id = "group:" + str(group_id).removeprefix("group:")
+    key = (
+        _digest(["source", platform, str(sender_id or ""), group_id, str(message_id)])
+        if message_id
+        else uuid.uuid4().hex
+    )
+    stamp = datetime.datetime.fromtimestamp(ts).astimezone().isoformat()
     with closing(sqlite3.connect(db, timeout=10)) as con, con:
         con.executescript(DDL)
         _ensure_columns(con)
+        con.execute(
+            "CREATE INDEX IF NOT EXISTS group_source_room ON source_events(session_kind,session_id,owner_id)"
+        )
+        con.execute(
+            "CREATE INDEX IF NOT EXISTS group_source_author ON source_events(session_kind,owner_id)"
+        )
         cur = con.execute(
             "INSERT OR IGNORE INTO source_events"
             "(source_key,platform,owner_id,session_id,session_kind,message_id,"
@@ -64,14 +80,14 @@ def record(
                 str(group_id),
                 "group",
                 str(message_id or ""),
-                ts,
-                datetime.datetime.fromtimestamp(ts).isoformat(timespec="seconds"),
+                stamp,
+                datetime.datetime.now().astimezone().isoformat(),
                 body,
                 hashlib.sha256(body.encode("utf-8")).hexdigest(),
                 len(body),
                 "ok",
                 "",
-                "",
+                0,
                 datetime.datetime.now().isoformat(timespec="seconds"),
                 str(sender_name or "")[:40],
             ),

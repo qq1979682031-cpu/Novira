@@ -8,6 +8,7 @@ import datetime
 import hashlib
 import math
 import re
+import sqlite3
 
 import asyncio
 import time
@@ -1409,8 +1410,9 @@ async def reply(
 
             _sender = str((event_meta or {}).get("sender_id") or "")
             _owner = str((event_meta or {}).get("owner_id") or "")
-            _su2 = _group_speaker(
-                store,
+            _su2 = await asyncio.to_thread(
+                _group_speaker,
+                store if (event_meta or {}).get("group_record_enabled") else None,
                 sender_id=_sender,
                 group_id=str((event_meta or {}).get("group_id") or ""),
                 owner_id=_owner,
@@ -1428,7 +1430,8 @@ async def reply(
         try:
             from .group_context import recent as _recent_group
 
-            _gu = _recent_group(
+            _gu = await asyncio.to_thread(
+                _recent_group,
                 store, owner_id=str((event_meta or {}).get("sender_id") or "")
             )
             if _gu:
@@ -1463,7 +1466,13 @@ async def reply(
     try:
         _self = plugin_module("self_facts")
 
-        _su = _self.unit_for(store, query, render_now) if kind == "private" else None
+        _su=None
+        if kind=="private" and (understanding or {}).get("owner_private") is True:
+            _su=await asyncio.to_thread(
+                _self.unit_for,store,query,render_now,
+                selected=("self" in focused_kinds)
+                if query_from_understanding and retrieval.get("focus_complete") is True else None,
+            )
         if _su:
             candidates.append(_su)
     except Exception as exc:  # noqa: BLE001
@@ -1474,7 +1483,8 @@ async def reply(
     try:
         _free = plugin_module("free_time")
 
-        _free.touch(store, render_now)
+        if kind=="private" and (understanding or {}).get("owner_private") is True:
+            await asyncio.to_thread(_free.touch,store,render_now)
     except Exception as exc:  # noqa: BLE001
         _skip("free_time", exc)
 
@@ -1575,9 +1585,11 @@ async def reply(
     # 只调次序，不改内容；同调度的记忆往前一点，幅度很小。
     try:
         _ar = plugin_module("affect_recall")
-        _mood_now = (_ar.mood_now(str(store.db_path))
-                     if selection_conf.get("affect_mode") != "off"
-                     and getattr(affect, "enabled", True) else None)
+        _mood_now = (
+            _ar.mood_now(str(store.db_path), scope_key=affect.scope(identity))
+            if selection_conf.get("affect_mode") != "off" and affect is not None
+            and identity and getattr(affect,"enabled",True) else None
+        )
         if _mood_now:
             _weighted = []
             _margin = semantic_margin()
@@ -1598,6 +1610,15 @@ async def reply(
     except Exception:
         pass
     memory_items = _all_mem[:6]
+    if memory_items and query_from_understanding and "memory" in focused_kinds:
+        try:
+            from .continuity import annotate
+
+            memory_items = await asyncio.to_thread(
+                annotate, store.db_path, memory_items, plugin_module("event_recall").event_frame
+            )
+        except (ImportError, AttributeError, ValueError, TypeError, OSError, sqlite3.Error) as exc:
+            _skip("event_continuity",exc)
 
     # 他问"记不记得"，但这次一条记录都没找到：说清楚，别顺着编。
     try:
@@ -2153,8 +2174,13 @@ async def reply(
         and isinstance(_speech_expression, dict)
         and _speech_expression.get("text_sha")
         == __import__("hashlib").sha256(str(user_text).encode("utf-8")).hexdigest()[:16]
-        and _speech_expression.get("reference")
-        in ("reconnect", "affection", "listen", "stance", "feelings")
+        and not _speech_expression.get("feelings_asked")
+        and (
+            _speech_expression.get("reference") in ("reconnect", "affection", "listen", "stance", "feelings")
+            or (_speech_expression.get("context") in ("casual","praise","support")
+                and query_from_understanding and retrieval.get("focus_complete") is True
+                and not retrieval.get("query") and not focused_kinds)
+        )
     )
     _understanding_text = _understanding_module.render(
         understanding, media_context=media_context if kind == "private" else "",

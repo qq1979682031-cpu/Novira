@@ -38,7 +38,7 @@ def config() -> dict:
         from pathlib import Path as _P
 
         raw = _j.loads(
-            _P(__import__("paths").PLUGIN_DATA_DIR / 'affect_recall.json').read_text(
+            _P(__import__("paths").PLUGIN_DATA_DIR / "affect_recall.json").read_text(
                 encoding="utf-8-sig"
             )
         )
@@ -51,19 +51,26 @@ def config() -> dict:
     return out
 
 
-def _mood(db_path: str, now_ts: float | None = None) -> dict:
+def _mood(db_path: str, *, scope_key: str) -> dict:
     """读她此刻的七情（相对基线高出多少）。"""
+    from contextlib import closing
+    from pathlib import Path
+
+    if not scope_key:
+        return {}
     out = {}
     try:
-        con = sqlite3.connect(
-            "file:%s?mode=ro" % str(db_path).replace("\\", "/"), uri=True
-        )
-        con.row_factory = sqlite3.Row
-        row = con.execute(
-            "SELECT joy,anger,sadness,fear,affection,aversion,desire "
-            "FROM affect_current ORDER BY updated_at DESC LIMIT 1"
-        ).fetchone()
-        con.close()
+        with closing(
+            sqlite3.connect(
+                Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=0.35
+            )
+        ) as con:
+            con.row_factory = sqlite3.Row
+            row = con.execute(
+                "SELECT joy,anger,sadness,fear,affection,aversion,desire "
+                "FROM affect_current WHERE scope_key=? LIMIT 1",
+                (scope_key,),
+            ).fetchone()
         if not row:
             return out
         for key in DIM_KEYS:
@@ -100,5 +107,5 @@ def bias(text: str, mood: dict | None = None) -> float:
     return round(min(1.6, 1.0 + score * factor), 3)
 
 
-def mood_now(db_path: str) -> dict:
-    return _mood(db_path)
+def mood_now(db_path: str, *, scope_key: str = "") -> dict:
+    return _mood(db_path, scope_key=scope_key)

@@ -4,12 +4,13 @@
 她也就永远只认识一个"群友"标签，不知道这个人是谁。
 
 这里只做一件事：拿这个人在群里说过的话，抽一条关于他本人的稳定信息
-（怎么称呼、口头禅、身份、喜好），存成 subject_id = qq:<号> 的记忆。
+（怎么称呼、口头禅、身份、喜好），存成 subject_id = qq:group:<群号>:<号> 的记忆。
 隐私档固定 private：这是他的事，不是两个人的事，也不该在群里展开说。
 """
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import json
 import re
@@ -66,36 +67,41 @@ def store_fact(db: str, key: str, text: str) -> bool:
                 ),
             )
             con.execute(
-                "UPDATE memories SET group_id=? WHERE id=?", (cur.lastrowid, cur.lastrowid)
+                "UPDATE memories SET group_id=? WHERE id=?",
+                (cur.lastrowid, cur.lastrowid),
             )
         return True
     except sqlite3.Error:
         return False
 
 
-def rows_for(db: str, sender_id: str, limit: int = 8) -> list[str]:
+def rows_for(db: str, sender_id: str, limit: int = 8, *, group_id="") -> list[str]:
     try:
         with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as con:
-            rows = con.execute(
-                "SELECT text FROM source_events WHERE session_kind='group' "
-                "AND owner_id=? ORDER BY occurred_at DESC LIMIT ?",
-                (str(sender_id), limit),
-            ).fetchall()
+            from .group_context import source_rows
+
+            if not group_id:
+                return []
+            rows = source_rows(con, limit=limit, group_id=group_id, sender=sender_id)
     except sqlite3.Error:
         return []
-    return [str(r[0]).strip() for r in rows if str(r[0] or "").strip()]
+    return [str(r[3]).strip() for r in rows if str(r[3] or "").strip()]
 
 
-async def learn(provider, db: str, sender_id: str) -> int:
+async def learn(provider, db: str, sender_id: str, *, group_id="") -> int:
     """抽一次，返回新存了几条。"""
     if provider is None or not db or not sender_id:
         return 0
-    lines = rows_for(db, sender_id)
+    lines = await asyncio.to_thread(rows_for, db, sender_id, group_id=group_id)
     if len(lines) < 3:
-        return 0          # 话说太少，抽不出稳定信息，先别写
+        return 0  # 话说太少，抽不出稳定信息，先别写
     prompt = PROMPT.format(lines="\n".join("- " + t[:60] for t in lines))
     try:
-        resp = await provider.text_chat(
+        from .. import judge_usage
+
+        resp = await judge_usage.measured_chat(
+            provider,
+            "群成员印象",
             prompt=prompt,
             contexts=[],
             system_prompt="你只抽取关于说话人本人的稳定信息，只输出紧凑 JSON。",
@@ -109,8 +115,8 @@ async def learn(provider, db: str, sender_id: str) -> int:
     except Exception:
         return 0
     saved = 0
-    key = "qq:%s" % str(sender_id)
+    key = f"qq:group:{group_id}:{sender_id}"
     for fact in facts[:2]:
-        if store_fact(db, key, str(fact)):
+        if await asyncio.to_thread(store_fact, db, key, str(fact)):
             saved += 1
     return saved

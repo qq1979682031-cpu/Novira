@@ -347,7 +347,7 @@ def half_life(window_days, retention, importance, category, protected=False, tex
         cap = min(cap, 90.0)
     return max(min_half_life(), min(cap, base))
 
-def retention_now(stab, last_at, now=None):
+def retention_now(stab, last_at, now=None, *, minimum=None):
     """R(t)，0~1。stab 为 None 表示不衰减，永远 1。"""
     if stab is None:
         return 1.0
@@ -356,7 +356,7 @@ def retention_now(stab, last_at, now=None):
     if since <= 0:
         return 1.0
     try:
-        return round(0.5 ** (since / max(min_half_life(), float(stab))), 6)
+        return round(0.5 ** (since / max(min_half_life() if minimum is None else minimum, float(stab))), 6)
     except (TypeError, ValueError, ZeroDivisionError):
         return 1.0
 

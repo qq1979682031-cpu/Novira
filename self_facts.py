@@ -15,8 +15,18 @@ from contextlib import closing
 
 # 只有问到"她自己的事"才带，别的时候不占预算。
 TRIGGERS = (
-    "爱好", "喜欢干什么", "喜欢做什么", "喜欢玩什么", "平常做什么", "平时做什么",
-    "平常干嘛", "平时干嘛", "无聊", "你有什", "你在做什么", "你自己",
+    "爱好",
+    "喜欢干什么",
+    "喜欢做什么",
+    "喜欢玩什么",
+    "平常做什么",
+    "平时做什么",
+    "平常干嘛",
+    "平时干嘛",
+    "无聊",
+    "你有什",
+    "你在做什么",
+    "你自己",
 )
 
 
@@ -33,8 +43,9 @@ def collect(store, now_ts, limit=3):
     db = str(getattr(store, "db_path", "") or "")
     if not db:
         return []
-    since = (datetime.datetime.fromtimestamp(now_ts)
-             - datetime.timedelta(days=10)).strftime("%Y-%m-%d")
+    since = (
+        datetime.datetime.fromtimestamp(now_ts) - datetime.timedelta(days=10)
+    ).strftime("%Y-%m-%d")
     out = []
     with closing(sqlite3.connect(db, timeout=10)) as con:
         con.row_factory = sqlite3.Row
@@ -44,10 +55,16 @@ def collect(store, now_ts, limit=3):
                 "ORDER BY date DESC, id DESC LIMIT ?",
                 (since, limit),
             ):
-                first = [s for s in re.split(r"[。！？\n]", str(row["text"] or "")) if s.strip()]
+                first = [
+                    s
+                    for s in re.split(r"[。！？\n]", str(row["text"] or ""))
+                    if s.strip()
+                ]
                 if first:
-                    out.append("%s 我在日记里写过：%s"
-                               % (str(row["date"])[5:], _clip(first[0], 44)))
+                    out.append(
+                        "%s 我在日记里写过：%s"
+                        % (str(row["date"])[5:], _clip(first[0], 44))
+                    )
         except sqlite3.Error:
             pass
         try:
@@ -58,23 +75,65 @@ def collect(store, now_ts, limit=3):
                 out.append("关于我自己：%s" % _clip(row["text"], 44))
         except sqlite3.Error:
             pass
-    return out[:limit + 2]
+    return out[: limit + 2]
 
 
-def unit_for(store, text, now_ts):
-    if not asked(text):
+def unit_for(store, text, now_ts, *, selected=None):
+    if selected is False or (selected is None and not asked(text)):
         return None
     items = collect(store, now_ts)
+    if selected:
+        items = recent_activity(store, now_ts) + items
     if not items:
         return {
             "kind": "self",
             "id": "self:none",
-            "text": "【我自己的事】\n最近没做什么特别的。被问爱好时照实说，"
+            "text": "【我自己的事】\n没有可核实的近期活动。按人设和原话回答，"
             "不要临时编一个爱好出来。",
         }
     return {
         "kind": "self",
         "id": "self:recent",
-        "text": "【我最近自己在做的事】\n" + "\n".join("· " + x for x in items)
-        + "\n被问爱好就照这些说；没记录的不要编。",
+        "text": "【我最近自己在做的事】\n"
+        + "\n".join("· " + x for x in items)
+        + "\n按话题取用；过去的记录不能证明此刻仍在做。",
     }
+
+
+def recent_activity(store, now):
+    """Use completed log entries only. Do not copy private diary or memory quotes."""
+    from pathlib import Path
+
+    try:
+        from . import identity_who
+    except ImportError:
+        import identity_who
+    key = identity_who.persona_id()
+    if not key:
+        return []
+    actions = {
+        "翻旧账": "回顾了以前的记忆",
+        "重读旧日记": "重读了旧日记",
+        "记今天一件事": "整理了当天的记忆",
+    }
+    try:
+        with closing(
+            sqlite3.connect(
+                Path(store.db_path).resolve().as_uri() + "?mode=ro",
+                uri=True,
+                timeout=0.35,
+            )
+        ) as db:
+            result = []
+            for stamp, kind in db.execute(
+                "SELECT at,kind FROM free_activity WHERE scene_persona=? AND at BETWEEN ? AND ? ORDER BY at DESC LIMIT 2",
+                (key, now - 7 * 86400, now),
+            ):
+                if kind in actions:
+                    result.append(
+                        datetime.datetime.fromtimestamp(stamp).strftime("%m-%d %H:%M ")
+                        + actions[kind]
+                    )
+            return result
+    except (sqlite3.Error, OSError, TypeError, ValueError):
+        return []

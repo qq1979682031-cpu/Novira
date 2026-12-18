@@ -1603,7 +1603,8 @@ class XiaopMemory(Star):
                 return
             user = str(event.message_str or "").strip()
             body = str(reply or "").strip()
-            if not user or not body:
+            from . import identity_who
+            if not user:
                 return
             gid = str(event.get_group_id() or "")
             msg_obj = getattr(event, "message_obj", None)
@@ -1617,16 +1618,17 @@ class XiaopMemory(Star):
                 .isoformat()
                 if isinstance(getattr(msg_obj, "timestamp", None), (int, float))
                 else None,
-                "scene_persona": __import__("identity_who").persona_id(),
+                "scene_persona": identity_who.persona_id(),
                 "session_id": "group:" + gid,
                 "session_kind": "group",
                 "group_id": gid,
                 "user_sender_id": sender,
                 "user_msg_id": getattr(msg_obj, "message_id", None),
-                "assistant_origin": "generated_response",
+                "assistant_origin": "generated_response" if body else "group_observation",
                 "platform": "qq",
             }
             self.automation.capture(turn)
+            event._novira_captured = True
             self._buffer.append(turn)
             self._last_turn = time.time()
             if len(self._buffer) > 30:
@@ -2352,6 +2354,7 @@ class XiaopMemory(Star):
                     + "同时输出recall_query字符串（最多160字符）：根据前面已经理解的本轮实际需要，写出要核对或联想的旧事实查询，不需要就为空串。"
                     "需要用本人已有的习惯、偏好、经历、关系或约定回答时，查询那件具体事实；语气亲昵、像玩笑或没有问号也不能拿一般建议代替本人情况。"
                     "名字、称呼或问号本身不决定要查。原话与当前现场已经足够完成的亲近、应声、玩笑或感受表达，不为丰富回复另外搜索旧话。"
+                    "若对方在说一件已知事情的后续，查询沿用前文可确认的具体事件与对象，区分计划、进展、结果和纠正；同类经历没有依据时分开。询问你做过的事要选择self。"
                     "角色确实想联想到有关旧事也可以查询。只有消解省略和指代才借必要前文，不拼进上一句无关话题，不补造查询答案。"
                     "material_focus为材料类型数组：本轮最需要哪类材料，只从memory（旧事或个人习惯偏好）、self（自己近日真实活动）、daynote（近期日记）、profile（人物印象）、commitment（约定进度）、affect（情绪来源）中选，没有明确需要就为空数组。角色确实想主动谈自己的活动也可以选self。"
                     "expression_context只表示当前互动的性质：casual（日常随口、应声、玩笑或亲近）、praise（正在夸赞角色）、support（在表达感受、希望被听见）、other（询问事实、认真求助、讨论要求或其他）。结合前文、否定和转述判断，不按出现的词分类；同一句既表达感受又明确求助时以实际求助为准。这个字段只供已有表达经验选材，不规定回复长短或台词。"
@@ -7022,7 +7025,9 @@ class XiaopMemory(Star):
         smart：问句 + 5 分钟内刚接过话也接
         understand：把现场交给她，跟人设走（可能话多也可能话少）
         """
-        # 1 @她 / 叫到名字：四档都一定接
+        if str(self.config.get("group_reply_mode", "smart")).lower() == "understand":
+            return bool(getattr(event, "_novira_scene", ""))
+        # Only the explicit rule-based modes bypass scene understanding.
         try:
             from astrbot.api.message_components import At
 
@@ -7062,8 +7067,7 @@ class XiaopMemory(Star):
             logger.info("[novira] 群聊 smart 档：不问、也不在 5 分钟内，不接")
             return False
 
-        # Understand mode goes through the per-room queue before this check.
-        return mode == "understand" and bool(getattr(event, "_novira_scene", ""))
+        return False
 
     async def _read_room(self, events):
         from .reply.group_judge import process
@@ -7946,12 +7950,14 @@ class XiaopMemory(Star):
 
                 # 群聊记录（默认关闭）：先把"谁在群里说了什么"记下来，
                 # 否则她的记忆没有"人"这一维，必然把别人的话算到你头上。
-                if self._bool("group_record_enabled", False):
+                if self._bool("group_record_enabled", False) and not getattr(
+                    event, "_novira_row", {}
+                ).get("recorded"):
                     try:
                         from . import group_intake as _gi
 
-                        _gi.record(
-                            self.store,
+                        await asyncio.to_thread(
+                            _gi.record, self.store,
                             platform="qq",
                             group_id=str(gid),
                             sender_id=str(event.get_sender_id() or ""),
@@ -8325,7 +8331,7 @@ class XiaopMemory(Star):
 
             # 用统一实例，避免两个 History 互相覆盖
             history = getattr(self, "history", None) or History()
-            # 他回来了。之前主动找过几次没被理，这一句里她该带点真实反应。
+            # Waiting is context, not a requirement to describe feelings.
             waited_hint = ""
             try:
                 from proactive.engine import LIVE_STATE
@@ -8337,19 +8343,8 @@ class XiaopMemory(Star):
                 sess = state.session(session_key)
                 missed = int(sess.get("unanswered") or 0)
                 if missed >= 1:
-                    # 只说事实，让她自己去感受该有什么情绪。
-                    # 情绪本身在七情里（等待期间 worry→anxiety→anger 会推高
-                    # fear / anger / aversion），提示只负责让她"想起来看自己"。
-                    if missed > 1:
-                        waited_hint = (
-                            f"你主动找过他 {missed} 次，他一条都没回，现在才出现。"
-                            "你现在心里是什么感觉？有情绪就带着情绪说话，不用装作没事。"
-                        )
-                    else:
-                        waited_hint = (
-                            "你之前主动找过他一次，隔了一阵他才回。"
-                            "你现在是什么心情，可以带出来。"
-                        )
+                    if is_owner_private:
+                        waited_hint = f"上次对话后你主动联系过 {missed} 次，对方现在发来了消息。"
                     sess["unanswered"] = 0
                     state.save()
             except Exception:
@@ -9134,12 +9129,16 @@ class XiaopMemory(Star):
                     try:
                         _sender = str(event.get_sender_id() or "")
                         _owner = str(self.config.get("owner_id") or _owner_id())
-                        if _sender and _sender != _owner:
-                            from reply.group_member import learn as _learn_member
+                        if (
+                            _sender and _sender != _owner
+                            and self._bool("group_record_enabled", False)
+                        ):
+                            from .reply.group_member import learn as _learn_member
 
                             asyncio.create_task(
                                 _learn_member(
-                                    provider, str(self.store.db_path), _sender
+                                    provider, str(self.store.db_path), _sender,
+                                    group_id=str(event.get_group_id() or ""),
                                 )
                             )
                     except Exception:

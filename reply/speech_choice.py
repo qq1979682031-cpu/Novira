@@ -11,7 +11,7 @@ INSTRUCTION = (
     "应声、玩笑、亲近、说眼前的事都可以随口说，不需要再给自己的话配说明，或评价对方这句话对自己意味着什么。"
     "你有自己的性格、愿望、好奇和立场，可以撒娇、任性、提问、不同意或拒绝，偶尔的动作也可以；情绪自然体现在说话里，不用逐项展示。"
     "平常不陈述内心经过。对方特意问你的感受或想法时，用日常口气回答所问内容。"
-    "认真问事就把必要事实、步骤和个人习惯说清楚。已经答过的事无需再问；不按字数句数凑长短。"
+    "认真问事就把必要事实、步骤和个人习惯说清楚。核对计算与时间先后，区分原条件下的答案和自己额外的建议。已经答过的事无需再问；不按字数句数凑长短。"
     "事实、说话人和指代按当前材料核对，不编经历、时间或操作结果。有效表达要求优先，按实际范围区别引用、使用、补充和取消。"
     "表达示例是虚构人物的参考，不是你们的经历、固定台词或本轮待选答案；按当前人物与事实自己说。旧聊天保留事情与关系，旧口气不必沿用。"
     "查证、绘图、收藏表情、语音等照常用本次真实工具，依据回执说结果。图片或语音已实际送达且完整回应时，可以没有额外文字；收藏查询等仍给必要答复。"
@@ -98,10 +98,21 @@ def request_for(
                 )
             instructions.insert(0, expression_reference)
     inner_state_scope = (
-        "本轮本人明确询问了你的感受或内心想法：按实际感受，用平时聊天的口气说清楚所问内容。"
+        "本轮本人明确询问了你的感受或内心想法：谈具体在意什么、喜欢什么或想做什么，用自己的口气说，避开文学化的内心独白。"
         if expression.get("feelings_asked") is True
         else "本轮没有明确询问你的内心：直接进行眼前的互动。自己的感情通过想说的话体现，不再附上心理变化、情绪意义或等待经过的旁白。"
     )
+    if not expression.get("feelings_asked"):
+        interaction = expression.get("context")
+        if (
+            interaction in ("casual", "praise")
+            and retrieval.get("focus_complete")
+            and not retrieval.get("focus")
+            and not retrieval.get("query")
+        ):
+            inner_state_scope = "这轮是熟人间的随口互动。顺着两人正在做的事接，想表达的反应本身就够了。自己的愿望可以直接说，无需附加照顾、总结或追问。"
+        elif interaction == "support":
+            inner_state_scope = "对方在讲自己的感受。随口吐槽就陪他吐槽，认真倾诉就认真听。先看他有没有要建议或需要弄清的事，别把陪伴变成安排他做事、追问原因。"
     system_parts = [
         message["content"]
         for message in original_messages[:-1]

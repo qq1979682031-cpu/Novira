@@ -168,6 +168,20 @@ def apply_settings(plugin, values):
     plugin.config.update(config)
 
 
+def _read_optional(path):
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def _write_ack(target, payload):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_suffix(".tmp")
+    temp.write_text(json.dumps(payload), encoding="utf-8")
+    os.replace(temp, target)
+
+
 async def watch_settings(plugin):
     """Read only the plugin configuration and publish status without configuration contents."""
     from . import paths, sharing
@@ -180,7 +194,7 @@ async def watch_settings(plugin):
     abilities_signature = None
     while True:
         try:
-            raw = Path(path).read_bytes()
+            raw = await asyncio.to_thread(Path(path).read_bytes)
             digest = hashlib.sha256(raw).hexdigest()
             if signature != digest:
                 data = json.loads(raw.decode("utf-8-sig"))
@@ -204,15 +218,16 @@ async def watch_settings(plugin):
                 applied_at = time.time()
                 signature = digest
             abilities_path = paths.PLUGIN_DATA_DIR / "abilities_config.json"
-            if abilities_path.is_file():
-                raw_abilities = abilities_path.read_bytes()
+            raw_abilities = await asyncio.to_thread(_read_optional, abilities_path)
+            if raw_abilities is not None:
                 abilities_digest = hashlib.sha256(raw_abilities).hexdigest()
                 current = getattr(plugin, "_abilities", None)
                 if abilities_digest != abilities_signature and current is not None:
                     from .abilities.runtime import load_abilities_config
 
+                    config = await asyncio.to_thread(load_abilities_config)
                     current.config.clear()
-                    current.config.update(load_abilities_config())
+                    current.config.update(config)
                 abilities_signature = abilities_digest
             if time.time() - last_ack >= 10 or applied_at > last_ack:
                 provider_id = ""
@@ -224,22 +239,18 @@ async def watch_settings(plugin):
                     provider = None
                 if provider is not None and hasattr(provider, "meta"):
                     provider_id = str(provider.meta().id or "")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                temp = target.with_suffix(".tmp")
-                temp.write_text(
-                    json.dumps(
-                        {
-                            "sha256": digest,
-                            "applied_at": applied_at,
-                            "seen_at": time.time(),
-                            "pid": os.getpid(),
-                            "chat_provider_id": provider_id,
-                            "coexist_providers": sharing.snapshot(plugin),
-                        }
-                    ),
-                    encoding="utf-8",
+                await asyncio.to_thread(
+                    _write_ack,
+                    target,
+                    {
+                        "sha256": digest,
+                        "applied_at": applied_at,
+                        "seen_at": time.time(),
+                        "pid": os.getpid(),
+                        "chat_provider_id": provider_id,
+                        "coexist_providers": sharing.snapshot(plugin),
+                    },
                 )
-                os.replace(temp, target)
                 last_ack = time.time()
         except asyncio.CancelledError:
             raise

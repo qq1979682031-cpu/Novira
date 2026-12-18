@@ -135,16 +135,21 @@ def touch(store, now_ts):
     elif mode == 1:
         row = pick_old_diary(db, today)
         if row:
-            first = [s for s in re.split(r"[。！？\n]", str(row["text"] or "")) if s.strip()]
+            first = [
+                s for s in re.split(r"[。！？\n]", str(row["text"] or "")) if s.strip()
+            ]
             if first:
-                text = ("今天翻到 %s 写的那篇，第一句是「%s」。\n"
-                        "又看了一遍，当时的心思现在读着不太一样。" % (
-                            str(row["date"])[5:], _short(first[0], 60)))
+                text = (
+                    "今天翻到 %s 写的那篇，第一句是「%s」。\n"
+                    "又看了一遍，当时的心思现在读着不太一样。"
+                    % (str(row["date"])[5:], _short(first[0], 60))
+                )
     else:
         row = pick_today_memory(db, today)
         if row:
-            text = ("今天记下的一件事：「%s」。\n先放这儿，过些天再翻出来看。"
-                    % _short(row["text"], 60))
+            text = "今天记下的一件事：「%s」。\n先放这儿，过些天再翻出来看。" % _short(
+                row["text"], 60
+            )
 
     if not text:
         return None
@@ -155,6 +160,11 @@ def touch(store, now_ts):
 
 def _remember(db, now_ts, mode, text):
     """把这次做的事记进活动表，不碰日记。"""
+    try:
+        from . import identity_who
+    except ImportError:
+        import identity_who
+    persona = identity_who.persona_id()
     label = {0: "翻旧账", 1: "重读旧日记"}.get(mode, "记今天一件事")
     try:
         row = sqlite3.connect(db, timeout=10)
@@ -165,9 +175,22 @@ def _remember(db, now_ts, mode, text):
                     "id INTEGER PRIMARY KEY, at REAL NOT NULL, day TEXT NOT NULL, "
                     "kind TEXT NOT NULL, text TEXT NOT NULL)"
                 )
+                if not any(
+                    col[1] == "scene_persona"
+                    for col in row.execute("PRAGMA table_info(free_activity)")
+                ):
+                    row.execute(
+                        "ALTER TABLE free_activity ADD COLUMN scene_persona TEXT"
+                    )
                 row.execute(
-                    "INSERT INTO free_activity(at,day,kind,text) VALUES(?,?,?,?)",
-                    (float(now_ts), datetime.datetime.fromtimestamp(now_ts).strftime("%Y-%m-%d"), label, str(text)),
+                    "INSERT INTO free_activity(at,day,kind,text,scene_persona) VALUES(?,?,?,?,?)",
+                    (
+                        float(now_ts),
+                        datetime.datetime.fromtimestamp(now_ts).strftime("%Y-%m-%d"),
+                        label,
+                        str(text),
+                        persona,
+                    ),
                 )
                 cur = row.execute("SELECT last_insert_rowid()")
                 return int(cur.fetchone()[0])
@@ -175,4 +198,3 @@ def _remember(db, now_ts, mode, text):
             row.close()
     except sqlite3.Error:
         return None
-

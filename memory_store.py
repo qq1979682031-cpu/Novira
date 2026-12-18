@@ -799,14 +799,19 @@ class MemoryStore:
                 return False
         if self.is_split_container(memory_id, con=None if own_connection else con):
             return False
+        return self._active_eligible(row, strength)
+
+    @staticmethod
+    def _active_eligible(row, strength, *, floor=None, minimum=None):
         # 遗忘曲线：淡到硬下限才算想不起来。到期日不再是闸门，
         # 一条记忆能不能被带出来看它现在还清不清楚。
         if strength and float(strength["half_life"] or 0) > 0:
             rate = forgetting.retention_now(
                 strength["half_life"],
                 forgetting.parse_time(strength["last_recall_at"]),
+                minimum=minimum,
             )
-            if rate < forgetting.hard_floor():
+            if rate < (forgetting.hard_floor() if floor is None else floor):
                 return False
         return row["state"] is None or row["state"] not in (
             "review",
@@ -814,6 +819,25 @@ class MemoryStore:
             "pending_eval",
             "split_container",
         )
+
+    def overview_rows(self, con):
+        """Read the dashboard's active pool in one pass, retaining special recovery checks."""
+        floor, minimum = forgetting.hard_floor(), forgetting.min_half_life()
+        rows = con.execute(
+            "SELECT m.id, m.protected, m.mem_level, e.state, e.retention, e.always_inject, "
+            "COALESCE(s.confirmed_count, 0) AS repeat_count, f.half_life, f.last_recall_at "
+            "FROM memories m LEFT JOIN memory_eval e ON e.memory_id=m.id "
+            "LEFT JOIN memory_strength f ON f.memory_id=m.id "
+            "LEFT JOIN memory_repeat_stats s ON s.canonical_id=m.id "
+            "WHERE m.status='active' AND NOT EXISTS "
+            "(SELECT 1 FROM memory_split_containers c WHERE c.source_id=m.id)"
+        )
+        for row in rows:
+            if row["state"] == "recovered":
+                if self.injectable(row["id"], con=con):
+                    yield row
+            elif self._active_eligible(row, row, floor=floor, minimum=minimum):
+                yield row
 
     def rate_of(self, memory_id):
         """这条记忆现在还剩多少。None 表示永久。"""

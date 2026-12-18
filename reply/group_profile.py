@@ -22,7 +22,7 @@ def _hour_label(hour: int) -> str:
     return "深夜"
 
 
-def build(db: str, sender_id: str, now: float, name: str = "") -> dict:
+def build(db: str, sender_id: str, now: float, name: str = "", *, group_id="") -> dict:
     """按这个号在群里的发言，算出该写进画像的槽位。"""
     sid = str(sender_id or "")
     if not db or not sid:
@@ -31,12 +31,13 @@ def build(db: str, sender_id: str, now: float, name: str = "") -> dict:
     try:
         with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as con:
             con.row_factory = sqlite3.Row
-            rows = con.execute(
-                "SELECT text, occurred_at FROM source_events "
-                "WHERE session_kind='group' AND owner_id=? AND occurred_at>=? "
-                "ORDER BY occurred_at DESC LIMIT 200",
-                (sid, since),
-            ).fetchall()
+            from .group_context import source_rows
+
+            if not group_id:
+                return {}
+            rows = source_rows(
+                con, limit=200, group_id=group_id, sender=sid, since=since, until=now
+            )
     except sqlite3.Error:
         return {}
     texts = [str(r["text"] or "").strip() for r in rows]
@@ -47,7 +48,7 @@ def build(db: str, sender_id: str, now: float, name: str = "") -> dict:
     hours = {}
     for row in rows:
         try:
-            h = datetime.datetime.fromtimestamp(float(row["occurred_at"])).hour
+            h = datetime.datetime.fromtimestamp(float(row["stamp"])).hour
         except (TypeError, ValueError):
             continue
         hours[h] = hours.get(h, 0) + 1
@@ -62,7 +63,7 @@ def build(db: str, sender_id: str, now: float, name: str = "") -> dict:
     for t in texts[:120]:
         for size in (2, 3):
             for i in range(0, max(0, len(t) - size + 1)):
-                piece = t[i:i + size]
+                piece = t[i : i + size]
                 if not piece.strip() or piece in ("你", "什么", "这个"):
                     continue
                 seen[piece] = seen.get(piece, 0) + 1

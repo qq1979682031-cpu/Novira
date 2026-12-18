@@ -113,7 +113,7 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
   <section class="card">
     <h2>配置预览的字符比例</h2><p class="note">仅用于比较配置，不包含每轮完整材料。文本比例不代表模型影响权重，实际用量以模型服务返回为准。</p>
     <div class="bars" id="bars"></div>
-    <div class="total" id="total"></div><p class="note" id="auxiliaryUsage"></p><p class="note" id="actualComposition">尚无新版真实请求记录</p>
+    <div class="total" id="total"></div><p class="note" id="auxiliaryUsage"></p><p class="note" id="groupJudgeUsage" hidden></p><p class="note" id="actualComposition">尚无新版真实请求记录</p>
     <div style="margin-top:16px;display:flex;align-items:center">
       <button class="save" id="save">保存</button>
       <span class="msg" id="msg"></span>
@@ -188,6 +188,12 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
         : '今日辅助理解与判断：'+Number(usage.calls||0).toLocaleString('zh-CN')+' 次'
           +(Number(usage.known_calls)>0?' · 服务返回计数 '+Number(usage.known_tokens||0).toLocaleString('zh-CN')+' tokens':'')
           +(Number(usage.estimated_calls)>0?' · 未返回计数部分约 '+Number(usage.estimated_tokens||0).toLocaleString('zh-CN')+' tokens（文本估算）':'');
+      const group = (usage.items || []).find(item => item.kind === '群聊判断');
+      const groupLine = $('groupJudgeUsage');
+      groupLine.hidden = !group || usage.available === false;
+      groupLine.textContent = groupLine.hidden ? '' : '其中群聊判断 ' + Number(group.calls).toLocaleString('zh-CN') + ' 次'
+        + (group.known_calls ? ' · 返回 ' + Number(group.known_tokens).toLocaleString('zh-CN') + ' tokens' : '')
+        + (group.estimated_calls ? ' · 另估约 ' + Number(group.estimated_tokens).toLocaleString('zh-CN') + ' tokens' : '');
       let gap=$('settingsPromptGap');
       if(!gap){gap=document.createElement('div');gap.id='settingsPromptGap';$('actualComposition').after(gap);}
       NebulaPromptGap.render(gap,d);
