@@ -420,7 +420,7 @@ loadPending=async function(){const list=document.getElementById('pendingList'),r
 
 const diaryOriginalLoad=loadDiary;
 
-loadDiary=async function(){await diaryOriginalLoad();try{const d=await requestJSON('/api/diary-schedule');document.getElementById('diarySchedule').textContent=d.enabled?'每天23:30写睡前日记，回顾当天00:00到23:30。可以写心情、碎碎念、想说的话和愿望，不必抄成记忆清单。':'睡前日记尚未启用。';}catch(e){document.getElementById('diarySchedule').textContent=e.message;}};
+loadDiary=async function(){await diaryOriginalLoad();try{const d=await requestJSON('/api/diary-schedule');document.getElementById('diarySchedule').textContent=d.enabled?'每天 '+d.at+' 写睡前日记，回顾当天 00:00 到 '+d.at+'。可以写心情、碎碎念、想说的话和愿望，不必抄成记忆清单。':'睡前日记尚未启用。';}catch(e){document.getElementById('diarySchedule').textContent=e.message;}};
 
 
 

@@ -1569,6 +1569,12 @@ try {
       setText('ovTodayTurns', r.today_turns ?? '—');
 
       setText('ovTotalTurns', r.total_turns ?? '—');
+      const totals = document.getElementById('ovTotalTurns');
+      if (totals) {
+        totals.title = r.count_source || '';
+        const label = totals.previousElementSibling;
+        if (label) label.textContent = r.count_source?.startsWith('QQ私聊归档') ? '累计' : '上下文';
+      }
 
       setText('ovLastAt', r.last_at ?? '—');
 

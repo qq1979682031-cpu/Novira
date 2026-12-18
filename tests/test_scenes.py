@@ -584,6 +584,121 @@ class Replays(unittest.IsolatedAsyncioTestCase):
             "sleep_minutes", turn_understanding.capture(self.store.db_path, now)
         )
 
+    def test_archive_scan(self):
+        import threading
+        from test_novira.panel.archive_counts import ArchiveCounts
+
+        gate = threading.Event()
+        seen = []
+
+        def scan(db, owner, bot):
+            seen.append(owner)
+            gate.wait(3)
+            return {"total": 47}
+
+        cache = ArchiveCounts(scan, wait=0.01)
+        try:
+            self.assertIsNone(cache.get("db", "12", "34"))
+            self.assertIsNone(cache.get("db", "12", "34"))
+            ready = cache._pending
+        finally:
+            gate.set()
+        self.assertTrue(ready.wait(2))
+        self.assertEqual(cache.get("db", "12", "34"), {"total": 47})
+        self.assertEqual(seen, ["12"])
+        self.assertIsNone(cache.get("", "12", "34"))
+        gate.clear()
+        try:
+            self.assertIsNone(cache.get("db", "55", "34"))
+            ready = cache._pending
+        finally:
+            gate.set()
+        self.assertTrue(ready.wait(2))
+
+    def diary_fixture(self, enabled=True):
+        from test_novira import diary_auto as d
+        from unittest.mock import Mock
+
+        db = self.store.db_path
+        cfg = db.with_name("schedule.json")
+        cfg.write_text(json.dumps({"enabled": enabled, "at": "19:45"}), encoding="utf8")
+        now = datetime(2026, 1, 4, 19, 45, tzinfo=d.TZ)
+        for target, attr, value in [
+            (d, "DIARY_CONFIG_PATH", cfg),
+            (d._paths, "MEMORY_DB", db),
+            (d._paths, "PERSONA_DB", db),
+            (d, "provider", lambda conf: ("test", "https://example.invalid", "test")),
+            (judge.judge_usage, "LOG", db.with_suffix(".jsonl")),
+        ]:
+            guard = patch.object(target, attr, value)
+            guard.start()
+            self.addCleanup(guard.stop)
+        with closing(self.store._conn()) as con, con:
+            con.executescript("""
+            CREATE TABLE diary(id INTEGER PRIMARY KEY,date,time,text,mood,tags,created_at,source);
+            CREATE TABLE personas(persona_id,system_prompt);
+            INSERT INTO personas VALUES ('moon','小月');
+            CREATE TABLE chat_archive(id INTEGER PRIMARY KEY, session_id,session_kind,at,role,text);
+            CREATE TABLE memories(id,text,status);
+            CREATE TABLE memory_eval(memory_id,state,always_inject);
+            CREATE TABLE memory_split_containers(source_id);
+            """)
+            con.executemany(
+                "INSERT INTO chat_archive VALUES(?,?,?,?,?,?)",
+                [
+                    (1, "12", "private", now.timestamp() - 5, "user", "白天看云"),
+                    (2, "12", "private", now.timestamp() + 1, "user", "还没发生"),
+                    (3, "12", "group", now.timestamp() - 1, "user", "群里说的"),
+                ],
+            )
+        client = Mock()
+        client.post.return_value.json.return_value = {
+            "choices": [{"message": {"content": "今天的云很漂亮。"}}],
+            "usage": {"prompt_tokens": 18, "completion_tokens": 6, "total_tokens": 24},
+        }
+        return d, now, client
+
+    def test_diary_schedule(self):
+        d, now, client = self.diary_fixture()
+        self.assertIs(d.installation_config()["enabled"], True)
+        with patch.object(d.httpx, "Client") as http:
+            http.return_value.__enter__.return_value = client
+            with self.assertRaisesRegex(ValueError, "day_not_finished"):
+                d.run_for_day(now=now.replace(minute=44))
+            self.assertEqual(d.run_for_day(now=now)["status"], "complete")
+            self.assertEqual(d.run_for_day(now=now)["status"], "already_attempted")
+        client.post.assert_called_once()
+        text = client.post.call_args.kwargs["json"]["messages"][-1]["content"]
+        self.assertIn("白天看云", text)
+        self.assertNotIn("还没发生", text)
+        self.assertNotIn("群里说的", text)
+        with closing(self.store._conn()) as con:
+            self.assertEqual(
+                con.execute("SELECT time,source FROM diary").fetchall(),
+                [("19:45", "nightly_reflection")],
+            )
+        self.assertEqual(judge.judge_usage.today()["known_tokens"], 24)
+
+    def test_diary_off_and_manual(self):
+        d, now, client = self.diary_fixture(False)
+        with self.assertRaisesRegex(ValueError, "schedule_disabled"):
+            d.run_for_day(now=now)
+        result = d.run(
+            d.installation_config(), now.date(), now=now, manual_id="one", client=client
+        )
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(judge.judge_usage.today()["kinds"], {"手动日记": 1})
+
+    def test_diary_uncertain_no_retry(self):
+        d, now, client = self.diary_fixture()
+        client.post.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            d.run(d.installation_config(), now.date(), now=now, client=client)
+        result = d.run(d.installation_config(), now.date(), now=now, client=client)
+        self.assertEqual(result["previous_status"], "failed_no_auto_retry")
+        client.post.assert_called_once()
+        self.assertEqual(judge.judge_usage.today()["estimated_calls"], 1)
+
     def test_preflight(self):
         import runpy
 

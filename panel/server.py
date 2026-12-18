@@ -1527,33 +1527,10 @@ def _ago(ts):
     return f"{delta // 86400} 天前"
 
 
-_COUNTS_CACHE = {"at": 0.0, "data": None}
+from archive_counts import ArchiveCounts
+from web_runtime import message_counts
 
-
-def _cached_message_counts():
-    """QQ 归档计数很慢（几秒），30 秒内复用一次。"""
-    import time as _t
-
-    now = _t.time()
-    if _COUNTS_CACHE["data"] and now - float(_COUNTS_CACHE["at"]) < 30:
-        return _COUNTS_CACHE["data"]
-    import json as _json
-    import os as _os
-
-    from web_runtime import message_counts
-
-    try:
-        data = message_counts(QQ_DB, _current_owner(), _current_bot())
-    except Exception:
-        data = _COUNTS_CACHE["data"] or {
-            "total": 0,
-            "today": 0,
-            "last": 0,
-            "chars": 0,
-        }
-    _COUNTS_CACHE["at"] = now
-    _COUNTS_CACHE["data"] = data
-    return data
+_archive_counts = ArchiveCounts(message_counts)
 
 
 def _runtime_status():
@@ -1585,14 +1562,17 @@ def _runtime_status():
     count_source = "保留上下文"
     archived_total = len(turns)
     try:
-        counts = _cached_message_counts()
-        archived_total, today_turns, last_at, today_chars = (
-            counts["total"],
-            counts["today"],
-            counts["last"],
-            counts["chars"],
-        )
-        count_source = "QQ私聊归档（双方消息，含非文字）"
+        counts = _archive_counts.get(QQ_DB, _current_owner(), _current_bot())
+        if counts is None:
+            count_source = "暂用保留上下文，QQ 归档统计尚未就绪"
+        else:
+            archived_total, today_turns, last_at, today_chars = (
+                counts["total"],
+                counts["today"],
+                counts["last"],
+                counts["chars"],
+            )
+            count_source = "QQ私聊归档（双方消息，含非文字）"
     except (OSError, sqlite3.Error, ValueError, TypeError):
         pass
     reply = {
@@ -1748,14 +1728,18 @@ def _runtime_status():
         last_date = row[0] if row and row[0] else "—"
     except Exception:
         last_date = "—"
-    now_dt = datetime.datetime.now()
-    run_at = now_dt.replace(hour=23, minute=30, second=0, microsecond=0)
-    if now_dt > run_at:
-        run_at = run_at + datetime.timedelta(days=1)
+    import diary_auto
+
+    cfg_diary = _read_json(str(diary_auto.config_path()), {})
+    auto = master_enabled and cfg_diary.get("enabled", True) is True
+    now_dt = datetime.datetime.now(diary_auto.TZ)
+    run_at = datetime.datetime.combine(now_dt.date(), diary_auto.scheduled_time(cfg_diary), diary_auto.TZ)
+    if now_dt >= run_at:
+        run_at += datetime.timedelta(days=1)
     diary = {
-        "next_run": run_at.strftime("%Y-%m-%d %H:%M"),
+        "next_run": run_at.strftime("%Y-%m-%d %H:%M") if auto else "已关闭",
         "last_date": last_date,
-        "note": "由 Windows 计划任务（NoviraDiary）写，素材来自 QQ 消息库 + 本记忆库",
+        "note": "星芽按北京时间自动写日记，手动写日记独立计次。" if auto else "自动日记已关闭",
     }
 
     return {
@@ -3758,6 +3742,7 @@ def _load_settings():
     }
     out["diary"] = {
         "enabled": True,
+        "at": "23:30",
         "max_material_chars": 60000,
         **out.get("diary", {}),
     }

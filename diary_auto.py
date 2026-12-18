@@ -29,6 +29,15 @@ DIARY_DEFAULTS = {
 }
 
 
+def scheduled_time(cfg):
+    """Use the same local time for triggering, selecting evidence and saving."""
+    try:
+        hour, minute = str(cfg.get("at") or DIARY_DEFAULTS["at"]).split(":", 1)
+        return time(int(hour), int(minute))
+    except (ValueError, TypeError, OverflowError):
+        return time(23, 30)
+
+
 def config_path():
     return DIARY_CONFIG_PATH
 
@@ -70,7 +79,10 @@ def ro(path):
 
 def bind_installation(conf):
     """Resolve diary identity from the plugin's own installation and config."""
-    from identity_who import owner_id, persona_id, bot_id
+    if __package__:
+        from .identity_who import owner_id, persona_id, bot_id
+    else:
+        from identity_who import owner_id, persona_id, bot_id
 
     cfg = load_config()
     owner = owner_id()
@@ -94,12 +106,15 @@ def bind_installation(conf):
 def installation_config():
     """Complete config for the internal nightly diary writer."""
     cfg = load_config()
-    return bind_installation({
-        "memory_db": str(_paths.MEMORY_DB),
-        "persona_db": str(_paths.PERSONA_DB),
-        "max_material_chars": int(cfg.get("max_material_chars", 60000) or 60000),
-        "at": str(cfg.get("at") or "23:30"),
-    })
+    return bind_installation(
+        {
+            "memory_db": str(_paths.MEMORY_DB),
+            "persona_db": str(_paths.PERSONA_DB),
+            "max_material_chars": int(cfg.get("max_material_chars", 60000) or 60000),
+            "enabled": cfg.get("enabled", True) is True,
+            "at": scheduled_time(cfg).strftime("%H:%M"),
+        }
+    )
 
 
 def run_for_day(day=None, *, now=None, manual_id=None):
@@ -111,7 +126,10 @@ def run_for_day(day=None, *, now=None, manual_id=None):
 def provider(conf):
     """Use the plugin-selected background model for diary writing."""
     bind_installation(conf)
-    from model_source import resolve
+    if __package__:
+        from .model_source import resolve
+    else:
+        from model_source import resolve
 
     return resolve()
 
@@ -119,7 +137,7 @@ def provider(conf):
 def prepare(conf, day, until=None):
     conf = bind_installation(conf)
     start = datetime.combine(day, time(0), TZ)
-    end = until or datetime.combine(day, time(23, 30), TZ)
+    end = until or datetime.combine(day, scheduled_time(conf), TZ)
     events = []
     invalid_messages = 0
     with closing(ro(conf["memory_db"])) as c:
@@ -283,7 +301,7 @@ def prepare(conf, day, until=None):
 def run(conf, day, now=None, client=None, manual_id=None):
     conf = bind_installation(conf)
     now = now or datetime.now(TZ)
-    cutoff = datetime.combine(day, time(23, 30), TZ)
+    cutoff = datetime.combine(day, scheduled_time(conf), TZ)
     if cutoff > now and not manual_id:
         raise ValueError("day_not_finished")
     if not conf.get("enabled") and not manual_id:
@@ -341,6 +359,8 @@ def run(conf, day, now=None, client=None, manual_id=None):
             )
         c.commit()
     usage = None
+    text = ""
+    requested = False
     try:
         payload = {
             "model": model,
@@ -351,12 +371,14 @@ def run(conf, day, now=None, client=None, manual_id=None):
         }
         if client is None:
             with httpx.Client(timeout=120) as http:
+                requested = True
                 response = http.post(
                     base + "/chat/completions",
                     headers={"Authorization": "Bearer " + key},
                     json=payload,
                 )
         else:
+            requested = True
             response = client.post(
                 base + "/chat/completions",
                 headers={"Authorization": "Bearer " + key},
@@ -381,7 +403,7 @@ def run(conf, day, now=None, client=None, manual_id=None):
                 "INSERT INTO diary(date,time,text,mood,tags,created_at,source) VALUES(?,?,?,?,?,?,?)",
                 (
                     day.isoformat(),
-                    now.strftime("%H:%M") if manual_id else "23:30",
+                    now.strftime("%H:%M") if manual_id else cutoff.strftime("%H:%M"),
                     text,
                     "",
                     json.dumps(
@@ -435,6 +457,23 @@ def run(conf, day, now=None, client=None, manual_id=None):
             )
             c.commit()
         raise
+    finally:
+        if requested:
+            try:
+                if __package__:
+                    from . import judge_usage
+                else:
+                    import judge_usage
+                judge_usage.record(
+                    "手动日记" if manual_id else "自动日记",
+                    sum(len(m.get("content", "")) for m in messages),
+                    len(text),
+                    response=usage,
+                    outcome="response" if usage else "estimated",
+                )
+            except (ImportError, AttributeError, OSError, TypeError, ValueError):
+                # A missing auxiliary meter cannot invalidate a committed diary entry.
+                pass
 
 
 def main():
@@ -449,7 +488,9 @@ def main():
         datetime.fromisoformat(a.date).date()
         if a.date
         else (
-            now.date() if now.time() >= time(23, 30) else now.date() - timedelta(days=1)
+            now.date()
+            if now.time() >= scheduled_time(conf)
+            else now.date() - timedelta(days=1)
         )
     )
     if a.run:

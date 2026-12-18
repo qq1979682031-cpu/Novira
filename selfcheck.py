@@ -432,22 +432,22 @@ def check_self_activity() -> dict:
 def check_diary_schedule() -> dict:
     """日记是不是每天还在写。"""
     rows = _count(
-        "SELECT COUNT(*) FROM diary WHERE date >= date('now','localtime','-2 day')"
+        "SELECT COUNT(*) FROM diary WHERE source='nightly_reflection' AND date BETWEEN date('now','+8 hours','-2 day') AND date('now','+8 hours')"
     )
     last = ""
     try:
         with _connect() as con:
-            row = con.execute("SELECT date, source FROM diary ORDER BY id DESC LIMIT 1").fetchone()
+            row = con.execute("SELECT date, source FROM diary WHERE source='nightly_reflection' ORDER BY date DESC LIMIT 1").fetchone()
             if row:
-                last = "%s（%s）" % (row["date"], row["source"])
+                last = str(row["date"])
     except sqlite3.Error:
         pass
     if rows == 0:
         return {
             "name": "日记还在写",
             "state": "fail",
-            "detail": "最近两天没有新日记；最后一篇：" + (last or "没有"),
-            "hint": "检查日记设置里的时间，以及星芽内部自动任务是否在运行",
+            "detail": "最近两天没有自动日记。" + ("上次自动写入于 " + last if last else "还没有自动写入记录。"),
+            "hint": "查看自动日记的计划时间和模型设置。手动日记单独统计，到点自动写入成功后本项恢复。",
         }
     return {
         "name": "日记还在写",
@@ -735,6 +735,10 @@ def _evaluate(fn):
             return health.item("回复材料" if fn==check_assembly else "表达理解","off","当前回复由其他模块负责")
         if fn in (check_data,check_units) and not coexistence.extracting(cfg):
             return health.item("记忆积累" if fn==check_data else "历史材料","off","自动提取已关闭或让位")
+        if fn == check_diary_schedule:
+            import diary_auto
+            if not cfg.get("enabled", True) or not diary_auto.load_config().get("enabled", True):
+                return health.item("自动日记", "off", "自动写日记已关闭")
         if fn==check_diary_schedule and not _count("SELECT count(*) FROM chat_archive WHERE role='user' AND at>=? AND at<strftime('%s','now','localtime','start of day','utc')+0",(time.time()-86400*3,)):
             return health.item("日记","wait","近期没有可供整理的往日对话")
         if fn in (check_data,check_units,check_assembly,check_self_activity,check_affect_ledger):

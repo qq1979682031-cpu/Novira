@@ -110,7 +110,7 @@ async function load() {
     card('回复链路', [
       ['最近一条', pick(r.last_at, '—')],
       ['今天对话', pick(r.today_turns, 0) + ' 条'],
-      ['归档累计', pick(r.total_turns, 0) + ' 条'],
+      [r.count_source?.startsWith('QQ私聊归档') ? '归档累计' : '保留上下文', pick(r.total_turns, 0) + ' 条'],
       ['管线', r.enabled ? '开启' : '关闭', cls(r.enabled)],
     ], r.note || ''),
     card('情绪', [
@@ -168,7 +168,7 @@ async function load() {
       ['最近确认', d.settings?.at || '暂无确认'],
     ], '文件保存与运行读取分别核对'),
     card('日记', [
-      ['参考时间（23:30 估算）', pick(di.next_run, '—')],
+      ['下次自动写入（北京时间）', pick(di.next_run, '—')],
       ['最近一篇', pick(di.last_date, '—')],
       ['写入位置', 'memory.db · diary'],
     ], di.note || ''),

@@ -184,8 +184,8 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
       $('total').innerHTML = `配置预览：<b>${d.total}</b> 字，约 <b>${Math.round(Number(d.total)*0.59)}</b> tokens（粗估）`;
       const usage=d.judge_usage||{};
       $('auxiliaryUsage').textContent=usage.available===false
-        ? '今日辅助理解与判断用量暂时无法读取'
-        : '今日辅助理解与判断：'+Number(usage.calls||0).toLocaleString('zh-CN')+' 次'
+        ? '今日辅助用量暂时无法读取'
+        : '今日辅助调用（含日记）：'+Number(usage.calls||0).toLocaleString('zh-CN')+' 次'
           +(Number(usage.known_calls)>0?' · 服务返回计数 '+Number(usage.known_tokens||0).toLocaleString('zh-CN')+' tokens':'')
           +(Number(usage.estimated_calls)>0?' · 未返回计数部分约 '+Number(usage.estimated_tokens||0).toLocaleString('zh-CN')+' tokens（文本估算）':'');
       const group = (usage.items || []).find(item => item.kind === '群聊判断');

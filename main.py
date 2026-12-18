@@ -2881,17 +2881,10 @@ class XiaopMemory(Star):
             try:
                 from . import diary_auto
 
-                cfg = diary_auto.load_config()
-                if cfg.get("enabled", True):
+                cfg = await asyncio.to_thread(diary_auto.load_config)
+                if cfg.get("enabled", True) is True:
                     now = datetime.datetime.now(ZoneInfo("Asia/Shanghai"))
-                    at = str(cfg.get("at") or "23:30")
-                    try:
-                        hour, minute = (
-                            int(part) for part in at.split(":", 1)
-                        )
-                        target = datetime.time(hour, minute)
-                    except (TypeError, ValueError):
-                        target = datetime.time(23, 30)
+                    target = diary_auto.scheduled_time(cfg)
                     if now.time() >= target:
                         day = now.date().isoformat()
                         if getattr(self, "_diary_last_day", "") != day:

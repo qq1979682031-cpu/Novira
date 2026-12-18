@@ -95,19 +95,16 @@ def build_router(store):
 
     @router.get('/api/diary-schedule')
     def diary_schedule():
-        from diary_manual import diary_paths
-        cfg = diary_paths(store.db_path)[1]
-        if not cfg.exists():
-            return {'enabled':False,'at':'23:30','range':'当天00:00—23:30','last':None}
-        settings=json.loads(cfg.read_text(encoding='utf-8-sig'))
+        import diary_auto
+        settings = diary_auto.load_config()
         con=store._conn()
         try:
             exists=con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='diary_schedule_runs'").fetchone()
             last=con.execute("SELECT date,status,diary_id FROM diary_schedule_runs WHERE date NOT LIKE 'manual:%' ORDER BY date DESC LIMIT 1").fetchone() if exists else None
         finally:
             con.close()
-        at = str(settings.get('at') or '23:30')
-        return {'enabled':bool(settings.get('enabled')),'at':at,'range':'当天00:00—'+at,'last':dict(last) if last else None}
+        at = diary_auto.scheduled_time(settings).strftime('%H:%M')
+        return {'enabled':settings.get('enabled', True) is True,'at':at,'range':'当天00:00—'+at,'last':dict(last) if last else None}
 
     @router.get('/api/search')
     def search(q: str = '', scope: str = 'all', limit: int = 40):
