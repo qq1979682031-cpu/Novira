@@ -5485,7 +5485,9 @@ class XiaopMemory(Star):
                                     repair_turns, identity
                                 )
                                 if prepared:
-                                    replay_cards, _ = extractor.parse_cards_ex(raw)
+                                    replay_cards, _ = await asyncio.to_thread(
+                                        extractor.parse_cards_ex, raw
+                                    )
                                     for replay_card in replay_cards:
                                         if replay_card.get("affect_update"):
                                             self.affect.apply(

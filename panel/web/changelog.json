@@ -1,8 +1,15 @@
 {
   "product": "星芽 · Novira",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "updated": "2026-12-16",
   "entries": [
+    {
+      "title": "v1.5.2",
+      "date": "2026-12-18",
+      "items": [
+        "修复提取循环直接调用 extractor.parse_cards_ex 导致分类复核里的同步 HTTP 阻塞事件循环；该调用已放到后台线程。"
+      ]
+    },
     {
       "title": "v1.5.1",
       "date": "2026-12-18",
