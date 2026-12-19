@@ -2,7 +2,6 @@
 
 import ast
 import json
-import logging
 import os
 import sqlite3
 import sys
@@ -13,7 +12,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace as Obj, ModuleType
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,7 +25,7 @@ def setUpModule():
     pkg.__path__ = [str(ROOT)]
     mods = patch.dict(
         sys.modules,
-        {"astrbot.api": Obj(logger=logging.getLogger("test")), "test_novira": pkg},
+        {"astrbot.api": Obj(logger=Mock()), "test_novira": pkg},
     )
     mods.start()
     unittest.addModuleCleanup(mods.stop)
@@ -386,7 +385,7 @@ class Replays(unittest.IsolatedAsyncioTestCase):
             uuid=uuid,
             time=time,
             _co=Obj(custom=lambda cfg: False),
-            logger=logging.getLogger("test"),
+            logger=Mock(),
         )
         exec(compile(ast.Module([node], []), "main.py", "exec"), env)
 
@@ -583,6 +582,17 @@ class Replays(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(
             "sleep_minutes", turn_understanding.capture(self.store.db_path, now)
         )
+
+    def test_archive_failure_logs_only_exception_type_and_recovers(self):
+        from astrbot.api import logger
+        from test_novira.panel.archive_counts import ArchiveCounts
+
+        scan = Mock(side_effect=[OSError("private details"), {"total": 3}])
+        cache = ArchiveCounts(scan, ttl=0, wait=2)
+        with patch.object(logger, "warning") as warning:
+            self.assertIsNone(cache.get("db", "12", "34"))
+            warning.assert_called_once_with("Archive counts unavailable: OSError")
+            self.assertEqual(cache.get("db", "12", "34"), {"total": 3})
 
     def test_archive_scan(self):
         import threading
@@ -1074,6 +1084,27 @@ class Replays(unittest.IsolatedAsyncioTestCase):
         final = tu.render(dict(facts=facts, meaning="旧推测"), include_meaning=False)
         self.assertIn(facts[0], final)
         self.assertNotIn("旧推测", final)
+
+    def test_logger_preflight(self):
+        import runpy
+
+        graph = runpy.run_path(str(ROOT / "tools/cloud_preflight.py"))["graph"]
+        path = "panel/archive_counts.py"
+        for bad in (
+            "import logging",
+            "import sys, logging as log",
+            "from logging import getLogger as make",
+            "import logging.handlers",
+            "from astrbot.core import logger as log",
+            "from loguru import logger",
+        ):
+            with self.subTest(source=bad):
+                issues = graph({path: f"def worker():\n    {bad}"})
+                self.assertEqual(len(issues), 1)
+                self.assertIn(f"{path}:2", issues[0])
+                self.assertIn("from astrbot.api import logger", issues[0])
+        good = '# import logging\nfrom astrbot.api import logger as log\nlog.info("logging")'
+        self.assertEqual(graph({path: good}), [])
 
     def test_preflight(self):
         import runpy

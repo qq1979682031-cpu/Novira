@@ -1,9 +1,10 @@
 """Serve private archive counts without blocking the status endpoint on a full scan."""
 
 import datetime
-import logging
 import threading
 import time
+
+from astrbot.api import logger
 
 
 class ArchiveCounts:
@@ -22,9 +23,7 @@ class ArchiveCounts:
         try:
             result = self.read(*key[:3])
         except Exception as exc:
-            logging.getLogger(__name__).warning(
-                "Archive counts unavailable: %s", type(exc).__name__
-            )
+            logger.warning(f"Archive counts unavailable: {type(exc).__name__}")
         finally:
             with self._lock:
                 self._last = (key, time.monotonic(), result)

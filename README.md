@@ -12,7 +12,7 @@
 
 支持 AstrBot 4.29.x / 4.30.x，通过 aiocqhttp（QQ）接入。
 
-当前版本：**v1.8.1**
+当前版本：**v1.8.2**
 
 ## 插件市场简介
 
@@ -39,11 +39,9 @@
 
 使用说明、安装步骤和更新日志见仓库 README 与 CHANGELOG；问题可以通过 GitHub Issues 或 QQ 群 1087886032 反馈。
 
-## 这次更新（v1.8.1）
+## 这次更新（v1.8.2）
 
-- 精简理解和回复时的重复说明，保留原有对话轮数，减少把局部信息当成全部经历的情况。
-- 对方已经回答时，引导角色结合眼前的事接话。
-- 概览材料明细与聊天偏好分开显示文本估算和正文模型返回的用量。
+- 修复概览对话统计的日志兼容问题，发布前自动检查日志来源。
 
 ## 发布前检查
 
@@ -52,10 +50,10 @@
 ~~~sh
 python -B tests/test_scenes.py
 python -B tools/cloud_preflight.py
-python -B tools/cloud_preflight.py ../novira_v1.8.1.zip
+python -B tools/cloud_preflight.py ../novira_v1.8.2.zip
 ~~~
 
-预检会查找已知的同步网络调用链、可疑数据路径、版本不一致和误打包的运行文件。动态调用等情况可能漏检，最终以 AstrBot Cloud 审核为准。
+预检会查找已知的同步网络调用链、违规日志导入、可疑数据路径、版本不一致和误打包的运行文件。动态调用等情况可能漏检，最终以 AstrBot Cloud 审核为准。
 
 ## 核心能力
 
@@ -269,6 +267,10 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 作者：李予一
 
 ## 更新日志
+
+### v1.8.2（2026-12-19）
+
+- 修复概览对话统计的日志兼容问题，发布前自动检查日志来源。
 
 ### v1.8.1（2026-12-19）
 

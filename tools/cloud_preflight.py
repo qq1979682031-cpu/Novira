@@ -57,7 +57,26 @@ def name(node, env):
     return ""
 
 
+def logger_issues(tree, path):
+    """Check imports even in sync workers that have no async caller."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules = [item.name for item in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            modules = [node.module or ""]
+            if (node.level or node.module != "astrbot.api") and any(
+                item.name == "logger" for item in node.names
+            ):
+                yield f"{path}:{node.lineno} use 'from astrbot.api import logger'"
+                continue
+        else:
+            continue
+        if any(m.split(".")[0] in ("logging", "loguru") for m in modules):
+            yield f"{path}:{node.lineno} use 'from astrbot.api import logger'"
+
+
 def graph(files):
+    findings = []
     defs = {}
     modules = {}
     imports = {}
@@ -73,6 +92,7 @@ def graph(files):
         if not path.endswith(".py") or path.startswith(("tests/", "tools/")):
             continue
         tree = ast.parse(body, filename=path)
+        findings.extend(logger_issues(tree, path))
         mod = path[:-3].replace("/", ".")
         modules[mod] = path
         imports[mod] = aliases(local_nodes(tree), mod)
@@ -118,7 +138,6 @@ def graph(files):
                     if isinstance(defs[dst][1], ast.FunctionDef):
                         edges[q].append((place, dst))
                     break
-    findings = []
     for root in roots:
         seen = set()
         pending = deque([(root, [])])
