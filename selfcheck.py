@@ -697,8 +697,31 @@ def check_config_mirror():
     return module.check_config_mirror()
 
 
+def check_understanding():
+    """Exercise routing without a model request, chat content or writes."""
+    import understanding_route as route
+    name = "理解与能力调度"
+    assets = ("mind.html", "js/mind.js", "css/mind.css")
+    missing = [p for p in assets if not (HERE / "panel" / "web" / p).is_file()]
+    if missing:
+        return dict(name=name, state="bad", detail="理解面板缺少文件 " + "、".join(missing),
+                    hint="请重新安装完整插件包。")
+    text = "测试"
+    sig = route.signature(text)
+    r = dict(sha=sig, prefs=route.DEFAULT, private=True, mode="fallback")
+    route.accept(r, dict(understanding=text, tools=["web", "history"]), sig)
+    route.settle(dict(route=r, meaning=text), text)
+    allowed = ("look_up", "speak_aloud")
+    ok = (route.choose(r, allowed, {}, "auto") == ("look_up",)
+          and route.choose(dict(mode="fallback"), allowed, {}, "auto") == allowed)
+    return dict(name=name, state="ok" if ok else "bad",
+                detail="面板文件齐全，工具选择、权限限制与回退测试通过" if ok else "工具调度测试未通过",
+                hint="" if ok else "在理解偏好中关闭按需提供工具，检查版本是否一致。")
+
+
 CHECKS = (
     check_compat,
+    check_understanding,
     check_modules,
     check_data,
     check_units,

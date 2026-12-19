@@ -2318,8 +2318,11 @@ class XiaopMemory(Star):
             reference_catalog = "；".join(
                 key + "：" + value["when"] for key, value in REFERENCES.items()
             )
+            from . import understanding_route as routing
+            route = (understanding_state or {}).get("route")
+            identity = routing.card_for(persona_prompt(), route)
             prompt = (
-                persona_prompt()
+                identity
                 + "\n\n"
                 + str(understanding_context or "")
                 + expression_requirements
@@ -2334,6 +2337,7 @@ class XiaopMemory(Star):
                     "feelings_asked仅本人此刻明确问你的内心感受或想法才为true，feelings_question逐字引用发问片段，否则false和空串。"
                     "区分否定、假设、引述、询问意见或是否理解、讨论说法与真正问感受。"
                     + closing_instruction
+                    + (routing.PROMPT if route and route["prefs"]["tools"] else "")
                     + voice_choice.instruction(voice_context)
                     + "按语义选材，不按称呼、词语或问号触发。recall_origin回忆群内谈话填group，否则any。"
                     "recall_query（≤160字）：要核对或主动联想的具体旧事、本人偏好、经历、关系或约定，含相近主题词及已知年月日。"
@@ -2386,6 +2390,13 @@ class XiaopMemory(Star):
                     )
                 return
             data = json.loads(match.group(0))
+            if route and isinstance(data, dict):
+                from .judge_usage import _usage_counts
+                route["judge_tokens"] = _usage_counts(resp)
+                routing.accept(route, data, digest)
+                if route.get("sealed"):
+                    understanding_state = None
+                    voice_context = None
             if voice_context and isinstance(data, dict):
                 understanding_state["voice_decision"] = voice_choice.resolve(voice_context, data, text)
             meaning = str(data.get("understanding") or "").strip()[:200]
@@ -2463,6 +2474,7 @@ class XiaopMemory(Star):
             closing = data.get("closing")
             if (
                 closing_instruction
+                and isinstance(understanding_state, dict)
                 and isinstance(closing, dict)
                 and closing.get("action") in ("reply", "silence")
                 and isinstance(closing.get("reason"), str)
@@ -7670,6 +7682,8 @@ class XiaopMemory(Star):
         Args:
             event: Singleton original event or a source-preserving burst copy.
         """
+        _route = None
+        _media_state = {}
         try:
             event._novira_reply_owner = "plugin"
             try:
@@ -8179,6 +8193,15 @@ class XiaopMemory(Star):
                 except Exception as exc:
                     logger.warning("Voice context unavailable: %s", type(exc).__name__)
 
+            from . import understanding_route as _routing
+            try:
+                _route = await asyncio.to_thread(
+                    _routing.begin, text, is_owner_private, _turn_started_at, _understanding_turns
+                )
+                _route["room"] = "group" if group_id else "private"
+                _understanding["route"] = _route
+            except Exception as exc:
+                logger.warning("Understanding preferences unavailable: %s", type(exc).__name__)
             _understanding_task = None
             try:
                 relation = await asyncio.to_thread(self._persona_relation)
@@ -8239,7 +8262,7 @@ class XiaopMemory(Star):
                         understanding_context=_turn_understanding.render(
                             _understanding, recent=_understanding_turns
                         ),
-                        understanding_state=_understanding if is_owner_private else None,
+                        understanding_state=_understanding,
                     )
             except Exception as exc:
                 logger.warning(
@@ -8440,6 +8463,14 @@ class XiaopMemory(Star):
                         "Turn understanding result unavailable: %s", type(exc).__name__
                     )
 
+                    if _route is not None:
+                        _route["timed_out"] = isinstance(exc, asyncio.TimeoutError)
+                finally:
+                    if _route is not None:
+                        _route["sealed"] = True
+                    # Freeze only this turn. A slow emotion update may still finish in the background.
+                    _understanding = dict(_understanding)
+            _routing.settle(_understanding, text)
             if _voice_context and _co.uses(self.config, "voice"):
                 _voice_mode, _voice_pref, update = _understanding.get("voice_decision") or voice_choice.resolve(
                     _voice_context, {}, text
@@ -8472,6 +8503,8 @@ class XiaopMemory(Star):
                         else:
                             quiet, reason = await judge(provider, text, turns)
                         if quiet:
+                            if _route is not None:
+                                _route["status"] = "quiet"
                             at = (
                                 ts
                                 if isinstance(ts, (int, float)) and ts > 0
@@ -8544,7 +8577,13 @@ class XiaopMemory(Star):
                         == hashlib.sha256(str(text).encode("utf-8")).hexdigest()[:16]
                     ):
                         lookup_text = retrieval["query"]
-                    _terms = self._keywords(lookup_text)
+                        if not lookup_text and _route and _route.get("skip") is False:
+                            lookup_text = text
+                    if _route and _route.get("skip"):
+                        lookup_text = ""
+                    _terms = self._keywords(lookup_text) if lookup_text else []
+                    if _route:
+                        _route["archive"] = "searched" if _terms else "skipped"
                     if _terms:
                         _conversation = await asyncio.to_thread(
                             conversation_context,
@@ -8556,6 +8595,8 @@ class XiaopMemory(Star):
                             exclude=turns,
                         )
                         if _conversation["prompt"]:
+                            if _route:
+                                _route["archive"] = "included"
                             _conversation_note = (
                                 "【按需查到的旧对话片段】\n" + _conversation["prompt"]
                             )
@@ -8594,9 +8635,12 @@ class XiaopMemory(Star):
                 turns,
                 provider,
                 new_image=bool(image_note),
+                choices=_route["selected"] if _route and _route["mode"] == "selected" else (),
                 understanding_context=_turn_understanding.render(_understanding),
             )
 
+            if _route:
+                _route["delivery"] = _voice_mode if _voice_context else "text"
             if _behavior_required:
                 try:
                     from . import behavior_understanding as _bu
@@ -8705,6 +8749,7 @@ class XiaopMemory(Star):
                         keep = tuple(
                             name for name in keep if name != "xiaop_draw_image"
                         )
+                    keep = _routing.choose(_route, keep, _media_state, _voice_mode)
                     tools = None
                     try:
                         from astrbot.core.agent.tool import ToolSet as _TS
@@ -8725,7 +8770,7 @@ class XiaopMemory(Star):
                                     tool = _media.bind_drawing_tool(
                                         tool, event, _media_state
                                     )
-                                tools.add_tool(tool)
+                                tools.add_tool(_routing.observe(tool, _route))
                     except Exception as _tool_exc:  # noqa: BLE001
                         tools = None
                         logger.warning(
@@ -8744,6 +8789,7 @@ class XiaopMemory(Star):
                             )
                         except Exception:
                             pass
+                    _routing.offered(_route, tools)
                     if tools is None or not getattr(tools, "tools", None):
                         return await provider.text_chat(
                             prompt=prompt,
@@ -8770,6 +8816,8 @@ class XiaopMemory(Star):
                     logger.warning(
                         f"[novira] tool loop failed: {type(exc).__name__}: {exc}"
                     )
+                    if _route:
+                        _route["fallback"] = True
                     return await provider.text_chat(
                         prompt=prompt,
                         contexts=contexts or [],
@@ -9091,6 +9139,11 @@ class XiaopMemory(Star):
             except Exception:
                 pass
 
+            if _route:
+                _route["sent"] = len(sent_parts)
+                _route["status"] = "sent" if sent_parts or any(
+                    _media_state.get("receipts", {}).get(k) is True for k in ("draw", "voice", "image")
+                ) else "unconfirmed"
             captured_content = result["text"]
             if not sent_parts and result.get("delivered_without_text"):
                 if (_media_state.get("receipts") or {}).get("voice"):
@@ -9220,6 +9273,13 @@ class XiaopMemory(Star):
             logger.warning(
                 f"[novira] reply handler failed: {type(exc).__name__}: {exc}"
             )
+
+        finally:
+            if _route is not None:
+                try:
+                    await asyncio.to_thread(_routing.persist, _understanding, _media_state)
+                except Exception as exc:
+                    logger.warning("Understanding record unavailable: %s", type(exc).__name__)
 
     @filter.on_llm_response(priority=100000)
     async def fallback_empty_reply(self, event: AstrMessageEvent, resp) -> None:

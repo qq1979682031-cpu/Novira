@@ -16,14 +16,16 @@
   const path = location.pathname;
   const groups = [
     {id:'home',label:'概览',href:'/',view:'overview',items:[['此刻','/'],['运行状态','/status'],['后台用量','/budget']]},
+    {id:'mind',label:'理解',href:'/mind',items:[['理解概览','/mind'],['判定卡','/understanding'],['理解记录','/mind-history'],['能力调度','/mind-tools'],['理解偏好','/mind-settings']]},
     {id:'memory',label:'记忆',href:'/?view=star',view:'star',items:[['记忆星河','/?view=star'],['记忆总览','/overview'],['导入旧记忆','/import'],['处理记录','/pending']]},
     {id:'relationship',label:'相处',href:'/behavior',items:[['相处调整','/behavior'],['愿望与约定','/wishes'],['用户画像','/profile'],['相处成长','/learning']]},
-    {id:'state',label:'状态',href:'/?view=mood',view:'mood',items:[['情绪','/?view=mood'],['精力','/energy'],['判定卡','/understanding']]},
+    {id:'state',label:'状态',href:'/?view=mood',view:'mood',items:[['情绪','/?view=mood'],['精力','/energy']]},
     {id:'life',label:'生活',href:'/diary',items:[['日记','/diary'],['画室','/studio'],['表情库','/memes'],['学到的知识','/lessons']]},
     {id:'settings',label:'设置',href:'/settings',items:[['功能设置','/settings'],['人格','/persona'],['聊天偏好','/prompt'],['自检','/selfcheck'],['注入追踪','/trace'],['更新日志','/changelog']]}
   ];
   const icons = {
     home:'<path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/>',
+    mind:'<ellipse cx="12" cy="12" rx="7.7" ry="10.4" transform="rotate(43 12 12)"/><path d="M12 6.5Q13 11 17 12Q13 13 12 17.5Q11 13 7 12Q11 11 12 6.5Z"/><circle cx="19" cy="6" r="1.5" fill="currentColor"/>',
     memory:'<path d="m12 2 2.8 7.2L22 12l-7.2 2.8L12 22l-2.8-7.2L2 12l7.2-2.8z"/>',
     relationship:'<path d="M20 5c-4-4-8 1-8 1S8 1 4 5s0 9 8 15C20 14 24 9 20 5Z"/>',
     state:'<circle cx="12" cy="12" r="8"/><path d="M8 14c2 3 6 3 8 0M8 9h.01M16 9h.01"/>',

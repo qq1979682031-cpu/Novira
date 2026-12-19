@@ -575,7 +575,7 @@ async def archive_image(event, which="", album=""):
 
 
 async def prepare(
-    plugin, event, text, turns, provider, new_image=False, understanding_context=""
+    plugin, event, text, turns, provider, new_image=False, understanding_context="", choices=()
 ):
     """Bind semantic decisions to real media operations before composing a reply.
 
@@ -633,7 +633,9 @@ async def prepare(
     state["catalog"] = catalog
     # This gate only limits unnecessary model calls; it never selects an action.
     media_probe = r"图|画|自拍|照片|表情|收藏|相册|锚定|参考图|重发|想看你|看看你.*(?:样子|模样)|来一张|拍一张"
-    relevant = new_image or bool(re.search(media_probe, str(text)))
+    # Resolve indirect references only against an actual image in this conversation.
+    relevant = new_image or bool(catalog and ("save" in choices or "draw" in choices))
+    relevant = relevant or bool(re.search(media_probe, str(text)))
     if not relevant and catalog:
         relevant = bool(
             re.search(

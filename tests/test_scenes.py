@@ -1207,5 +1207,122 @@ class Replays(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(graph(source), [])
 
 
+class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from test_novira import understanding_route as route
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = patch.object(route, "database", return_value=Path(tmp.name) / "turns.db")
+        p.start()
+        self.addCleanup(p.stop)
+        self.route = route
+
+    def turn(self, tools, private=True, query="", focus=None, origin=False, stale=False):
+        u = self.route
+        r = u.begin("今天", private, time.time(), [])
+        digest = r["sha"]
+        u.accept(r, dict(understanding="分享", tools=tools), digest)
+        state = dict(route=r, meaning="分享",
+                     retrieval=dict(query=query, focus_complete=True, focus=focus or [],
+                                    text_sha=digest, group_origin=origin),
+                     expression=dict(text_sha=digest, exchange="sharing"))
+        u.settle(state, "昨天" if stale else "今天")
+        return r
+
+    def test_ordinary_turn_and_real_recall(self):
+        self.assertTrue(self.turn([])["skip"])
+        self.assertFalse(self.turn([], query="影院")["skip"])
+        self.assertFalse(self.turn([], focus=["memory"])["skip"])
+        self.assertFalse(self.turn([], origin=True)["skip"])
+        self.assertFalse(self.turn(["history"])["skip"])
+        self.assertNotIn("skip", self.turn([], private=False))
+        self.assertNotIn("skip", self.turn([], stale=True))
+
+    def test_invalid_tools_and_late_decision(self):
+        u = self.route
+        allowed = ("look_up", "mark_busy")
+        for invalid in (None, ["web", {}], ["unknown"], "web"):
+            r = self.turn(invalid)
+            self.assertEqual(u.choose(r, allowed, {}, "auto"), allowed)
+        r = self.turn(["web"])
+        u.accept(r, dict(understanding="忙", tools=["busy"]), r["sha"])
+        self.assertEqual(u.choose(r, allowed, {}, "auto"), ("look_up",))
+        self.assertEqual(u.choose(self.turn([]), allowed, {}, "auto"), ())
+
+    def test_allowed_intersection_and_voice(self):
+        u = self.route
+        allow = ("look_up", "speak_aloud", "send_meme", "draw_image")
+        r = self.turn(["voice", "web", "history"])
+        self.assertEqual(u.choose(r, allow, {}, "text"), ("look_up",))
+        self.assertEqual(u.choose(r, allow, {}, "auto"), allow[:2])
+        media = dict(plan=dict(actions=[dict(op="draw")]), outcomes=[dict(op="send_meme", ok=True)])
+        self.assertEqual(u.choose(self.turn(["meme"]), allow, media, "auto"), ("draw_image",))
+        self.assertEqual(u.choose(self.turn([]), (), media, "auto"), ())
+
+    def test_disabled_options(self):
+        u = self.route
+        u.configure(u.scope(), dict(tools=False, recall=False, record=False, card=False))
+        r = self.turn([])
+        self.assertEqual(r["mode"], "standard")
+        self.assertNotIn("skip", r)
+        self.assertEqual(u.card_for("完整人设", r), "完整人设")
+        self.assertEqual(r["text"], "")
+        u.persist(dict(route=r), {})
+        self.assertEqual(u.overview(r["key"])["turns"], [])
+
+    def test_card_fingerprint(self):
+        u = self.route
+        from test_novira.reply import understanding_profile as profile
+        card = "她热爱自然，喜欢爬山，心细但并不事事都要追问。"
+        path = u.database().with_name("card.json")
+        path.write_text(json.dumps(dict(profile=card, fingerprint=profile._fingerprint("原人设"))), "utf8")
+        with patch.object(profile, "FILE", path):
+            r = self.turn([])
+            self.assertEqual(u.card_for("原人设", r), card)
+            self.assertEqual(u.card_for("新人设", r), "新人设")
+            self.assertEqual(r["identity"], "full")
+
+    def test_local_privacy_and_epoch(self):
+        u = self.route
+        r = self.turn([], private=False)
+        state = dict(route=r, meaning="秘密", retrieval=dict(query="秘密"))
+        u.persist(state, {})
+        rec = u.overview(r["key"])["turns"][0]
+        self.assertFalse(rec["text"])
+        self.assertNotIn("秘密", str(rec))
+        self.assertFalse(u.overview("other")["turns"])
+        u.configure(r["key"], {}, clear=True)
+        u.persist(state, {})
+        self.assertFalse(u.overview(r["key"])["turns"])
+        with self.assertRaises(ValueError):
+            u.configure(r["key"], dict(tools="false"))
+
+    def test_retention(self):
+        u = self.route
+        r = self.turn([])
+        for i in range(82):
+            u.persist(dict(route=dict(r, at=i)), {})
+        rows = u.overview(r["key"])["turns"]
+        self.assertEqual([row["at"] for row in rows], list(range(81, 1, -1)))
+        with closing(sqlite3.connect(u.database())) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM turns").fetchone()[0], 80)
+
+    async def test_call_tracking_is_local(self):
+        async def handler(arg):
+            yield arg
+        u = self.route
+        r = self.turn(["web"])
+        original = Obj(handler=handler, name="look_up")
+        wrapped = u.observe(original, r)
+        u.offered(r, Obj(tools=[wrapped], openai_schema=lambda: [{"name": "look_up"}]))
+        self.assertGreater(r["schema"], 0)
+        self.assertEqual(r["calls"], [])
+        self.assertIs(original.handler, handler)
+        self.assertEqual([s async for s in wrapped.handler("ok")], ["ok"])
+        self.assertEqual(r["calls"], ["look_up"])
+        self.assertFalse(r["results"])
+
+
+
 if __name__ == "__main__":
     unittest.main()

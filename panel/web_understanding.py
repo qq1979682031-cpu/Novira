@@ -28,6 +28,34 @@ def _read() -> dict:
 
 
 def register(app) -> None:
+    from fastapi import HTTPException
+    import understanding_route as routing
+
+    @app.get("/mind")
+    @app.get("/mind-tools")
+    @app.get("/mind-history")
+    @app.get("/mind-settings")
+    def mind_page():
+        return FileResponse(str(PAGE.with_name("mind.html")), headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/mind")
+    def mind_overview():
+        from fastapi.responses import JSONResponse
+        key = routing.scope()
+        return JSONResponse(dict(routing.overview(key), scope=key),
+                            headers={"Cache-Control": "private, no-store"})
+
+    @app.post("/api/mind")
+    def mind_settings(body: dict):
+        key = routing.scope()
+        if body.get("scope") != key:
+            raise HTTPException(409, "当前角色已切换，请刷新")
+        try:
+            return {"preferences": routing.configure(key, body.get("changes", {}),
+                                                      body.get("clear") is True)}
+        except ValueError as exc:
+            raise HTTPException(400, "设置格式有误") from exc
+
     @app.get("/understanding")
     def understanding_page():
         return FileResponse(str(PAGE), headers={"Cache-Control": "no-store"})

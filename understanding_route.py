@@ -1,0 +1,249 @@
+"""Turn-scoped choices. Limits can only narrow the host's existing permissions."""
+from __future__ import annotations
+
+import copy
+import functools
+import hashlib
+import inspect
+import json
+import sqlite3
+import time
+from contextlib import closing
+
+DEFAULT = dict(card=True, recall=True, tools=True, record=True)
+GROUPS = {
+    "web": ("look_up",),
+    "history": ("search_chat_archive",),
+    "draw": ("draw_image", "xiaop_draw_image", "xiaop_list_references"),
+    "meme": ("send_meme",),
+    "save": ("save_meme", "meme_check", "save_image"),
+    "busy": ("mark_busy",),
+    "later": ("schedule_followup",),
+    "persona": ("persona_change",),
+    "voice": ("speak_aloud",),
+}
+PROMPT = (
+    "另填tools数组，只选这次有理由使用的能力，普通接话填[]，不确定填null。"
+    "可多选web联网、history翻原聊天、draw绘图或参考图、meme想发表情、save收藏或查图片、"
+    "busy标记忙、later定时再联系、persona修改人设、voice想发语音。"
+    "区别提及和实际意图，考虑前文未完的请求。只选能力，不执行。"
+)
+
+
+def signature(text):
+    return hashlib.sha256(str(text or "").encode()).hexdigest()[:16]
+
+
+def scope():
+    try:
+        from . import identity_who as who
+    except ImportError:
+        import identity_who as who
+    return signature(json.dumps([who.persona_id(), who.owner_id(), who.bot_id()]))
+
+
+def database():
+    try:
+        from . import paths
+    except ImportError:
+        import paths
+    return paths.PLUGIN_DATA_DIR / "understanding_turns.db"
+
+
+def _open():
+    path = database()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=1.5)
+    db.execute("CREATE TABLE IF NOT EXISTS settings (scope TEXT PRIMARY KEY, data TEXT, epoch INTEGER)")
+    db.execute("CREATE TABLE IF NOT EXISTS turns (scope TEXT, at REAL, data TEXT)")
+    db.execute("CREATE INDEX IF NOT EXISTS by_time ON turns(scope,at)")
+    return db
+
+
+def _prefs(db, key):
+    row = db.execute("SELECT data, epoch FROM settings WHERE scope=?", (key,)).fetchone()
+    return ({**DEFAULT, **json.loads(row[0])}, row[1]) if row else (DEFAULT.copy(), 0)
+
+
+def configure(key, changes, clear=False):
+    if not isinstance(changes, dict) or any(
+        k not in DEFAULT or type(v) is not bool for k, v in changes.items()
+    ):
+        raise ValueError("invalid settings")
+    with closing(_open()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        values, epoch = _prefs(db, key)
+        values.update(changes)
+        if clear or not values["record"]:
+            epoch += 1
+            db.execute("DELETE FROM turns WHERE scope=?", (key,))
+        db.execute("INSERT OR REPLACE INTO settings VALUES(?,?,?)",
+                   (key, json.dumps(values), epoch))
+        return values
+
+
+def overview(key):
+    with closing(_open()) as db:
+        db.execute("BEGIN")
+        prefs, _ = _prefs(db, key)
+        rows = db.execute("SELECT data FROM turns WHERE scope=? ORDER BY at DESC,rowid DESC LIMIT 80", (key,))
+        return dict(preferences=prefs, turns=[json.loads(r[0]) for r in rows] if prefs["record"] else [])
+
+
+def begin(text, private, at, recent):
+    key = scope()
+    with closing(_open()) as db:
+        prefs, epoch = _prefs(db, key)
+    return dict(key=key, epoch=epoch, prefs=prefs, sha=signature(text), at=at,
+                private=private, recent=len(recent), text=str(text)[:108] if private and prefs["record"] else "",
+                mode="fallback", status="interrupted", available=[], calls=[], results=[])
+
+
+def card_for(source, route):
+    if route is not None and route["prefs"]["card"] and source.strip():
+        try:
+            from .reply.understanding_profile import cached
+            card = cached(source.strip()).strip()
+            if 20 <= len(card) <= 1200 and not card.startswith(("{", "[", chr(96)*3)):
+                route["identity"] = "card"
+                return card
+        except (ImportError, OSError, ValueError, AttributeError, TypeError):
+            pass
+    if route is not None:
+        route["identity"] = "full" if source else "none"
+    return source
+
+
+def accept(route, data, digest):
+    if not route or route["sha"] != digest or route.get("sealed"):
+        return
+    if not isinstance(data.get("understanding"), str) or not data["understanding"].strip():
+        return
+    choice = data.get("tools")
+    if (isinstance(choice, list) and len(choice) <= len(GROUPS)
+            and all(isinstance(k, str) and k in GROUPS for k in choice)):
+        route["selected"] = list(dict.fromkeys(choice))
+    route["valid"] = True
+
+
+def settle(state, text):
+    """Freeze at the wait deadline. A late result must never reroute this turn."""
+    r = state.get("route")
+    if not r:
+        return
+    r["sealed"] = True
+    if r["sha"] != signature(text) or not state.get("meaning") or not r.get("valid"):
+        r.pop("selected", None)
+        return
+    r["mode"] = "selected" if r["prefs"]["tools"] and "selected" in r else (
+        "fallback" if r["prefs"]["tools"] else "standard")
+    q = state.get("retrieval") or {}
+    e = state.get("expression") or {}
+    if not r["private"] or not (q.get("text_sha") == e.get("text_sha") == r["sha"]
+            and q.get("focus_complete") is True and isinstance(q.get("focus"), list)
+            and isinstance(q.get("query"), str) and len(q["query"]) <= 160
+            and e.get("exchange") in ("settled", "sharing", "open", "repair", "task")):
+        return
+    r["focus"] = q["focus"]
+    r["exchange"] = e["exchange"]
+    if not r["prefs"]["recall"]:
+        return
+    # An empty but validated request is different from a missing decision.
+    r["skip"] = not (q["query"] or "memory" in q["focus"] or q.get("group_origin")
+                     or "history" in r.get("selected", []))
+
+
+def choose(r, keep, media, voice):
+    if not r or r.get("mode") != "selected":
+        return keep
+    selected = set(r["selected"])
+    actions = media.get("plan", {}).get("actions", [])
+    if media.get("interpretation_failed"):
+        selected.update(("draw", "meme", "save"))
+    if any(a["op"] == "draw" for a in actions):
+        selected.add("draw")
+    done = {o.get("op") for o in media.get("outcomes", []) if o.get("ok") is True}
+    if done.intersection(("send_meme", "send_existing")):
+        selected.discard("meme")
+    if voice != "auto":
+        selected.discard("voice")
+    allowed = {tool for tag in selected for tool in GROUPS[tag]}
+    if "archive" in done:
+        allowed.discard("save_image")
+    if "save_meme" in done:
+        allowed.discard("save_meme")
+    return tuple(n for n in keep if n in allowed)
+
+
+def observe(tool, r):
+    """Wrap only a per-request copy. Calling a tool is not proof of delivery."""
+    fn = getattr(tool, "handler", None)
+    if not r or not callable(fn):
+        return tool
+    name = tool.name
+    def mark():
+        r["calls"].append(name)
+    @functools.wraps(fn)
+    def invoke(*args, **kwargs):
+        mark()
+        return fn(*args, **kwargs)
+    @functools.wraps(fn)
+    async def coro(*args, **kwargs):
+        mark()
+        return await fn(*args, **kwargs)
+    @functools.wraps(fn)
+    async def stream(*args, **kwargs):
+        mark()
+        async for value in fn(*args, **kwargs):
+            yield value
+    try:
+        clone = copy.copy(tool)
+        if clone is tool:
+            return tool
+        clone.handler = stream if inspect.isasyncgenfunction(fn) else coro if inspect.iscoroutinefunction(fn) else invoke
+        return clone
+    except (AttributeError, ValueError, TypeError):
+        return tool
+
+
+def offered(r, tools):
+    if not r:
+        return
+    r["available"] = [t.name for t in getattr(tools, "tools", [])]
+    r["schema"] = 0
+    if r["available"]:
+        try:
+            r["schema"] = len(json.dumps(tools.openai_schema(), ensure_ascii=False, separators=(",", ":")))
+        except (TypeError, ValueError, AttributeError):
+            pass
+
+
+def persist(state, media):
+    r = state["route"]
+    if not r["prefs"]["record"]:
+        return
+    key = r["key"]
+    row = {k: r[k] for k in (
+        "at", "private", "recent", "text", "mode", "status", "identity", "selected", "exchange",
+        "focus", "retrieved", "hits", "materials", "available", "calls", "schema", "archive",
+        "delivery", "sent", "tokens", "judge_tokens", "timed_out", "fallback", "room"
+    ) if k in r}
+    row["id"] = signature([r["at"], r["sha"]])
+    if r["private"]:
+        row["facts"] = [k for k in ("sleep", "busy") if (state.get("sources") or {}).get(k)]
+        if state.get("energy"):
+            row["facts"].append("energy")
+        row["meaning"] = str(state.get("meaning") or "")[:200]
+        row["query"] = str((state.get("retrieval") or {}).get("query") or "")[:160]
+    row["results"] = [[str(a.get("op", ""))[:36], a.get("ok") is True]
+                      for a in media.get("outcomes", []) if isinstance(a, dict)]
+    row["receipts"] = [k for k, v in media.get("receipts", {}).items()
+                       if k in ("voice", "draw", "image", "meme") and v is True]
+    with closing(_open()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        cfg, epoch = _prefs(db, key)
+        if epoch != r["epoch"] or not cfg["record"]:
+            return
+        db.execute("INSERT INTO turns VALUES(?,?,?)", (key, r["at"], json.dumps(row, ensure_ascii=False)))
+        db.execute("DELETE FROM turns WHERE rowid IN (SELECT rowid FROM turns WHERE scope=? "
+                   "ORDER BY at DESC,rowid DESC LIMIT -1 OFFSET 80)", (key,))

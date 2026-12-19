@@ -924,6 +924,10 @@ async def reply(
                 in ("memory", "self", "daynote", "profile", "commitment", "affect")
             }
 
+    route = (understanding or {}).get("route")
+    skip_optional = bool(query_from_understanding and route and route.get("skip"))
+    if skip_optional:
+        query = ""
     selection_conf = plugin_conf()
     from . import prompt_profile
 
@@ -1005,6 +1009,10 @@ async def reply(
         if not text:
             return
         candidates.append({"kind": kind, "id": mid, "text": text})
+
+    if route is not None:
+        route["retrieved"] = recall_enabled
+        route["hits"] = len(merged_hits)
 
     # 画像：带 ID 的结构化条目（私聊才加，群聊一律不加）
     if kind == "private" and selection_conf.get("inject_core", True):
@@ -1357,7 +1365,7 @@ async def reply(
                     )
             except Exception:
                 pass
-        if ((event_meta or {}).get("group_record_enabled")
+        if (not skip_optional and (event_meta or {}).get("group_record_enabled")
                 and event_meta.get("session_kind") == kind
                 and selection_conf.get("inject_recall", True)):
             scoped = await asyncio.to_thread(
@@ -1435,7 +1443,7 @@ async def reply(
                 candidates.append(_su2)
         except Exception as exc:  # noqa: BLE001
             _skip("group_speaker", exc)
-    elif ((event_meta or {}).get("group_record_enabled")
+    elif (not skip_optional and (event_meta or {}).get("group_record_enabled")
           and selection_conf.get("inject_recall", True)
           and event_meta.get("sender_id")
           and event_meta["sender_id"] == event_meta.get("owner_id") == event_meta.get("session_id")
@@ -1498,7 +1506,9 @@ async def reply(
     try:
         _daynote = plugin_module("daynote")
 
-        _du = _daynote.unit_for(store, render_now) if kind == "private" else None
+        _du = _daynote.unit_for(store, render_now) if kind == "private" and (
+            not route or "skip" not in route or "daynote" in focused_kinds
+        ) else None
         if _du:
             candidates.append(_du)
     except Exception as exc:  # noqa: BLE001
@@ -1736,6 +1746,8 @@ async def reply(
                     }
                 )
         ordered = [unit for unit in ordered if unit["kind"] not in ("self", "daynote")]
+    if route and "skip" in route and "profile" not in focused_kinds:
+        ordered = [u for u in ordered if u.get("kind") != "profile"]
     if focused_kinds:
         ordered = [
             {**unit, "foreground": unit["kind"] in focused_kinds} for unit in ordered
@@ -2259,6 +2271,15 @@ async def reply(
     _voice = voice_choice.material(
         extra_units, kind == "private" and (understanding or {}).get("owner_private") is True
     )
+    if route is not None:
+        from collections import Counter
+        route["materials"] = dict(Counter(
+            u.get("kind", "other") for u in kept_units if u.get("text") and u.get("kind") != "voice"
+        ))
+        if _voice:
+            route["materials"]["voice"] = 1
+        if energy_prompt:
+            route["materials"]["energy"] = 1
     _voice_note = "\n\n" + _voice["text"] if _voice else ""
     messages[0]["content"] += _voice_note
     mood_material = "\n".join(
@@ -2553,8 +2574,22 @@ async def reply(
                     ),
                     timeout=timeout,
                 )
+            if route is not None:
+                try:
+                    route["tokens"] = plugin_module("judge_usage")._usage_counts(resp)
+                except Exception as exc:
+                    _skip("usage_receipt", exc)
             if _save_sample is not None:
                 try:
+                    if route and route.get("schema"):
+                        sample["tool_schema_chars"] = route["schema"]
+                        sample["tool_count"] = len(route["available"])
+                        sample["total"] += route["schema"]
+                        sample["parts"]["other"] += route["schema"]
+                        sample["additions"].append(dict(key="tools", label="工具说明", chars=route["schema"]))
+                        sample["share"] = {
+                            k: round(v / sample["total"] * 100, 1) for k, v in sample["parts"].items()
+                        }
                     await asyncio.to_thread(_save_sample, target, sample, resp)
                 except Exception as exc:
                     _skip("reply_receipt", exc)

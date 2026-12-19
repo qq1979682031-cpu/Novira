@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<style id="nocturne-first-paint">
+html.nocturne-pending{background:#0c0f16!important}
+html.nocturne-pending body{visibility:hidden!important}
+html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试。";position:fixed;inset:0;display:grid;place-items:center;color:#d6c09a;font:14px "Microsoft YaHei",sans-serif}
+</style>
+<script>
+document.documentElement.classList.add('nocturne-pending');
+window.setTimeout(function(){if(document.documentElement.classList.contains('nocturne-pending'))document.documentElement.classList.add('nocturne-load-failed');},8000);
+</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>理解 · 星芽</title>
+<link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
+<link rel="stylesheet" href="/web/css/novira.css?v=190">
+<link rel="stylesheet" href="/web/css/mind.css?v=190">
+<script defer src="/web/js/nocturne.js?v=20261210nav"></script>
+<script defer src="/web/js/novira.js?v=190"></script>
+<script defer src="/web/js/mind.js?v=190"></script>
+</head>
+<body id="mind-page">
+<main>
+  <section class="mi-head"><div><h1 id="mi-name">理解概览</h1><p id="mi-sub"></p></div>
+  <div class="mi-actions"><button id="mi-motion">暂停动效</button><button id="mi-sync">刷新</button></div></section>
+  <div id="mi-info" role="status"></div>
+  <div id="mi-content" aria-busy="true">正在读取记录…</div>
+</main>
+</body>
+</html>

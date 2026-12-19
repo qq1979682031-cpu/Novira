@@ -1,0 +1,213 @@
+(() => {
+  'use strict';
+  const $ = q => document.querySelector(q);
+  const page = location.pathname.split('-')[1] || 'home';
+  const intro = {
+    home:['理解概览','从这句话，到她的回应'],
+    history:['理解记录','按时间回看最近 80 轮，群聊仅显示调度概况。'],
+    tools:['能力调度','按本轮实际请求区分备选、调用和回执。'],
+    settings:['理解偏好','更改从下一轮开始生效，只影响当前角色。']
+  };
+  const names = {
+    settled:'随口接话', open:'提问与求助', repair:'纠正误解', sharing:'分享与倾诉', task:'处理事情',
+    person:'常驻资料',memory:'记忆', archive:'聊天原话', profile:'人物印象', daynote:'日记', self:'自身经历',
+    scene:'场合',affect:'情绪',commitment:'约定',voice:'语音',expression:'表达方式',pact:'表达要求',
+    energy:'精力',time:'时间',nudge:'情境提醒',behavior:'相处要求',rule:'规则', core:'核心记忆',
+    web:'联网',history:'翻找原话',draw:'绘图',meme:'表情',save:'收藏图片',later:'稍后联系',busy:'忙碌状态',persona:'人设',
+    look_up:'联网查询', search_chat_archive:'查询聊天记录', xiaop_draw_image:'绘图',draw_image:'绘图',
+    xiaop_list_references:'参考图',speak_aloud:'发送语音',mark_busy:'标记忙碌',schedule_followup:'安排联系',
+    send_meme:'发送表情',save_meme:'收藏表情',meme_check:'检查表情',save_image:'保存图片',persona_change:'调整人设',
+    image:'图片', send_existing:'发送原图', check:'检查图片', preference:'收藏偏好',
+    selected:'按需选择', standard:'常规工具',fallback:'沿用常规流程',auto:'自由选择', text:'文字',quiet:'安静收尾',
+    sent:'已发送',unconfirmed:'未确认送达', interrupted:'回复中断', card:'判定卡', full:'完整人设', none:'未提供',
+    skipped:'跳过',searched:'未选入片段',included:'带入片段'
+  };
+  const label = s => names[s] || s || '—';
+  const describe = (xs, empty='无') => xs?.length ? xs.map(label).join('、') : empty;
+  const root=$('#mi-content'),info=$('#mi-info'),motion=$('#mi-motion');
+  const [title,subtitle]=intro[page];
+  $('#mi-name').textContent=title; $('#mi-sub').textContent=subtitle;
+  document.title=title+' · 星芽 · Novira';
+  const when = r => new Date(r.at*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+  function el(tag,cls,text) {
+    const n=document.createElement(tag); if(cls)n.className=cls;
+    if(text!=null)n.textContent=text; return n;
+  }
+  function link(name,href) {const a=el('a','mi-link',name);a.href=href;return a;}
+  function item(k,v) {
+    const n=el('div','mi-line'); n.append(el('span','',k),el('strong','',v));return n;
+  }
+  function box(title) {
+    const n=el('section','mi-box');if(title)n.append(el('h2','',title));return n;
+  }
+  let data, seq=0, selected=new URLSearchParams(location.search).get('turn'), filter='';
+  let paused=localStorage.getItem('novira.mind.still')==='1';
+  function animate(){
+    motion.hidden=page!=='home';
+    document.body.classList.toggle('mi-still',paused);
+    motion.textContent=paused?'开启动效':'暂停动效';
+    motion.setAttribute('aria-pressed',String(paused));
+  }
+  motion.onclick=()=>{paused=!paused;localStorage.setItem('novira.mind.still',paused?'1':'0');animate();};
+  animate();
+  function summary(r){
+    return r?.private ? r.text || '未记录原话' : (r.room==='private'?'其他私聊':'群聊')+' · 仅保留调用概况';
+  }
+  function details(r) {
+    const card=box('');
+    card.classList.add('mi-reading');
+    if(!r){
+      card.append(el('div','mi-eyebrow','星芽  /  理解'),el('h2','',data.preferences.record?'还没有新的对话':'已暂停记录'),
+        el('p','',data.preferences.record?'下一次聊天后，这里会显示她接住了哪句话，以及这轮用到了什么。':'重新开启后，从下一轮开始记录。'),
+        link('查看理解偏好','/mind-settings'));return card;
+    }
+    card.append(el('div','mi-eyebrow',when(r)+'   ·   '+label(r.status)),el('h2','',summary(r)));
+    if(r.meaning)card.append(el('p','mi-meaning',r.meaning));
+    else card.append(el('p','',r.private?'这轮没有可用的理解摘要。':'这段会话只保留调度概况。'));
+    if(r.timed_out)card.append(el('p','','本轮未及时取得完整判断，已沿用常规流程。'));
+    card.append(item('判断依据',label(r.identity)+' · 近期 '+r.recent+' 条'));
+    if(r.facts?.length)card.append(item('现场记录',r.facts.map(k=>({sleep:'作息记录',busy:'忙碌安排',energy:'当前精力'})[k]).join('、')));
+    if(r.exchange)card.append(item('交流情境',label(r.exchange)));
+    if(r.query)card.append(item('回忆线索',r.query));
+    if(r.retrieved!=null)card.append(item('记忆检索',r.retrieved?'候选 '+r.hits+' 条':'本轮未检索'));
+    if(r.delivery)card.append(item('表达选择',label(r.delivery)));
+    card.append(item('工具', (r.available||[]).length+' 项备选 · '+(r.calls||[]).length+' 次调用'));
+    card.append(link('查看本轮调度  ↗','/mind-tools?turn='+r.id));
+    return card;
+  }
+  function cosmos(r) {
+    const sky=el('section','mi-sky');
+    sky.setAttribute('aria-label','本轮参与情况');
+    const board=el('div','mi-board'), hint=el('div','mi-hint','点亮的星表示本轮有记录，点击可看详情');
+    const m=r?.materials||{}, ch=r?.receipts||[], calls=r?.calls||[], outcomes=r?.results||[];
+    const metrics=[
+      ['判断',!!r?.identity,'理解依据 · '+label(r?.identity)],
+      ['记忆',!!(r?.retrieved||m.memory||r?.archive==='included'),'普通记忆选入 '+(m.memory||0)+' 条 · 旧对话 '+label(r?.archive)],
+      ['情绪',!!m.affect,'情绪材料 '+(m.affect||0)+' 项'],
+      ['经历',!!(m.daynote||m.self||m.commitment),'日记 '+(m.daynote||0)+' · 自身经历 '+(m.self||0)+' · 约定 '+(m.commitment||0)],
+      ['工具',!!calls.length,'实际调用 · '+describe(calls,'没有工具调用记录')],
+      ['语音',r?.delivery==='voice'||ch.includes('voice')||calls.includes('speak_aloud'),ch.includes('voice')?'语音已送达':'语音没有送达回执'],
+      ['图像',!!(outcomes.length||calls.some(v=>/image|meme|draw/.test(v))||ch.some(v=>v==='draw'||v==='image')), '图像操作 · '+describe(outcomes.map(x=>x[0]).concat(calls.filter(v=>/image|meme|draw/.test(v))))],
+      ['精力',!!m.energy,m.energy?'已带入当前精力':'没有带入精力材料']
+    ];
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 800 540');svg.setAttribute('aria-hidden','true');
+    let shapes='<ellipse cx="400" cy="270" rx="306" ry="201"/><ellipse cx="400" cy="270" rx="238" ry="155" stroke-dasharray="2 10"/>';
+    for(let i=0;i<138;i++){
+      const a=i*2.39996,d=60+((i*113)%340);
+      shapes+='<circle class="mi-dust" cx="'+(400+Math.cos(a)*d)+'" cy="'+(270+Math.sin(a)*d*.68)+'" r="'+(.48+(i%6)*.18)+'"/>';
+    }
+    metrics.forEach(([title,on,msg],i)=>{
+      const a=i*Math.PI/4-Math.PI/2,x=400+306*Math.cos(a),y=270+201*Math.sin(a);
+      const path='M400 270 Q'+(400+144*Math.cos(a+.43))+' '+(270+98*Math.sin(a+.43))+' '+x+' '+y;
+      shapes+='<path d="'+path+'" class="'+(on?'mi-lit':'')+'"/>';
+      if(on)shapes+='<path class="mi-pulse" style="animation-delay:-'+i*.74+'s" d="'+path+'"/>';
+      const b=el('button','mi-point'+(on?' on':''),title);
+      b.style.left=x/8+'%';b.style.top=y/5.4+'%';
+      b.setAttribute('aria-label',title+'，'+(r?msg:'等待对话'));
+      b.onclick=()=>{hint.textContent=r?msg:'还没有可展示的对话';};
+      board.append(b);
+    });
+    svg.innerHTML=shapes;
+    board.prepend(svg);
+    const star=el('div','mi-core');star.append(el('i'),el('i'),el('i'),el('b','','✦'));board.append(star);
+    hint.setAttribute('aria-live','polite');
+    sky.append(board,hint);return sky;
+  }
+  function tools(r){
+    if(!r)return details(null);
+    const outer=el('div','mi-grid'), material=box('送入回复的材料'), actions=box('能力与回执');
+    const m=Object.entries(r.materials||{});
+    material.append(el('p','mi-mini',when(r)+'  ·  '+summary(r)));
+    material.append(item('理解选材',describe(r.focus,'未指定')),item('普通记忆',r.retrieved==null?'—':r.retrieved?r.hits+' 条候选':'跳过'),item('旧对话',label(r.archive)));
+    for(const [k,n] of m)material.append(item(label(k),n+' 项'));
+    material.append(el('p','mi-mini','选入材料只表示已提供给回复模型。'));
+    actions.append(item('调度',label(r.mode)),item('理解建议',r.selected?describe(r.selected):'未指定'),
+      item('备选工具',describe(r.available)),item('调用记录',describe(r.calls)));
+    for(const [op,ok] of r.results)actions.append(item('图像操作 · '+label(op),ok?'成功':'未完成'));
+    if(r.fallback)actions.append(item('工具流程','异常后已尝试文字回复'));
+    actions.append(item('送达记录',describe([...(r.sent?[r.sent+' 条文字']:[]),...r.receipts],label(r.status))));
+    if(r.schema)actions.append(item('工具说明','约 '+Math.round(r.schema*.59)+' tokens'));
+    for(const [k,v] of [['理解',r.judge_tokens],['正文',r.tokens]])if(v)actions.append(item(k+'回执','输入 '+v.prompt_tokens+' · 输出 '+v.completion_tokens));
+    actions.append(el('p','mi-mini','只展示收到的计数，其他辅助请求、工具往返可能另计。'),link('查看后台用量','/budget'));
+    outer.append(material,actions);return outer;
+  }
+  function list(rows){
+    const n=el('div','mi-list');
+    rows.forEach(r=>{
+      const b=el('button','mi-entry'+(selected===r.id?' selected':''));
+      b.append(el('span','',when(r)),el('b','',summary(r)),el('small','',label(r.exchange||r.status)));
+      b.onclick=()=>{selected=r.id;history.replaceState(null,'',location.pathname+'?turn='+r.id);render();};
+      n.append(b);
+    });if(!rows.length)n.append(el('p','','没有匹配的记录'));return n;
+  }
+  function prefs(){
+    const panel=box('本轮判断与材料');
+    panel.classList.add('mi-prefs');
+    for(const [key,name,tip] of [
+      ['card','优先使用判定卡','理解时参考精简人设。卡片缺失或与人设不符时，自动读完整人设。'],
+      ['recall','按需取回记忆','本人私聊中，现场足够时跳过普通记忆检索。已确认的要求、常驻资料和到期约定保留。'],
+      ['tools','按需提供工具','根据这轮需要挑选已启用的工具。关闭后沿用原工具名单，仍遵守让位和权限设置。'],
+      ['record','保存理解记录','仅保存在本机，最多 80 轮。含本人私聊片段和理解摘要。关闭时清空此角色的理解记录。']
+    ]){
+      const row=el('label','mi-setting'),text=el('div'),check=el('input');
+      check.type='checkbox';check.checked=data.preferences[key];check.setAttribute('role','switch');check.setAttribute('aria-label',name);
+      check.onchange=()=>{
+        if(key==='record'&&!check.checked&&!confirm('暂停记录并清空当前角色的理解记录？聊天和记忆会保留。')){check.checked=true;return;}
+        update({changes:{[key]:check.checked}});
+      };
+      text.append(el('b','',name),el('p','',tip));row.append(text,check);panel.append(row);
+    }
+    const clear=el('button','','清空理解记录');
+    clear.onclick=()=>{if(confirm('只清空当前角色的理解记录？聊天和记忆会保留。'))update({clear:true});};
+    panel.append(clear);return panel;
+  }
+  function render(){
+    root.replaceChildren();root.setAttribute('aria-busy','false');
+    if(page==='settings'){root.append(prefs());return;}
+    const rows=data.turns,r=rows.find(x=>x.id===selected)||rows[0];
+    if(page==='home'){
+      const grid=el('div','mi-grid mi-home');grid.append(cosmos(r),details(r));root.append(grid);
+      if(rows.length){const tail=box('最近对话');tail.append(list(rows.slice(0,4)),link('全部理解记录  ↗','/mind-history'));root.append(tail);}
+    }else if(page==='tools'){
+      if(rows.length){
+        const pick=el('select','mi-select');pick.setAttribute('aria-label','选择对话');
+        rows.forEach(o=>pick.add(new Option(when(o)+'　'+summary(o).slice(0,34),o.id,false,o===r)));
+        pick.onchange=()=>{selected=pick.value;history.replaceState(null,'','?turn='+selected);render();};root.append(pick);
+      }
+      root.append(tools(r));
+    }else{
+      const grid=el('div','mi-grid mi-history'),nav=box(''),search=el('input','mi-search');
+      search.type='search';search.placeholder='搜索对话或理解摘要';search.value=filter;
+      search.setAttribute('aria-label',search.placeholder);
+      const subset=()=>rows.filter(o=>(summary(o)+(o.meaning||'')).includes(filter));
+      search.oninput=()=>{filter=search.value;nav.lastChild.replaceWith(list(subset()));};
+      nav.append(search,list(subset()));grid.append(nav,details(r));root.append(grid);
+    }
+  }
+  async function read(auto=false){
+    const ticket=++seq;
+    try{
+      const response=await fetch('/api/mind',{cache:'no-store'});if(!response.ok)throw Error();
+      const body=await response.json();if(ticket!==seq)return;
+      if(auto&&data?.scope===body.scope&&data?.turns[0]?.id===body.turns[0]?.id&&data.preferences.record===body.preferences.record)return;
+      data=body;render();info.textContent='';
+    }catch{if(ticket===seq)info.textContent='读取失败，请刷新重试。';}
+  }
+  async function update(change){
+    const controls=document.querySelectorAll('#mi-content input,#mi-content button,#mi-sync');
+    controls.forEach(x=>x.disabled=true);
+    try{
+      const resp=await fetch('/api/mind',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:data.scope,...change})});
+      if(!resp.ok)throw Error();
+      await read();info.textContent=change.clear?'已清空':'偏好已保存';
+    }catch{await read();info.textContent='未能保存，请刷新后重试。';}
+    finally{controls.forEach(x=>x.disabled=false);}
+  }
+  $('#mi-sync').onclick=()=>{
+    if(page==='home'){selected=null;history.replaceState(null,'',location.pathname);}
+    read();
+  };
+  read();
+  if(page==='home')setInterval(()=>{if(!document.hidden&&!selected)read(true);},9000);
+})();

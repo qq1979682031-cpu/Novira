@@ -71,9 +71,10 @@ def save_composition(target, sample, response=None):
 
     if response is not None:
         counts = _usage_counts(response)
-        if not counts or not counts["prompt_tokens"]:
+        if counts and counts["prompt_tokens"]:
+            sample = dict(sample, reply_usage=counts)
+        elif not sample.get("tool_schema_chars"):
             return
-        sample = dict(sample, reply_usage=counts)
     with _composition_lock:
         if target.exists():
             try:

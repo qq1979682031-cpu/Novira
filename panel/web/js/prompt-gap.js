@@ -53,6 +53,8 @@
       }
     }
     if(hasRecent&&integer(recent.composition_version)<4)container.append(node('p','prompt-gap-note','上次请求的材料分类记录较早，下次聊天后更新；合计仍取当时记录。'));
+    if (recent.tool_count>0) container.append(node('p','prompt-gap-note',
+      '上次备选工具 '+recent.tool_count+' 项，工具说明约 '+tokens(recent.tool_schema_chars)+' tokens，已计入上次估算。实际调用见「理解 · 能力调度」。'));
     const receipt=recent.reply_usage;
     if(hasRecent && receipt?.prompt_tokens>0){
       const fmt=n=>Number(n).toLocaleString('zh-CN');
