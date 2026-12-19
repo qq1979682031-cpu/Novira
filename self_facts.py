@@ -30,6 +30,12 @@ TRIGGERS = (
 )
 
 
+if __package__:
+    from . import life_events as life
+else:
+    import life_events as life
+
+
 def asked(text):
     value = str(text or "")
     return any(k in value for k in TRIGGERS)
@@ -78,62 +84,31 @@ def collect(store, now_ts, limit=3):
     return out[: limit + 2]
 
 
-def unit_for(store, text, now_ts, *, selected=None):
+def unit_for(store, text, now_ts, *, selected=None, period="recent", topic=""):
     if selected is False or (selected is None and not asked(text)):
         return None
-    items = collect(store, now_ts)
-    if selected:
-        items = recent_activity(store, now_ts) + items
-    if not items:
-        return {
-            "kind": "self",
-            "id": "self:none",
-            "text": "【我自己的事】\n没有可核实的近期活动。按人设和原话回答，"
-            "不要临时编一个爱好出来。",
-        }
+    db = getattr(store, "db_path", "")
+    unit = life.activity(db, now_ts, period=period, topic=topic)
+    if unit:
+        return unit
+    if selected is None and period == "recent" and not topic:
+        items = collect(store, now_ts)
+        if items:
+            return {
+                "kind": "self",
+                "id": "self:background",
+                "text": "【个人背景，不证明近期做过】\n" + "\n".join(items[:3]),
+            }
     return {
         "kind": "self",
-        "id": "self:recent",
-        "text": "【我最近自己在做的事】\n"
-        + "\n".join("· " + x for x in items)
-        + "\n按话题取用；过去的记录不能证明此刻仍在做。",
+        "id": "self:none",
+        "text": "【我的活动】没有查到符合这次询问的记录。别用计划、其他日期或别的话题代替，也别据此断定从没做过。",
     }
 
 
 def recent_activity(store, now):
-    """Use completed log entries only. Do not copy private diary or memory quotes."""
-    from pathlib import Path
-
-    try:
-        from . import identity_who
-    except ImportError:
-        import identity_who
-    key = identity_who.persona_id()
-    if not key:
-        return []
-    actions = {
-        "翻旧账": "回顾了以前的记忆",
-        "重读旧日记": "重读了旧日记",
-        "记今天一件事": "整理了当天的记忆",
-    }
-    try:
-        with closing(
-            sqlite3.connect(
-                Path(store.db_path).resolve().as_uri() + "?mode=ro",
-                uri=True,
-                timeout=0.35,
-            )
-        ) as db:
-            result = []
-            for stamp, kind in db.execute(
-                "SELECT at,kind FROM free_activity WHERE scene_persona=? AND at BETWEEN ? AND ? ORDER BY at DESC LIMIT 2",
-                (key, now - 7 * 86400, now),
-            ):
-                if kind in actions:
-                    result.append(
-                        datetime.datetime.fromtimestamp(stamp).strftime("%m-%d %H:%M ")
-                        + actions[kind]
-                    )
-            return result
-    except (sqlite3.Error, OSError, TypeError, ValueError):
-        return []
+    return [
+        life.render([r])
+        for r in life.rows(store.db_path, now - 7 * 86400, now)
+        if r[-1] == "review"
+    ][:2]

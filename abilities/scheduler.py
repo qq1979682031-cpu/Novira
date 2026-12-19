@@ -9,10 +9,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
-from pathlib import Path
 from typing import Any
 
 from .runtime import Cfg, DATA_DIR, last_run, mark_run
@@ -143,7 +143,7 @@ async def _signature_decision(
     try:
         from identity_who import self_name as _self_name
         _self = _self_name()
-        from reply.persona_choice import current_choice, system_prompt
+        from reply.persona_choice import system_prompt
 
         from identity_who import persona_name as current_name
 
@@ -155,23 +155,12 @@ async def _signature_decision(
     discoveries = []
     db = str(getattr(getattr(plugin, "store", None), "db_path", "") or "")
     if db:
-        import sqlite3
-        from contextlib import closing
-
-        try:
-            with closing(
-                sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
-            ) as conn:
-                rows = conn.execute(
-                    "SELECT topic, line FROM self_study WHERE at BETWEEN ? AND ? ORDER BY at DESC LIMIT 3",
-                    (now - 2 * 86400, now),
-                ).fetchall()
-            discoveries = [
-                {"话题": str(topic or "")[:40], "了解到的事": str(line or "")[:100]}
-                for topic, line in rows
-            ]
-        except sqlite3.Error:
-            pass
+        if "." in __package__:
+            from .. import life_events as life
+        else:
+            import life_events as life
+        activities = await asyncio.to_thread(life.rows,db,now-2*86400,now,include_free=False)
+        discoveries = [{"话题":r[2],"了解到的事":r[3]} for r in activities if r[4] in ("idle","study")][:3]
 
     material = {
         "名字": persona_name,

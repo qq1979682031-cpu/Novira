@@ -128,19 +128,25 @@ def _relation_line(con, owner_key):
     return "跟他不太熟。"
 
 
+if __package__:
+    from . import life_events as life
+else:
+    import life_events as life
+
+
 def _recent_line(con, now_ts):
     rows = []
     try:
         rows = con.execute(
-            "SELECT topic FROM self_study WHERE at >= ? ORDER BY at DESC LIMIT 4",
-            (now_ts - 30 * 86400,),
+            "SELECT topic FROM self_study WHERE scene_persona=? AND scene_owner=? AND at BETWEEN ? AND ? ORDER BY at DESC LIMIT 4",
+            (*life.scope(), now_ts - 30 * 86400, now_ts),
         ).fetchall()
     except sqlite3.Error:
         rows = []
     topics = [_short(r["topic"]) for r in rows if str(r["topic"] or "").strip()]
     if not topics:
         return ""
-    return "这几天自己在看%s这些东西。" % "、".join(topics[:3])
+    return "近一个月查阅过%s，不表示此刻还在看。" % "、".join(topics[:3])
 
 
 def _interests_line(con):

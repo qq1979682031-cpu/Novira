@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import time
 import urllib.request
 from contextlib import closing
 from pathlib import Path
@@ -406,18 +407,16 @@ def _last_extract_at(db):
     return float(row[0] or 0) if row else 0.0
 
 
+if __package__:
+    from . import life_events as life
+else:
+    import life_events as life
+
+
 def _recent_study(db, limit=3):
-    with closing(_con(db)) as con:
-        try:
-            return [
-                dict(r)
-                for r in con.execute(
-                    "SELECT topic, line, at FROM self_study ORDER BY id DESC LIMIT ?",
-                    (limit,),
-                )
-            ]
-        except sqlite3.Error:
-            return []
+    now=time.time()
+    return [dict(topic=r[2],line=r[3],at=r[0]) for r in
+            life.rows(db,now-30*86400,now,include_free=False)[:limit]]
 
 
 def _ask_lesson(items):

@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from contextlib import closing
 from pathlib import Path
 
 DEFAULTS = {
@@ -26,6 +25,12 @@ DEFAULTS = {
     "min_energy": 20,
     "quiet_after_message_minutes": 15,
 }
+
+
+if __package__:
+    from . import life_events as life
+else:
+    import life_events as life
 
 
 def _cfg_path() -> Path:
@@ -195,7 +200,7 @@ def _llm(prompt: str) -> dict | None:
             trust_env=False,
         )
         r.raise_for_status()
-        return _json.loads(r.json()["choices"][0]["message"]["content"])
+        return _json.loads(life.meter("闲时探索", prompt, r.json()))
     except Exception:
         return None
 
@@ -235,6 +240,9 @@ async def maybe_run(store, now: float | None = None) -> dict | None:
         return None
 
     db = str(getattr(store, "db_path", "") or _db())
+    who = life.scope()
+    if not all(who):
+        return None
     topics = _pick_candidates(db)
     if not topics:
         return None
@@ -243,6 +251,7 @@ async def maybe_run(store, now: float | None = None) -> dict | None:
     state_line = "你现在精力 %d/100，%s。" % (int(body["value"]), body["label"])
     from identity_who import persona_prompt
 
+    listing += life.next_reading(db, topics[:6], moment)
     decision = (
         await asyncio.to_thread(
             _llm, persona_prompt() + "\n\n" + ASK % (state_line + "\n\n" + listing)
@@ -295,23 +304,40 @@ async def maybe_run(store, now: float | None = None) -> dict | None:
             str(i.get("title") or "")[:40],
             str(i.get("content") or i.get("snippet") or "")[:100],
         )
-        for i in items[:3]
+        for i in fresh[:3]
     )
     said = await asyncio.to_thread(_llm, DIGEST % (topic, snippet)) or {}
-    line = str(said.get("say") or "").strip() or str(items[0].get("title") or "")[:40]
-    url = str(items[0].get("url") or "")
-
+    line = (
+        str(said.get("say") or "").strip()
+        or str(fresh[0].get("title") or "").strip()[:40]
+    )
+    url = str(fresh[0].get("url") or "")
     try:
         import self_study
 
-        self_study.mark_seen(
-            db, topic, [str(i.get("url") or "") for i in fresh[:5]], moment
+        saved = await asyncio.to_thread(
+            self_study.record_own_lookup,
+            store,
+            topic,
+            line,
+            url,
+            moment,
+            new_info=True,
+            who=who,
+            origin="idle",
         )
-        await asyncio.to_thread(
-            self_study.record_own_lookup, store, topic, line, url, moment, new_info=True
-        )
-    except Exception:
-        pass
-
+        if saved:
+            await asyncio.to_thread(
+                self_study.mark_seen,
+                db,
+                topic,
+                [i.get("url") for i in fresh[:3]],
+                moment,
+            )
+    except (ImportError, OSError, ValueError):
+        saved = False
+    if not saved:
+        _mark(marker, count, moment)
+        return {"did": "not_recorded", "topic": topic}
     _mark(marker, count + 1, moment)
     return {"did": "look", "topic": topic, "said": line[:60]}

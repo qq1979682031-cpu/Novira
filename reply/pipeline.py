@@ -1453,16 +1453,6 @@ async def reply(
         except Exception as exc:  # noqa: BLE001
             _skip("group_context", exc)
 
-    # 被问到"你今天干嘛了"：给她真做过的事，而不是"在等你"。
-    try:
-        _study = plugin_module("self_study")
-
-        _stu = _study.unit_for(store, query, render_now)
-        if _stu:
-            candidates.append(_stu)
-    except Exception as exc:  # noqa: BLE001
-        _skip("self_study", exc)
-
     # 独处的时候自己也做点事：看点什么、记一句。
     #
     # 这一步会调两次模型 + 一次搜索，慢的时候几十秒。以前是 await 在回复路径上，
@@ -1484,6 +1474,8 @@ async def reply(
         if kind=="private" and (understanding or {}).get("owner_private") is True:
             _su=await asyncio.to_thread(
                 _self.unit_for,store,query,render_now,
+                period=retrieval.get("activity_period","recent") if query_from_understanding else "recent",
+                topic=retrieval.get("activity_topic","") if query_from_understanding else "",
                 selected=("self" in focused_kinds)
                 if query_from_understanding and retrieval.get("focus_complete") is True else None,
             )

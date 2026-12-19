@@ -841,6 +841,144 @@ class Replays(unittest.IsolatedAsyncioTestCase):
             "自己的新主意", sc.request_for(state, txt, messages)["system_prompt"]
         )
 
+    def test_life_timeline_and_scope(self):
+        from test_novira import (
+            life_events as life,
+            self_study as st,
+            self_facts,
+            free_time,
+        )
+
+        now = datetime(2026, 1, 4, 0, 5, tzinfo=life.TZ).timestamp()
+        db = self.store.db_path
+        who = life.scope()
+        with closing(self.store._conn()) as con, con:
+            con.execute(st.DDL)
+            con.execute(
+                "INSERT INTO self_study VALUES(1,?,?,?,?,?)",
+                (now - 40, "2026-01-04", "不明", "旧角色", ""),
+            )
+
+        def save(t, subject, line, url):
+            return life.record(db, st.DDL, who, t, subject, line, url, "idle")
+
+        self.assertTrue(save(now - 600, "极光", "太阳风", "one"))
+        self.assertTrue(save(now - 90, "极光", "磁场", "two"))
+        self.assertFalse(save(now - 80, "极光", "重复", "two"))
+        self.assertTrue(save(now - 5, "花草", "插花", "three"))
+        self.assertTrue(save(now + 60, "尚未发生", "未来", "four"))
+        yesterday = self_facts.unit_for(
+            self.store, "上次呢", now, selected=True, period="yesterday", topic="极光"
+        )["text"]
+        self.assertIn("太阳风", yesterday)
+        self.assertNotIn("磁场", yesterday)
+        recent = life.activity(db, now, topic="极光")["text"]
+        self.assertLess(recent.index("太阳风"), recent.index("磁场"))
+        self.assertNotIn("插花", recent)
+        self.assertIn("磁场", life.next_reading(db, ["极光"], now))
+        self.assertFalse(life.next_reading(db, ["别的话题"], now))
+        self.assertTrue(free_time._remember(db, now - 3, 1, "日记秘密"))
+        self.assertFalse(free_time._remember(db, now - 2, 2, "重复"))
+        proactive = st.unit_for(self.store, "", now)["text"]
+        for excluded in ["太阳风", "日记秘密", "未来", "旧角色"]:
+            self.assertNotIn(excluded, proactive)
+        for other in [("sun", "12"), ("moon", "99")]:
+            self.assertFalse(life.rows(db, now - 600, now, who=other))
+            self.assertFalse(
+                life.record(db, st.DDL, other, now, "话题", "内容", "url", "study")
+            )
+        self.assertFalse(life.activity(db, now, topic="不存在"))
+        with closing(self.store._conn()) as con:
+            self.assertEqual(
+                con.execute("SELECT line FROM self_study WHERE id=1").fetchone()[0],
+                "旧角色",
+            )
+
+    def test_life_diary_cutoff(self):
+        from test_novira import life_events as life, self_study as st
+
+        d, now, client = self.diary_fixture()
+        for delta, label in [
+            (-60, "今天的星云"),
+            (-86400, "昨天的内容"),
+            (1, "越过截止点"),
+        ]:
+            life.record(
+                self.store.db_path,
+                st.DDL,
+                life.scope(),
+                now.timestamp() + delta,
+                label,
+                "观测",
+                "",
+                "idle",
+            )
+        with patch.object(d.httpx, "Client") as http:
+            http.return_value.__enter__.return_value = client
+            self.assertEqual(d.run_for_day(now=now)["status"], "complete")
+        text = client.post.call_args.kwargs["json"]["messages"][-1]["content"]
+        self.assertIn("今天的星云", text)
+        self.assertNotIn("昨天的内容", text)
+        self.assertNotIn("越过截止点", text)
+
+    async def test_life_read_only_new_pages(self):
+        from test_novira import (
+            idle_study as idle,
+            self_study as st,
+            life_events as life,
+        )
+        from unittest.mock import AsyncMock, Mock
+
+        now = time.time()
+        db = self.store.db_path
+        st.mark_seen(db, "望远镜", ["old"], now - 3000)
+        search = AsyncMock(
+            return_value=[
+                {"title": "旧页", "url": "old"},
+                {"title": "新发现", "url": "new"},
+            ]
+        )
+        model = Mock(
+            side_effect=[dict(action="look", topic="望远镜"), dict(say="看了新的镜片")]
+        )
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "identity_who": Obj(persona_prompt=lambda: "小月"),
+                    "websearch": Obj(search=search),
+                    "self_study": st,
+                    "interests": Obj(remember=Mock()),
+                },
+            ),
+            patch.multiple(
+                idle,
+                config=lambda: {"enabled": True},
+                _cfg_path=lambda: db,
+                _used_today=lambda x: (0, 0),
+                _mark=Mock(),
+                _recent_message_gap=lambda: 9999,
+                _body_state=lambda cfg: {"value": 90, "label": "好"},
+                _pick_candidates=lambda db: ["望远镜"],
+                _llm=model,
+            ),
+            patch.object(st, "remember", return_value=True),
+        ):
+            self.assertEqual((await idle.maybe_run(self.store, now))["did"], "look")
+            self.assertNotIn("旧页", model.call_args.args[0])
+            self.assertIn("新发现", model.call_args.args[0])
+            self.assertEqual(len(life.rows(db, now - 5000, now)), 1)
+            model.side_effect = [dict(action="look", topic="望远镜")]
+            self.assertEqual(
+                (await idle.maybe_run(self.store, now + 100))["did"], "nothing_new"
+            )
+            self.assertEqual(len(life.rows(db, now - 5000, now + 100)), 1)
+            self.assertIn("看了新的镜片", model.call_args.args[0])
+        with closing(self.store._conn()) as con:
+            self.assertEqual(
+                con.execute("SELECT url FROM self_study").fetchone()[0], "new"
+            )
+
     def test_preflight(self):
         import runpy
 

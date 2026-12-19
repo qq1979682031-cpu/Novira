@@ -18,6 +18,12 @@ except ImportError:  # AstrBot 把插件根目录直接放进 sys.path 时
     import paths  # type: ignore[no-redef]
     import websearch  # type: ignore[no-redef]
 
+if __package__:
+    from . import life_events as life
+else:
+    import life_events as life
+
+
 SOURCE = "self_study"
 DDL = """
 CREATE TABLE IF NOT EXISTS self_study(
@@ -114,14 +120,14 @@ def _awake(now_ts):
 
 
 def _today(now_ts) -> str:
-    return datetime.datetime.fromtimestamp(now_ts).strftime("%Y-%m-%d")
+    return life.day_at(now_ts).isoformat()
 
 
 def _used_today(db_path, today) -> int:
     with closing(_con(db_path)) as con, con:
-        con.executescript(DDL)
+        life.ensure(con,DDL)
         row = con.execute(
-            "SELECT COUNT(*) FROM self_study WHERE day=?", (today,)
+            "SELECT COUNT(*) FROM self_study WHERE scene_persona=? AND scene_owner=? AND day=?", (*life.scope(),today,)
         ).fetchone()
     return int(row[0]) if row else 0
 
@@ -132,10 +138,10 @@ def _today_counts(db_path, today) -> dict:
     拦「今天搜过一模一样的词」和让她知道「这个今天已经看过了」都靠它。
     """
     with closing(_con(db_path)) as con, con:
-        con.executescript(DDL)
+        life.ensure(con,DDL)
         rows = con.execute(
-            "SELECT topic, COUNT(*) FROM self_study WHERE day=? GROUP BY topic",
-            (today,),
+            "SELECT topic, COUNT(*) FROM self_study WHERE scene_persona=? AND scene_owner=? AND day=? GROUP BY topic",
+            (*life.scope(),today,),
         ).fetchall()
     out = {}
     for topic, n in rows or ():
@@ -147,16 +153,16 @@ def _today_counts(db_path, today) -> dict:
 
 def _last_at(db_path) -> float:
     with closing(_con(db_path)) as con, con:
-        con.executescript(DDL)
-        row = con.execute("SELECT MAX(at) FROM self_study").fetchone()
+        life.ensure(con,DDL)
+        row = con.execute("SELECT MAX(at) FROM self_study WHERE scene_persona=? AND scene_owner=?",life.scope()).fetchone()
     return float(row[0] or 0) if row else 0.0
 
 
 def _recent_topics(db_path, limit=8):
     with closing(_con(db_path)) as con, con:
-        con.executescript(DDL)
+        life.ensure(con,DDL)
         rows = con.execute(
-            "SELECT topic FROM self_study ORDER BY id DESC LIMIT ?", (limit,)
+            "SELECT topic FROM self_study WHERE scene_persona=? AND scene_owner=? ORDER BY id DESC LIMIT ?", (*life.scope(),limit,)
         ).fetchall()
     return {str(r[0]) for r in rows}
 
@@ -191,7 +197,7 @@ def _pick_topic(db_path, now_ts):
     （之前拿她的原话直接去搜，搜回来一整篇不相关的新闻）。
     """
     with closing(_con(db_path)) as con, con:
-        con.executescript(DDL)
+        life.ensure(con,DDL)
         rows = con.execute(
             "SELECT tags FROM memories WHERE status='active' "
             "AND category NOT IN ('底线','约定') ORDER BY id DESC LIMIT 60"
@@ -296,7 +302,7 @@ def _llm_json(prompt: str, timeout: float = 30.0):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        raw = data["choices"][0]["message"]["content"]
+        raw = life.meter("自主学习",prompt,data)
         match = re.search(r"\{.*\}", raw, re.S)
         if not match:
             return {}
@@ -341,9 +347,9 @@ def _repeat_of(query, counts, limit=2):
 def _fatigue_words(db_path, look_back=40, limit=3):
     """这几天她反复在看的那些东西。看腻了该换，但以前没人提醒过她。"""
     with closing(_con(db_path)) as con, con:
-        con.executescript(DDL)
+        life.ensure(con,DDL)
         rows = con.execute(
-            "SELECT topic FROM self_study ORDER BY at DESC LIMIT ?", (int(look_back),)
+            "SELECT topic FROM self_study WHERE scene_persona=? AND scene_owner=? ORDER BY at DESC LIMIT ?", (*life.scope(),int(look_back),)
         ).fetchall()
     topics = [str(r[0] or "").strip() for r in rows if str(r[0] or "").strip()]
     if len(topics) < 6:
@@ -373,7 +379,7 @@ def _revive_topics(db_path, now_ts, quiet_days=3, limit=2):
     看不看由她自己定。
     """
     with closing(_con(db_path)) as con, con:
-        con.executescript(DDL)
+        life.ensure(con,DDL)
         rows = con.execute(
             "SELECT topic, note, last_at FROM interests WHERE status='dropped' "
             "AND (? - last_at) >= ? ORDER BY last_at ASC LIMIT ?",
@@ -505,6 +511,7 @@ def _ask_plan(
         seen_text,
         bored_text,
     )
+    prompt += life.next_reading(store.db_path, (item.get("topic") for item in own_now), now_ts)
     plan = _llm_json(prompt)
     want = bool(plan.get("want"))
     query = str(plan.get("query") or "").strip()[:24]
@@ -557,6 +564,9 @@ async def tick(store, now_ts):
     awake, energy_value = _awake(now_ts)
     if not awake or energy_value < float(cfg.get("min_energy") or 0):
         return None
+    who = life.scope()
+    if not all(who):
+        return None
     today = _today(now_ts)
     gap = max(60.0, float(cfg.get("min_gap_minutes") or 30) * 60.0)
     if now_ts - max(_last_at(db_path), _last_try()) < gap:
@@ -574,7 +584,9 @@ async def tick(store, now_ts):
     except Exception:
         pass
     own = _interests.open_topics(db_path, 6)
-    seen = _interests.day_summary(db_path, now_ts, 3)
+    midnight = datetime.datetime.combine(life.day_at(now_ts),datetime.time(),life.TZ).timestamp()
+    seen = [dict(topic=row[2],line=row[3],at=row[0]) for row in
+            life.rows(db_path,midnight,now_ts,who=who,include_free=False)[:3]]
 
     counts = _today_counts(db_path, today)
     # 想法的来源不能只有「搜索记录表」：把最近她脑子里冒出过的东西、
@@ -589,8 +601,8 @@ async def tick(store, now_ts):
             _studied = [
                 str(r[0] or "")
                 for r in con.execute(
-                    "SELECT topic FROM self_study WHERE at >= ? ORDER BY at DESC LIMIT 300",
-                    (float(now_ts) - 30 * 86400,),
+                    "SELECT topic FROM self_study WHERE scene_persona=? AND scene_owner=? AND at >= ? ORDER BY at DESC LIMIT 300",
+                    (*life.scope(),float(now_ts) - 30 * 86400,),
                 ).fetchall()
             ]
         for _item in own:
@@ -651,8 +663,8 @@ async def tick(store, now_ts):
     try:
         with closing(_con(db_path)) as con:
             _rows = con.execute(
-                "SELECT topic FROM self_study WHERE at >= ? ORDER BY at DESC LIMIT 60",
-                (float(now_ts) - 3 * 86400,),
+                "SELECT topic FROM self_study WHERE scene_persona=? AND scene_owner=? AND at >= ? ORDER BY at DESC LIMIT 60",
+                (*life.scope(),float(now_ts) - 3 * 86400,),
             ).fetchall()
         for (_old,) in _rows:
             if _same_thing(str(topic), str(_old or "")):
@@ -710,8 +722,7 @@ async def tick(store, now_ts):
             pass
         return None
 
-    mark_seen(db_path, topic, [str(i.get("url") or "") for i in _fresh[:5]], now_ts)
-    items = _fresh + [i for i in items if i not in _fresh]
+    items = _fresh[:3]
 
     said = await asyncio.to_thread(_say_in_own_words, topic, items)
     line = str(said.get("say") or "").strip()
@@ -721,23 +732,11 @@ async def tick(store, now_ts):
         _log(log)
         return None
 
-    url = str(items[0].get("url") or "")[:200]
-    with closing(_con(db_path)) as con, con:
-        con.executescript(DDL)
-        # 同一个网址 10 分钟内只记一次：两个入口同时开工时不重复
-        dup = con.execute(
-            "SELECT 1 FROM self_study WHERE url=? AND at > ? LIMIT 1",
-            (url, float(now_ts) - 600),
-        ).fetchone()
-        if dup:
-            log["tries"].append({"topic": topic, "why": "刚记过同一篇"})
-            _mark_try(now_ts, "duplicate_recent")
-            _log(log)
-            return None
-        con.execute(
-            "INSERT INTO self_study(at,day,topic,line,url) VALUES(?,?,?,?,?)",
-            (float(now_ts), today, topic, line, url),
-        )
+    url = str(items[0].get("url") or "")[:300]
+    if not await asyncio.to_thread(life.record, db_path, DDL, who, now_ts, topic, line, url, "study"):
+        _mark_try(now_ts,"duplicate_or_changed")
+        return None
+    await asyncio.to_thread(mark_seen, db_path, topic, [i.get("url") for i in items], now_ts)
     # 这件事要变成她自己的记忆：以后聊到"你让我看的那件事"，
     # 她是"想起来了"，不是凭空编一句"记着呢没空"。
     try:
@@ -802,6 +801,10 @@ def _seen_ddl(con):
     )
 
 
+def _seen_key(topic):
+    return json.dumps([*life.scope(),str(topic)[:40]],ensure_ascii=False)
+
+
 def seen_urls(db_path: str, topic: str) -> set:
     """这个话题此前看过哪些网页。"""
     if not db_path or not topic:
@@ -810,7 +813,7 @@ def seen_urls(db_path: str, topic: str) -> set:
         with closing(_con(db_path)) as con, con:
             _seen_ddl(con)
             rows = con.execute(
-                "SELECT url FROM study_seen WHERE topic=?", (str(topic)[:40],)
+                "SELECT url FROM study_seen WHERE topic=?", (_seen_key(topic),)
             ).fetchall()
         return {str(r[0] or "") for r in rows}
     except Exception:
@@ -831,7 +834,7 @@ def mark_seen(db_path: str, topic: str, urls, now_ts=None) -> None:
                     continue
                 con.execute(
                     "INSERT OR IGNORE INTO study_seen(topic,url,at) VALUES(?,?,?)",
-                    (str(topic)[:40], text, now),
+                    (_seen_key(topic), text, now),
                 )
     except Exception:
         pass
@@ -843,9 +846,9 @@ def last_studied(db_path: str, topic: str) -> float:
         return 0.0
     try:
         with closing(_con(db_path)) as con, con:
-            con.executescript(DDL)
+            life.ensure(con,DDL)
             row = con.execute(
-                "SELECT MAX(at) FROM self_study WHERE topic=?", (str(topic)[:40],)
+                "SELECT MAX(at) FROM self_study WHERE scene_persona=? AND scene_owner=? AND topic=?", (*life.scope(),str(topic)[:40],)
             ).fetchone()
         return float(row[0] or 0) if row else 0.0
     except Exception:
@@ -907,6 +910,7 @@ def record_own_lookup(
     url: str = "",
     now_ts: float | None = None,
     new_info: bool = True,
+    *, who=None, origin="chat",
 ) -> bool:
     """她自己查完一件事：表格 + 兴趣 + 记忆，一次落全。
 
@@ -918,27 +922,15 @@ def record_own_lookup(
         return False
     now = float(now_ts or time.time())
     db_path = str(getattr(store, "db_path", "") or "")
-    ok = False
-
-    # 1) 记进"她自己查过什么"那张表（月度/近况都读这张）
+    if not db_path:
+        return False
+    try:
+        ok = life.record(db_path, DDL, who or life.scope(), now, topic, body, url, origin)
+    except sqlite3.Error:
+        return False
+    if not ok:
+        return False
     if db_path:
-        try:
-            with closing(_con(db_path)) as con, con:
-                con.executescript(DDL)
-                con.execute(
-                    "INSERT INTO self_study(at,day,topic,line,url) VALUES(?,?,?,?,?)",
-                    (
-                        now,
-                        datetime.date.fromtimestamp(now).isoformat(),
-                        topic[:40],
-                        body[:200],
-                        str(url or "")[:200],
-                    ),
-                )
-            ok = True
-        except Exception:
-            pass
-
         # 2) 兴趣跟着长：她自己查的，记 +0.4
         try:
             try:
@@ -971,8 +963,8 @@ def pending_asked(db_path: str, now_ts: float) -> list:
             studied = [
                 str(r[0])
                 for r in con.execute(
-                    "SELECT topic FROM self_study WHERE at >= ? LIMIT 200",
-                    (float(now_ts) - 30 * 86400,),
+                    "SELECT topic FROM self_study WHERE scene_persona=? AND scene_owner=? AND at >= ? LIMIT 200",
+                    (*life.scope(),float(now_ts) - 30 * 86400,),
                 ).fetchall()
             ]
         out = []
@@ -1004,8 +996,8 @@ def context_unit(db_path: str, now_ts: float) -> dict | None:
     try:
         with closing(_con(db_path)) as con:
             rows = con.execute(
-                "SELECT topic, line FROM self_study WHERE at >= ? ORDER BY at DESC LIMIT 8",
-                (float(now_ts) - 30 * 86400,),
+                "SELECT topic, line FROM self_study WHERE scene_persona=? AND scene_owner=? AND at >= ? ORDER BY at DESC LIMIT 8",
+                (*life.scope(),float(now_ts) - 30 * 86400,),
             ).fetchall()
     except sqlite3.Error:
         rows = []
@@ -1058,7 +1050,7 @@ def _seed_lines(db_path, limit=5):
         out.append(str(text))
     if len(out) < limit:
         with closing(_con(db_path)) as con, con:
-            con.executescript(DDL)
+            life.ensure(con,DDL)
             try:
                 rows = con.execute(
                     "SELECT text FROM diary ORDER BY id DESC LIMIT 10"
@@ -1074,7 +1066,7 @@ def _seed_lines(db_path, limit=5):
                 break
     if len(out) < limit:
         with closing(_con(db_path)) as con, con:
-            con.executescript(DDL)
+            life.ensure(con,DDL)
             try:
                 rows = con.execute(
                     "SELECT text FROM free_activity ORDER BY id DESC LIMIT 6"
@@ -1092,7 +1084,7 @@ def _seed_lines(db_path, limit=5):
         # 还不够就用她自己记过的标签：短词，适合当"想到点什么"的引子，
         # 也不会把整段私事带进搜索词。
         with closing(_con(db_path)) as con, con:
-            con.executescript(DDL)
+            life.ensure(con,DDL)
             try:
                 rows = con.execute(
                     "SELECT tags FROM memories WHERE status='active' "
@@ -1190,7 +1182,7 @@ def _ask_query(memories):
     try:
         with urllib.request.urlopen(req, timeout=25) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        raw = data["choices"][0]["message"]["content"]
+        raw = life.meter("自主学习",prompt,data)
         match = re.search(r"\{.*\}", raw, re.S)
         if not match:
             return ""
@@ -1217,80 +1209,5 @@ def asked(text) -> bool:
 
 
 def unit_for(store, text, now_ts):
-    """她今天自己做过的事：常驻一小段，不再看主人怎么问。
-
-    以前这里要求"用户说到特定词"才注入，结果这个单元上线到现在一次都没触发过
-    （注入追踪里最近 40 次请求出现 0 次）。于是他问「你今天无聊的时候有没有自己
-    上网学东西」，她手上一条材料都没有，就顺着编了三件——水晶龙、矿石、章鱼心脏。
-
-    改成每天常驻：只列**今天**真做过的（自己查的题 + 自由活动），最多 3 条。
-    字数在 200 以内，跟"昨天"那种材料一个量级。
-    """
-    db_path = str(getattr(store, "db_path", "") or "")
-    if not db_path:
-        return None
-    day = datetime.datetime.fromtimestamp(float(now_ts)).strftime("%Y-%m-%d")
-    rows = []
-    try:
-        with closing(_con(db_path)) as con:
-            con.executescript(DDL)
-            for row in con.execute(
-                "SELECT topic, line, at FROM self_study WHERE day=? "
-                "ORDER BY at DESC LIMIT 4",
-                (day,),
-            ):
-                rows.append(
-                    {
-                        "topic": str(row["topic"]),
-                        "line": str(row["line"]),
-                        "at": row["at"],
-                    }
-                )
-            # "翻旧账 / 重读旧日记 / 记今天一件事"也算她自己做的事
-            try:
-                for row in con.execute(
-                    "SELECT kind, text, at FROM free_activity WHERE day=? "
-                    "ORDER BY at DESC LIMIT 2",
-                    (day,),
-                ):
-                    rows.append(
-                        {
-                            "topic": str(row["kind"]),
-                            "line": str(row["text"]),
-                            "at": row["at"],
-                        }
-                    )
-            except sqlite3.Error:
-                pass
-    except sqlite3.Error:
-        return None
-
-    rows.sort(key=lambda r: float(r["at"]), reverse=True)
-    rows = rows[:3]
-
-    if not rows:
-        return {
-            "kind": "self",
-            "id": "self2:none",
-            "text": "【我今天自己做的事】\n今天还没自己查过什么，也没翻过旧账。"
-            "被问到就照实说今天没做什么，别编。",
-        }
-
-    acts = ("翻旧账", "重读旧日记", "记今天一件事")
-    lines = []
-    for row in rows:
-        clock = datetime.datetime.fromtimestamp(float(row["at"])).strftime("%H:%M")
-        topic = str(row["topic"])
-        body = str(row["line"]).split("\n")[0][:80]
-        if topic in acts:
-            lines.append("· %s %s：%s" % (clock, topic, body))
-        else:
-            lines.append("· %s 自己查了「%s」：%s" % (clock, topic, body))
-    return {
-        "kind": "self",
-        "id": "self2:today",
-        "text": "【我今天自己做的事（就这些，真做过的）】\n"
-        + "\n".join(lines)
-        + "\n被问到今天做了什么、学了什么，只能从上面这几件里挑；"
-        "上面没写的，就是没做过，不许补充细节。",
-    }
+    """Only today's completed, scoped actions are eligible for proactive contact."""
+    return life.activity(getattr(store,"db_path",""), now_ts, proactive=True)

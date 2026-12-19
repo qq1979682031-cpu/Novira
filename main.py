@@ -2357,6 +2357,7 @@ class XiaopMemory(Star):
                     "若对方在说一件已知事情的后续，查询沿用前文可确认的具体事件与对象，区分计划、进展、结果和纠正；同类经历没有依据时分开。询问你做过的事要选择self。"
                     "角色确实想联想到有关旧事也可以查询。只有消解省略和指代才借必要前文，不拼进上一句无关话题，不补造查询答案。"
                     "material_focus为材料类型数组：本轮最需要哪类材料，只从memory（旧事或个人习惯偏好）、self（自己近日真实活动）、daynote（近期日记）、profile（人物印象）、commitment（约定进度）、affect（角色本人情绪的来源，单纯倾诉对方自己的感受不用选）中选，没有明确需要就为空数组。角色确实想主动谈自己的活动也可以选self。"
+                    "选择self时，activity_period填today、yesterday或recent，activity_topic只填要追问的具体查阅主题（可承接前文），泛问近况留空。想做与做过分开。"
                     "exchange按前文和这句在两人之间起的作用选一项：settled（应答、接梗、亲近，话已接上），sharing（分享或倾诉），open（真有问题或需要帮忙），repair（纠正或指出误解），task（纯操作、计算或技术事务）。以尚待回应的实际问题为准，包括请你选择；提及功能不等于要求操作。answered布尔值表示对方已经回答了你前面的问题或邀约（含用自己的感受作答），没有前文依据为false。不写回复。"
                     "expression_context只表示当前互动的性质：casual（日常随口、应声、玩笑或亲近）、praise（正在夸赞角色）、support（在表达感受、希望被听见）、other（询问事实、认真求助、讨论要求或其他）。结合前文、否定和转述判断，不按出现的词分类；同一句既表达感受又明确求助时以实际求助为准。这个字段只供已有表达经验选材，不规定回复长短或台词。"
                     + "expression_reference选一类适合本轮的表达教学参考，填写类别名，不合适就填空串。按已经理解的前后关系和实际需要选择，不按词语触发，不把亲近中的应答误作新的事实问题。类别："
@@ -2449,6 +2450,8 @@ class XiaopMemory(Star):
             ):
                 understanding_state["retrieval"] = {
                     "query": query.strip(),
+                    "activity_period": data.get("activity_period") if data.get("activity_period") in ("today","yesterday") else "recent",
+                    "activity_topic": data["activity_topic"].strip()[:40] if isinstance(data.get("activity_topic"),str) else "",
                     "group_origin": data.get("recall_origin") == "group",
                     "text_sha": digest,
                     "focus_complete": isinstance(material_focus, list)
@@ -4577,7 +4580,7 @@ class XiaopMemory(Star):
                 opener + avoid + recent_block + action_block + "要求：\n"
                 "1. 第一人称、口语，像突然想到什么就说一句，60 字以内\n"
                 "2. 不许客套，不许「在吗」「有什么可以帮你」\n"
-                "3. 不许编造具体的事，不点没发生过的细节；说「刚做了 / 正在做」只能来自上面的【今天自己做的事】清单，清单里没写的就不说\n"
+                "3. 不许编造具体的事，不点没发生过的细节；当天活动按【我的活动记录】核对时间，查过不等于正在做，不要重复分享刚说过的事\n"
                 "4. 只输出这句话本身，不要引号，不要解释\n"
                 "5. 先看最近聊天；已经聊过、刚一起吃过的、已经问过的事不要再问一遍，尤其不要再问刚回答过的「吃了没」\n"
                 "6. 别每次都拿海、水、浪、鱼、鲸鱼打比方——这些词最近用得太多了。"
@@ -9177,41 +9180,6 @@ class XiaopMemory(Star):
             except Exception:
                 pass
 
-            # 她刚才自己查过东西：把她自己说的那句话记成她的记忆。
-            # 同时记进"她查过什么"那张表和兴趣里——用她自己的原话。
-            try:
-                _lookup = getattr(self, "_pending_lookup", None)
-                if _lookup:
-                    self._pending_lookup = None
-                    _query = str(_lookup.get("query") or "").strip()
-                    _url = str(_lookup.get("url") or "")
-                    _body = str(result.get("text") or "").strip()
-                    if _query and _body:
-                        _sent = [
-                            s.strip()
-                            for s in re.split(r"(?<=[。！？!?~～\n])", _body)
-                            if s.strip()
-                        ]
-                        _pick = next(
-                            (s for s in _sent if any(w in s for w in _query[:6])),
-                            _sent[0] if _sent else "",
-                        )
-                        from . import self_study as _own_study
-
-                        await asyncio.to_thread(
-                            _own_study.record_own_lookup,
-                            self.store,
-                            _query,
-                            _pick[:200],
-                            _url,
-                        )
-                        logger.info(
-                            "[novira] 她自己查的这件事已记下：%s" % _query[:20]
-                        )
-            except Exception as exc:  # noqa: BLE001
-                logger.debug(
-                    f"[novira] own lookup memory failed: {type(exc).__name__}"
-                )
             # 她回了话：把"连续没回"的计数归零，下次睡着才重新开始算
             try:
                 from . import sleep_cycle as _sl_reply
@@ -9994,26 +9962,29 @@ class XiaopMemory(Star):
             from . import self_study as _sl  # type: ignore[no-redef]
             from . import websearch as _ws  # type: ignore[no-redef]
         try:
+            from . import life_events
+            lookup_scope = life_events.scope()
             items = await _ws.search(body, count=4)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"[novira] look_up failed: {type(exc).__name__}")
             return "这次没查到，网那边没给东西。"
         if not items:
             return "没搜到相关的东西。"
-        # 记下"她刚查过这件事"，等她回完话再用她自己的话写进记忆
-        try:
-            self._pending_lookup = {
-                "query": body,
-                "url": str(items[0].get("url") or "")[:200],
-            }
-        except Exception:
-            pass
+        # Bind a successful result to this request, even if other conversations finish first.
         lines = []
         for one in items[:4]:
             title = str(one.get("title") or "").strip()
             snippet = str(one.get("content") or one.get("snippet") or "").strip()
             if title or snippet:
                 lines.append("- %s：%s" % (title[:40], snippet[:120]))
+        if lines:
+            first = next(one for one in items[:4] if str(one.get("title") or "").strip()
+                         or str(one.get("content") or one.get("snippet") or "").strip())
+            try:
+                await asyncio.to_thread(_sl.record_own_lookup,self.store,body,lines[0][2:],
+                                        str(first.get("url") or ""),who=lookup_scope)
+            except Exception as exc:
+                logger.warning("[novira] Lookup recording failed: %s", type(exc).__name__)
         return "\n".join(lines) or "没搜到能看的内容。"
 
     async def search_chat_archive(self, event, query: str) -> str:

@@ -13,6 +13,12 @@ MIN_AGE_DAYS = 20
 AGE_LADDER = (20, 10, 5)
 
 
+if __package__:
+    from . import life_events as life
+else:
+    import life_events as life
+
+
 def _short(text, limit=90):
     value = re.sub(r"\s+", "", str(text or ""))
     return value[:limit]
@@ -24,8 +30,8 @@ def already_today(db, today):
         try:
             return bool(
                 con.execute(
-                    "SELECT 1 FROM free_activity WHERE day=? LIMIT 1",
-                    (today,),
+                    "SELECT 1 FROM free_activity WHERE day=? AND scene_persona=? AND scene_owner=? LIMIT 1",
+                    (today, *life.scope()),
                 ).fetchone()
             )
         except sqlite3.Error:
@@ -121,7 +127,7 @@ def touch(store, now_ts):
     db = str(getattr(store, "db_path", "") or "")
     if not db:
         return None
-    day = datetime.datetime.fromtimestamp(now_ts)
+    day = life.day_at(now_ts)
     today = day.strftime("%Y-%m-%d")
     if already_today(db, today):
         return None
@@ -160,11 +166,10 @@ def touch(store, now_ts):
 
 def _remember(db, now_ts, mode, text):
     """把这次做的事记进活动表，不碰日记。"""
-    try:
-        from . import identity_who
-    except ImportError:
-        import identity_who
-    persona = identity_who.persona_id()
+    persona, owner = life.scope()
+    if not persona or not owner:
+        return None
+    day = life.day_at(now_ts).isoformat()
     label = {0: "翻旧账", 1: "重读旧日记"}.get(mode, "记今天一件事")
     try:
         row = sqlite3.connect(db, timeout=10)
@@ -175,22 +180,19 @@ def _remember(db, now_ts, mode, text):
                     "id INTEGER PRIMARY KEY, at REAL NOT NULL, day TEXT NOT NULL, "
                     "kind TEXT NOT NULL, text TEXT NOT NULL)"
                 )
-                if not any(
-                    col[1] == "scene_persona"
-                    for col in row.execute("PRAGMA table_info(free_activity)")
-                ):
-                    row.execute(
-                        "ALTER TABLE free_activity ADD COLUMN scene_persona TEXT"
-                    )
+                row.execute("BEGIN IMMEDIATE")
+                cols = {c[1] for c in row.execute("PRAGMA table_info(free_activity)")}
+                for name in ("scene_persona", "scene_owner"):
+                    if name not in cols:
+                        row.execute(f"ALTER TABLE free_activity ADD COLUMN {name} TEXT")
+                if row.execute(
+                    "SELECT 1 FROM free_activity WHERE day=? AND scene_persona=? AND scene_owner=?",
+                    (day, persona, owner),
+                ).fetchone():
+                    return None
                 row.execute(
-                    "INSERT INTO free_activity(at,day,kind,text,scene_persona) VALUES(?,?,?,?,?)",
-                    (
-                        float(now_ts),
-                        datetime.datetime.fromtimestamp(now_ts).strftime("%Y-%m-%d"),
-                        label,
-                        str(text),
-                        persona,
-                    ),
+                    "INSERT INTO free_activity(at,day,kind,text,scene_persona,scene_owner) VALUES(?,?,?,?,?,?)",
+                    (float(now_ts), day, label, str(text), persona, owner),
                 )
                 cur = row.execute("SELECT last_insert_rowid()")
                 return int(cur.fetchone()[0])
