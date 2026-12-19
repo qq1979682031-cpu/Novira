@@ -1085,6 +1085,79 @@ class Replays(unittest.IsolatedAsyncioTestCase):
         self.assertIn(facts[0], final)
         self.assertNotIn("旧推测", final)
 
+    def test_voice_preference_source_scope_and_order(self):
+        from test_novira.reply import voice_choice as vc
+
+        db = self.store.db_path
+        scope = vc.scope_for("qq", "12", "moon")
+        self.assertFalse(vc.load(db, scope))
+        before = {"role": "user", "session_kind": "private", "sender_id": "12",
+                  "platform": "qq", "original_text": "多给我发语音嘛"}
+        for change in [{"sender_id": "13"}, {"platform": "web"}, {"session_kind": "group"}]:
+            previous = vc.prepare("", [dict(before, **change)], 12, owner="12", platform="qq")
+            self.assertFalse(previous["previous"])
+        self.assertTrue(vc.prepare("", [before], 12, owner="12", platform="qq")["previous"])
+        quote = "平时能不能多说给我听？"
+        first = vc.prepare("", [{"role": "user", "text": quote}], 12)
+        change = {"delivery": "voice", "voice_pref": "more", "voice_quote": quote}
+        self.assertEqual(vc.resolve(first, change, "回来啦"), ("voice", "more", "more"))
+        for bad in ["assistant", "system"]:
+            ctx = vc.prepare("", [{"role": bad, "text": quote}], 12)
+            self.assertFalse(vc.resolve(ctx, change, "回来啦")[2])
+        vc.save(db, scope, "more", 20)
+        self.assertEqual(vc.load(db, scope), "more")
+        for other in [("qq", "56", "moon"), ("web", "12", "moon"), ("qq", "12", "sun")]:
+            self.assertFalse(vc.load(db, vc.scope_for(*other)))
+        ctx = vc.prepare("more", [], 35)
+        self.assertEqual(vc.resolve(ctx, {"delivery": "text"}, "这次打字"), ("text", "more", ""))
+        reset = {"delivery": "auto", "voice_pref": "reset", "voice_quote": "随你"}
+        self.assertEqual(vc.resolve(ctx, reset, "以后随你")[2], "reset")
+        vc.save(db, scope, "reset", 36)
+        vc.save(db, scope, "more", 25)
+        ctx = vc.prepare(vc.load(db, scope), [{"role": "user", "text": quote}], 37)
+        self.assertFalse(vc.resolve(ctx, change, "回来啦")[2])
+        self.assertEqual(ctx["pref"], "reset")
+
+    def test_voice_current_turn_and_private_prompt(self):
+        from test_novira.reply import voice_choice as vc
+
+        recent = [{"role": "assistant", "voice": True, "at": 100}]
+        ctx = vc.prepare("off", recent, 220)
+        self.assertIn("2分钟", vc.instruction(ctx))
+        self.assertEqual(vc.resolve(ctx, {"delivery": "voice"}, "嗨")[0], "text")
+        once = {"delivery": "request", "request_quote": "这次念给我听"}
+        self.assertEqual(vc.resolve(ctx, once, "这次念给我听"), ("voice", "off", ""))
+        self.assertEqual(vc.resolve(ctx, once, "你好")[0], "text")
+        unit = vc.unit(ctx, "voice", "more")
+        self.assertEqual(vc.material([unit], True), unit)
+        self.assertFalse(vc.material([unit], False))
+        self.assertFalse(vc.material([], True))
+
+    async def test_voice_confirmed_once_or_intact_text(self):
+        from test_novira.reply import voice_choice as vc
+
+        event = Obj(message_obj=Obj(message_id="m"))
+        attempts = []
+
+        async def send(e, body):
+            attempts.append(body)
+            if body == "成功":
+                e._nebula_voice_delivery = "m"
+                e._nebula_voice_delivery_text = body
+
+        for body in ["失败", "太长" * 60, "https://example.invalid", "成功"]:
+            result = {"text": body, "bubbles": [{"text": body}]}
+            receipts = {}
+            ok = await vc.deliver(send, event, result, receipts, 60)
+            if body == "成功":
+                self.assertTrue(ok and receipts["voice"] and result["delivered_without_text"])
+                self.assertEqual(result["bubbles"], [])
+                await vc.deliver(send, event, result, receipts, 60)
+            else:
+                self.assertFalse(ok or receipts)
+                self.assertEqual(result["bubbles"][0]["text"], body)
+        self.assertEqual(attempts, ["失败", "成功"])
+
     def test_logger_preflight(self):
         import runpy
 

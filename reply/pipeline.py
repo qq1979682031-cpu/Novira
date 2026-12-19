@@ -2254,6 +2254,13 @@ async def reply(
                 *_reply_request["contexts"],
                 {"role": "user", "content": _reply_request["prompt"]},
             ]
+    # Delivery guidance is a current action choice, independent of recall budgets.
+    from . import voice_choice
+    _voice = voice_choice.material(
+        extra_units, kind == "private" and (understanding or {}).get("owner_private") is True
+    )
+    _voice_note = "\n\n" + _voice["text"] if _voice else ""
+    messages[0]["content"] += _voice_note
     mood_material = "\n".join(
         u["text"]
         for u in kept_units
@@ -2341,7 +2348,9 @@ async def reply(
             "session_id": str(session_id),
             "message_id": str((event_meta or {}).get("message_id") or ""),
             "chars": int(sum(len(str(m.get("content") or "")) for m in messages) or 0),
-            "kept": [{"kind": u.get("kind"), "id": u.get("id")} for u in kept_units],
+            "voice_expected": bool(kind == "private" and (understanding or {}).get("voice_context")),
+            "kept": [{"kind": u.get("kind"), "id": u.get("id")} for u in kept_units]
+            + ([{"kind": "voice", "id": _voice["id"]}] if _voice and _voice_note in messages[0]["content"] else []),
             "dropped": [
                 {"kind": d.get("kind"), "id": d.get("id"), "reason": d.get("reason")}
                 for d in dropped_info
@@ -2427,7 +2436,8 @@ async def reply(
                 _rules_chars = len(_rules_text) + (_reply_job or {}).get("delivery_chars", 0) + (
                     len(_wording_constraints) + 2 if _wording_constraints else 0
                 )
-                parts["rules"] = min(total, max(0, _rules_chars))
+                _voice_chars = len(_voice_note) if _voice_note in messages[0]["content"] else 0
+                parts["rules"] = min(total, max(0, _rules_chars + _voice_chars))
                 parts["other"] = max(0, total - sum(parts.values()))
                 # Record measured additions without changing the request text.
                 _source_persona = shadow._localize(shadow._profile_persona())
@@ -2437,6 +2447,7 @@ async def reply(
                     else 0
                 )
                 _additions = [
+                    {"key": "voice", "label": "语音与文字选择", "chars": _voice_chars},
                     {"key": "expression_delivery", "label": "当轮表达与语气",
                      "chars": (_reply_job or {}).get("delivery_chars", 0)},
                     {"key": "scene", "label": "场景与身份说明", "chars": _scene_chars},

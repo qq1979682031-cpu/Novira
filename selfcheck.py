@@ -210,6 +210,12 @@ def check_assembly() -> dict:
         if isinstance(r, dict) and isinstance(r.get("kept"), list) and r.get("stage")
     ]
     rows = rows[-TRACE_WINDOW:]
+    for row in reversed(rows):
+        if row.get("voice_expected"):
+            if not any(isinstance(u, dict) and u.get("id") == "voice:awareness" for u in row["kept"]):
+                return {"name": "真的进了提示词", "state": "fail",
+                        "detail": "最近一次需要的语音提示没有送进回复。", "hint": "检查语音提示与回复材料。"}
+            break
     kinds = {}
     newest = 0.0
     for row in rows:

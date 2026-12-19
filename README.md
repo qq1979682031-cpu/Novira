@@ -12,7 +12,7 @@
 
 支持 AstrBot 4.29.x / 4.30.x，通过 aiocqhttp（QQ）接入。
 
-当前版本：**v1.8.2**
+当前版本：**v1.8.3**
 
 ## 插件市场简介
 
@@ -39,9 +39,10 @@
 
 使用说明、安装步骤和更新日志见仓库 README 与 CHANGELOG；问题可以通过 GitHub Issues 或 QQ 群 1087886032 反馈。
 
-## 这次更新（v1.8.2）
+## 这次更新（v1.8.3）
 
-- 修复概览对话统计的日志兼容问题，发布前自动检查日志来源。
+- 私聊里说想多听或少听语音，她会记住。临时想打字、需要复制内容时，仍会用文字。
+- 语音合成失败会保留完整文字回复，聊天材料明细和自检也会显示语音提示的使用情况。
 
 ## 发布前检查
 
@@ -50,7 +51,7 @@
 ~~~sh
 python -B tests/test_scenes.py
 python -B tools/cloud_preflight.py
-python -B tools/cloud_preflight.py ../novira_v1.8.2.zip
+python -B tools/cloud_preflight.py ../novira_v1.8.3.zip
 ~~~
 
 预检会查找已知的同步网络调用链、违规日志导入、可疑数据路径、版本不一致和误打包的运行文件。动态调用等情况可能漏检，最终以 AstrBot Cloud 审核为准。
@@ -267,6 +268,11 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 作者：李予一
 
 ## 更新日志
+
+### v1.8.3（2026-12-20）
+
+- 私聊里说想多听或少听语音，她会记住。临时想打字、需要复制内容时，仍会用文字。
+- 语音合成失败会保留完整文字回复，聊天材料明细和自检也会显示语音提示的使用情况。
 
 ### v1.8.2（2026-12-19）
 

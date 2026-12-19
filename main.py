@@ -2301,6 +2301,9 @@ class XiaopMemory(Star):
                         "不要先策划违规说法，再交给正文换词。例子、引用讨论和解除限制按原意区别。\n"
                         + str(preference_unit.get("text") or "")
                     )
+            voice_context = (understanding_state or {}).get("voice_context")
+            from .reply import voice_choice
+
             closing_instruction = ""
             if isinstance(understanding_state, dict) and understanding_state.get("closing_eligible"):
                 from .reply.closing_judge import INSTRUCTION
@@ -2331,6 +2334,7 @@ class XiaopMemory(Star):
                     "feelings_asked仅本人此刻明确问你的内心感受或想法才为true，feelings_question逐字引用发问片段，否则false和空串。"
                     "区分否定、假设、引述、询问意见或是否理解、讨论说法与真正问感受。"
                     + closing_instruction
+                    + voice_choice.instruction(voice_context)
                     + "按语义选材，不按称呼、词语或问号触发。recall_origin回忆群内谈话填group，否则any。"
                     "recall_query（≤160字）：要核对或主动联想的具体旧事、本人偏好、经历、关系或约定，含相近主题词及已知年月日。"
                     "按前文补全对象，区分同类事件、计划、进展、结果和纠正，不带无关话题或猜测答案。现场够用就填空串；亲昵地问个人事实也要查。"
@@ -2382,6 +2386,8 @@ class XiaopMemory(Star):
                     )
                 return
             data = json.loads(match.group(0))
+            if voice_context and isinstance(data, dict):
+                understanding_state["voice_decision"] = voice_choice.resolve(voice_context, data, text)
             meaning = str(data.get("understanding") or "").strip()[:200]
             if (
                 isinstance(understanding_state, dict)
@@ -8119,6 +8125,11 @@ class XiaopMemory(Star):
                     "value": float(_energy_state["value"]),
                     "mode": str(_energy_state["mode"]),
                 }
+            from .reply import voice_choice
+
+            _voice_context = None
+            _voice_mode, _voice_pref = "auto", ""
+            _voice_scope = ""
             _understanding_ids = {
                 str(getattr(e.message_obj, "message_id", "") or "")
                 for e in getattr(event, "_xiaop_batch_events", ())
@@ -8146,7 +8157,28 @@ class XiaopMemory(Star):
             except (ImportError, AttributeError):
                 _understanding["closing_eligible"] = False
 
-            # 新回复管线不经过 on_llm_request；在这里补上情绪评估。
+            if is_owner_private and _co.uses(self.config, "voice"):
+                try:
+                    from .identity_who import persona_id as voice_persona
+
+                    _tts = await self.context.get_using_tts_provider_async(umo=event.unified_msg_origin)
+                    if _tts is not None:
+                        _voice_scope = voice_choice.scope_for(
+                            event.get_platform_id(), session_key, voice_persona()
+                        )
+                        _saved = "reset"
+                        if _co.uses(self.config, "learning"):
+                            _saved = await asyncio.to_thread(
+                                voice_choice.load, self.store.db_path, _voice_scope
+                            )
+                        _voice_context = voice_choice.prepare(
+                            _saved, _understanding_turns, _turn_started_at,
+                            owner=session_key, platform=event.get_platform_name(),
+                        )
+                        _understanding["voice_context"] = _voice_context
+                except Exception as exc:
+                    logger.warning("Voice context unavailable: %s", type(exc).__name__)
+
             _understanding_task = None
             try:
                 relation = await asyncio.to_thread(self._persona_relation)
@@ -8408,6 +8440,18 @@ class XiaopMemory(Star):
                         "Turn understanding result unavailable: %s", type(exc).__name__
                     )
 
+            if _voice_context and _co.uses(self.config, "voice"):
+                _voice_mode, _voice_pref, update = _understanding.get("voice_decision") or voice_choice.resolve(
+                    _voice_context, {}, text
+                )
+                if update and _co.uses(self.config, "learning"):
+                    try:
+                        await asyncio.to_thread(
+                            voice_choice.save, self.store.db_path, _voice_scope, update, _turn_started_at
+                        )
+                    except sqlite3.Error as exc:
+                        logger.warning("Voice preference not saved: %s", type(exc).__name__)
+
             if is_owner_private and event_meta:
                 try:
                     from astrbot.core.message.components import Plain
@@ -8533,6 +8577,8 @@ class XiaopMemory(Star):
             # 已确认的相处规则：整条递给她，用不用由她判断。
             # 以前用关键词猜意图再筛，几百次全是 unknown，规则一次都没进过提示词。
             _extra_units = []
+            if _voice_context and _co.uses(self.config, "voice"):
+                _extra_units.append(voice_choice.unit(_voice_context, _voice_mode, _voice_pref))
             _behavior_required = (
                 is_owner_private and getattr(self.behavior, "mode", "off") == "assist"
             )
@@ -8579,12 +8625,6 @@ class XiaopMemory(Star):
                     self.experiences.select, text, str(event.get_sender_id())
                 )
                 _extra_units.extend(self.experiences.units(_notes) or [])
-                try:
-                    _vu = self._voice_awareness_unit(event) if _co.uses(self.config, "voice") else None
-                    if _vu:
-                        _extra_units.append(_vu)
-                except Exception:  # noqa: BLE001
-                    pass
                 if callable(getattr(self.experiences, "adjustments", None)):
                     _adj = await asyncio.to_thread(
                         self.experiences.adjustments,
@@ -8621,7 +8661,6 @@ class XiaopMemory(Star):
                         )
                     mgr = self.context.get_llm_tool_manager()
                     full = mgr.get_full_tool_set()
-                    # 只给她这两个工具：联网查、画图。别的先不给，少即是稳。
                     keep = (
                         "look_up",
                         "search_chat_archive",
@@ -8674,6 +8713,8 @@ class XiaopMemory(Star):
                             keep = tuple(n for n in keep if n not in _co.TOOLS or _co.uses(self.config, _co.TOOLS[n]))
                         tools = _TS()
                         for name in keep:
+                            if name == "speak_aloud" and (not _voice_context or _voice_mode != "auto"):
+                                continue
                             tool = (
                                 full.get_tool(name)
                                 if hasattr(full, "get_tool")
@@ -8776,8 +8817,6 @@ class XiaopMemory(Star):
                 speaker=self._speaker_label(event),
             )
             umo = event.unified_msg_origin
-            # 语音不再由词表触发：她想用声音说就调 speak_aloud 工具，
-            # 想打字就打字。这里是文字分支。
             quote_roll = False
             try:
                 import random as _random
@@ -8944,6 +8983,18 @@ class XiaopMemory(Star):
                     input_chars=len(text),
                     max_bubbles=max(1, int(limit)),
                 )
+            # Use the already checked reply. A confirmed clip owns its own archive entry.
+            if (is_owner_private and _voice_mode == "voice" and _co.uses(self.config, "voice")
+                    and not _media_failures and not _media_state["plan"].get("actions")):
+                from .reply.voice import MAX_CHARS
+
+                try:
+                    await voice_choice.deliver(
+                        self.speak_aloud, event, result, _media_state["receipts"], MAX_CHARS
+                    )
+                except Exception as exc:
+                    logger.warning("Voice unavailable, using original text: %s", type(exc).__name__)
+
             sent_parts = []
             for bubble in result["bubbles"]:
                 await asyncio.sleep(float(bubble.get("delay") or 0.5))
@@ -9636,6 +9687,12 @@ class XiaopMemory(Star):
             text(string): 你要说出口的话，一到两句，别太长。
         """
         try:
+            if not _co.uses(self.config, "voice"):
+                return "语音功能已关闭。"
+            from .reply import voice_choice
+
+            if getattr(event, "_nebula_voice_delivery", None) == voice_choice.key(event):
+                return "这条消息已发过语音，不重复发送。"
             if not event.is_private_chat():
                 return "语音只用在私聊。"
             owner = str(self.config.get("owner_id") or _owner_id())
@@ -9673,9 +9730,7 @@ class XiaopMemory(Star):
             )
             if not delivered:
                 return "语音没有确认送达。"
-            event._nebula_voice_delivery = str(
-                getattr(event.message_obj, "message_id", "") or ""
-            ) or f"event:{id(event)}"
+            event._nebula_voice_delivery = voice_choice.key(event)
             event._nebula_voice_delivery_text = body
             logger.info("[novira] 她自己决定发语音：%s" % body[:30])
             try:
@@ -10804,41 +10859,6 @@ class XiaopMemory(Star):
             return str(self.config.get("breeze_tts_config") or "")
         except Exception:  # noqa: BLE001
             return ""
-
-    def _voice_awareness_unit(self, event) -> dict:
-        """私聊时给她一段"能用声音说"的现场，不规定条数。"""
-        try:
-            if not event.is_private_chat():
-                return {}
-            owner = str(self.config.get("owner_id") or "")
-            if owner and str(event.get_sender_id()) != owner:
-                return {}
-            from . import paths as _p
-
-            last = 0.0
-            try:
-                raw = json.loads(
-                    (pathlib.Path(_p.PLUGIN_DATA_DIR) / "voice_last.json").read_text(
-                        encoding="utf-8"
-                    )
-                )
-                last = float(raw.get("at") or 0)
-            except (OSError, ValueError):
-                last = 0.0
-            gap = ""
-            if last:
-                hours = int((time.time() - last) / 3600)
-                if hours >= 1:
-                    gap = "你上次用语音是 %d 小时前。" % hours
-            text = (
-                "【你现在能发语音】只对他可用。"
-                "短句、语气重、想撒娇、想让他听出你的情绪时，"
-                "说出来可能比打字更像此刻的你；用不用、什么时候用，你自己判断。"
-                + gap
-            )
-            return {"kind": "voice", "id": "voice:awareness", "text": text}
-        except Exception:  # noqa: BLE001
-            return {}
 
     def _first_run_hints(self):
         """第一次启动时告诉他/她：还差什么，去哪里补。只提示，不拦。"""
