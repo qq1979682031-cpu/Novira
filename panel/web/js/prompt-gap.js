@@ -53,6 +53,14 @@
       }
     }
     if(hasRecent&&integer(recent.composition_version)<4)container.append(node('p','prompt-gap-note','上次请求的材料分类记录较早，下次聊天后更新；合计仍取当时记录。'));
+    const receipt=recent.reply_usage;
+    if(hasRecent && receipt?.prompt_tokens>0){
+      const fmt=n=>Number(n).toLocaleString('zh-CN');
+      container.append(node('p','prompt-gap-note prompt-expression-summary',
+        '上次正文回执 · 输入 '+fmt(receipt.prompt_tokens)+' · 输出 '+fmt(receipt.completion_tokens)+' tokens。仅此回执，辅助判断和其他工具轮次另计。'));
+    }else if(hasRecent){
+      container.append(node('p','prompt-gap-note','这次没有可用的正文计数，以下仅比较文本估算。'));
+    }
     const expression=data.expression||{};
     if(expression.available&&integer(expression.chars)>0){
       container.append(node('p','prompt-gap-note prompt-expression-summary',

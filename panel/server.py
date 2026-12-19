@@ -4612,31 +4612,17 @@ def _prompt_profile(preview=None):
         "rules": rules_len,
         "other": 0,
     }
-    total = sum(parts.values()) or 1
+    last = _read_json(os.path.join(PLUGIN_DATA, "last_prompt_composition.json"), {}) or {}
     return {
         "config": cfg,
         "sample_kind": "configuration_preview_estimate",
         "expression": expression,
         "judge_usage": __import__("judge_usage").today(),
-        "last_request": _read_json(
-            os.path.join(PLUGIN_DATA, "last_prompt_composition.json"), {}
-        ),
-        "last_request_tokens": round(
-            (
-                _read_json(
-                    os.path.join(PLUGIN_DATA, "last_prompt_composition.json"), {}
-                ).get("total")
-                or 0
-            )
-            * 0.59
-        ),
+        "last_request": last,
+        "last_request_tokens": round((last.get("total") or 0) * 0.59),
         "parts": parts,
-        "total": total,
-        # 1.3 是拍脑袋的：实测 6844 字 = 4012 token（≈0.59 token/字）。
-        # 估算就是估算，别让它冒充账单。
-        "tokens": round(total * 0.59),
+        **pp.estimate(parts),
         "tokens_source": "estimate",
-        "share": {k: round(v / total * 100, 1) for k, v in parts.items()},
         "labels": {
             "persona": pp.PERSONA_LABEL,
             "affect": pp.AFFECT_LABEL,

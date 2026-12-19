@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import tempfile
 from astrbot.api import logger
 import time
 from datetime import datetime, timedelta, timezone
@@ -60,6 +62,43 @@ def _usage_counts(response):
     return None
 
 
+_composition_lock = threading.Lock()
+
+
+def save_composition(target, sample, response=None):
+    """Attach a receipt only to the matching attempt, even for out-of-order replies."""
+    import os
+
+    if response is not None:
+        counts = _usage_counts(response)
+        if not counts or not counts["prompt_tokens"]:
+            return
+        sample = dict(sample, reply_usage=counts)
+    with _composition_lock:
+        if target.exists():
+            try:
+                latest = json.loads(target.read_text(encoding="utf-8"))
+            except ValueError:
+                latest = {}
+            if not isinstance(latest, dict):
+                latest = {}
+            if response is None:
+                if float(latest.get("at") or 0) > sample["at"]:
+                    return
+            elif latest.get("attempt_id") != sample["attempt_id"]:
+                return
+        elif response is not None:
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+            tmp.write(json.dumps(sample).encode("utf-8"))
+        try:
+            os.replace(tmp.name, target)
+        finally:
+            if os.path.exists(tmp.name):
+                os.unlink(tmp.name)
+
+
 def record(
     kind: str,
     prompt_chars: int,
@@ -94,9 +133,7 @@ def record(
         with LOG.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(row, ensure_ascii=False) + "\n")
     except OSError:
-        logger.warning(
-            "Auxiliary request usage could not be recorded"
-        )
+        logger.warning("Auxiliary request usage could not be recorded")
 
 
 async def measured_chat(provider, kind, **kwargs):
@@ -124,7 +161,9 @@ async def measured_chat(provider, kind, **kwargs):
             else len(json.dumps(content, ensure_ascii=False))
         )
     tools = kwargs.get("func_tool")
-    if tools is not None and callable(getattr(tools, "get_func_desc_openai_style", None)):
+    if tools is not None and callable(
+        getattr(tools, "get_func_desc_openai_style", None)
+    ):
         chars += len(json.dumps(tools.get_func_desc_openai_style(), ensure_ascii=False))
     try:
         response = await provider.text_chat(**kwargs)
@@ -135,13 +174,25 @@ async def measured_chat(provider, kind, **kwargs):
     names = getattr(response, "tools_call_name", None)
     arguments = getattr(response, "tools_call_args", None)
     if names or arguments:
-        output_chars += len(json.dumps({"names": names, "arguments": arguments}, ensure_ascii=False))
+        output_chars += len(
+            json.dumps({"names": names, "arguments": arguments}, ensure_ascii=False)
+        )
     raw = getattr(response, "raw_completion", None)
-    choices = raw.get("choices", []) if isinstance(raw, dict) else getattr(raw, "choices", [])
+    choices = (
+        raw.get("choices", []) if isinstance(raw, dict) else getattr(raw, "choices", [])
+    )
     if choices:
         first = choices[0]
-        message = first.get("message") if isinstance(first, dict) else getattr(first, "message", None)
-        reasoning = message.get("reasoning_content") if isinstance(message, dict) else getattr(message, "reasoning_content", None)
+        message = (
+            first.get("message")
+            if isinstance(first, dict)
+            else getattr(first, "message", None)
+        )
+        reasoning = (
+            message.get("reasoning_content")
+            if isinstance(message, dict)
+            else getattr(message, "reasoning_content", None)
+        )
         output_chars += len(str(reasoning or ""))
     record(
         kind,

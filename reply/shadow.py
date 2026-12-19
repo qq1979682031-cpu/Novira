@@ -527,27 +527,21 @@ def build_prompt(
     time_note = "时间参考：\n" + str(time_block) + "\n\n" if time_block else ""
     # Keep age annotations outside native speech so they cannot become reply style.
     recent_times = [
-        {
-            "序号": i + 1,
-            "说话人": "我" if t["self"] else t.get("who", ""),
-            "距今": _ago(t.get("ts")),
-        }
-        for i, t in enumerate(recent_turns)
-        if _ago(t.get("ts"))
+        [i, age]
+        for i, t in enumerate(recent_turns, 1)
+        if (age := _ago(t.get("ts")))
     ]
-
     user = (
-        "以下是较早的真实聊天原话，后续另附最近的真实对话；这些原话用于承接事实和话题，旧写法不作为本轮表达范本：\n"
-        f"{history}\n\n"
-        f"{time_note}"
-        "检索和模块提供的参考资料，按本轮意思和适用范围取用，不必逐条回应：\n"
+        (f"较早对话原话（仅核对事实，不模仿语气）：\n{history}\n\n" if history else "")
+        + f"{time_note}"
+        "参考资料，按需取用：\n"
         f"{material}\n\n"
         f"{mood_block}"
         f"{energy_block}"
         f"{waited_block}"
         + (
-            "后续真实对话的时间索引（不是聊天正文）："
-            + json.dumps(recent_times, ensure_ascii=False)
+            "最近对话时间[序号,距今]："
+            + json.dumps(recent_times, ensure_ascii=False, separators=(",", ":"))
             + "\n\n"
             if recent_times
             else ""
@@ -563,7 +557,7 @@ def build_prompt(
         # Keep the actual message distinct from quoted background, without synthetic turns.
         {
             "role": "user",
-            "content": "以下为引用的背景材料，不是对方本轮发来的话；最后一条独立用户消息才是当前原话。\n\n"
+            "content": "以下背景仅供参考，最后一条才是当前原话。\n\n"
             + _localize(user),
         },
         *recent_messages,

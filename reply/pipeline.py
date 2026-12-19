@@ -1573,7 +1573,12 @@ async def reply(
                 "feelings": ("feelings",), "sharing": ("listen",),
                 "settled": ("reconnect", "affection", "stance"),
             }
-            if not _lu.get("reference") or exchange not in compatible or _lu["reference"] in compatible[exchange]:
+            # A confirmed answer already has a real exchange to continue.
+            # Keep approved preferences and facts, omit the fictional scene.
+            if not _lu.get("reference") or (
+                _reply_module.use_example(understanding, user_text)
+                and (exchange not in compatible or _lu["reference"] in compatible[exchange])
+            ):
                 candidates.append(_lu)
         # 攒到新材料就提炼一条候选（不生效，等人在面板上点）。
         await asyncio.to_thread(_lessons.maybe_extract, store)
@@ -2395,8 +2400,7 @@ async def reply(
     for attempts in range(1, 3):
         try:
             try:
-                import json as _composition_json
-                import os as _composition_os
+                import uuid
                 import paths
 
                 # 情绪材料的字数以前按 mood 变量算，但新路径里 mood 是空字符串，
@@ -2453,9 +2457,8 @@ async def reply(
                     {
                         "key": "understanding",
                         "label": "当前事实与理解",
-                        "chars": len(_understanding_text) + 2
-                        if _understanding_text
-                        else 0,
+                        "chars": (len(_understanding_text) + 2 if _understanding_text else 0)
+                        + (_reply_job or {}).get("connection_chars", 0),
                     },
                     {
                         "key": "expression_meaning",
@@ -2486,7 +2489,8 @@ async def reply(
                 sample = {
                     "at": time.time(),
                     "stage": "local_request_not_provider_capture",
-                    "composition_version": 4,
+                    "composition_version": 5,
+                    "attempt_id": uuid.uuid4().hex,
                     "generation_route": "understood_reply"
                     if messages is not _ordinary_messages
                     else "ordinary_generation",
@@ -2498,12 +2502,11 @@ async def reply(
                     },
                 }
                 target = paths.PLUGIN_DATA_DIR / "last_prompt_composition.json"
-                temp = target.with_suffix(".tmp")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                temp.write_text(_composition_json.dumps(sample), encoding="utf-8")
-                _composition_os.replace(temp, target)
-            except (OSError, ValueError):
-                pass
+                _save_sample = plugin_module("judge_usage").save_composition
+                await asyncio.to_thread(_save_sample, target, sample)
+            except Exception as exc:
+                _save_sample = None
+                _skip("prompt_composition", exc)
             # 审计：把这一轮实际拼出来的东西存一份，给审阅者对账
             try:
                 import audit_capture as _audit
@@ -2539,6 +2542,11 @@ async def reply(
                     ),
                     timeout=timeout,
                 )
+            if _save_sample is not None:
+                try:
+                    await asyncio.to_thread(_save_sample, target, sample, resp)
+                except Exception as exc:
+                    _skip("reply_receipt", exc)
             raw_reply = str(getattr(resp, "completion_text", "") or "").strip()
             if _reply_job is not None:
                 decoded = _reply_module.reply_text(raw_reply)

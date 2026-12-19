@@ -55,7 +55,7 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
 <link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
 <script defer src="/web/js/nocturne.js?v=20261210nav"></script>
 <link rel="stylesheet" href="/web/css/prompt-gap.css?v=20261206a">
-<script src="/web/js/prompt-gap.js?v=20261207a"></script>
+<script src="/web/js/prompt-gap.js?v=20261219b"></script>
 
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
@@ -175,7 +175,7 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
       $('actualComposition').textContent=Number(actual.total)>0
         ? '上次请求文本：'+actual.total+' 字，约 '+lastTokens+' tokens（估算）'
           +(actual.at?' · '+new Date(Number(actual.at)*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'')
-          +'。仅文本估算，非实际账单。'
+          +'。文本估算不含工具定义。'
         : '尚无聊天请求记录；下次聊天后显示上次请求的文本估算。';
       $('bars').innerHTML = Object.keys(NAMES).map((k) =>
         `<div class="bar-row"><span class="name">${NAMES[k]}</span>`

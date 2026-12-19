@@ -131,73 +131,40 @@ def trim_persona(text: str, mode: str) -> str:
 
 
 def rules_block(mode: str, persona_text: str = "") -> str:
-    """她回话时的硬要求 + 手上有什么工具。
-
-    称呼怎么规定，看人设卡：写着「你」就按那套；别人的人设卡没这些，就别硬套。
-    """
-    _persona = str(persona_text or "")
-    if "你" in _persona:
-        # 名字和称呼都从人设卡取，不写死任何一个词
+    """Preserve tool boundaries and role direction across both verbosity settings."""
+    call_rule = "称呼以当前人设和场合为准，不把对方叫你的称呼反过来叫对方。"
+    if "你" in str(persona_text or ""):
         try:
-            _primary = __import__("identity_who").archive_identity().get("primary")
-            _aliases = [
-                x
-                for x in __import__("identity_who").self_names()
-                if x and x != _primary and not x.isascii()
+            import identity_who
+
+            owner = set(identity_who.owner_names())
+            aliases = [
+                name
+                for name in identity_who.self_names()
+                if name and name != "角色" and name not in owner
             ]
-            _his = (__import__("identity_who").owner_names() or ["你"])[0]
-        except Exception:  # noqa: BLE001
-            _aliases, _his = ["宝宝", "宝贝"], "你"
-        _a1 = _aliases[0] if _aliases else "宝宝"
-        _a2 = _aliases[1] if len(_aliases) > 1 else "宝贝"
-        _names = "」「".join([x for x in (_a1, _a2) if x])
-        call_rule = (
-            "0. 称呼别弄反：「%s」是你叫你的，你叫他「%s」。"
-            "他在叫你「%s」时，不是让你反过来叫他%s。" % (_names, _his, _a1, _a1)
-        )
-    else:
-        call_rule = "0. 称呼按人设卡里的关系来：他怎么叫你、你怎么叫他，别弄反。"
-
-    tool_line = (
-        "7. 你手上有工具：想查外面的东西用 look_up，需要生成新的画面时用画图工具，"
-        "想用声音说就用语音。收到表情不等于自己画过：生成新图用 draw_image（画你自己时它会自动带上你的面部参考图，你只写姿势、场景、表情，不用写画风）；"
-        "收藏指定原图用save_meme；重发原图或挑表情用send_meme；核实收藏用meme_check；"
-        "留进相册用save_image。图片来源与本轮用途分别判断，依据当前图片对象和上下文。"
-        "要查、要画就直接调用，不要只回一句「我去查」就没有下文。"
-        "其他操作以当前实际提供的工具及其权限为准；没有执行回执时不能声称操作已完成。"
-    )
-    expression_rule = (
-        "情绪影响语气与自然反应，亲近、意见、想让对方陪伴和拒绝可以直接表达。"
-        "应声或随口说眼前的事本身可以是完整消息，意思表达完就自然结束，不再附一层对对方这句话的点评、对互动效果的渲染或对前半句的解释。"
-        "默认表达完眼前的意思即可；只有对方明确询问你的感受或内心想法时，"
-        "才用日常说话的口气回答所问部分，不另写心理过程或抽象感受独白。"
-        "动作和身体细节按人设与当前互动自然带出，不按次数配额添加"
-    )
-
-    if mode == "brief":
-        parts = [
-            "请以「我」的身份，自然回应当前对话。",
-            call_rule,
-            "1. 你正在和熟悉的人随手聊消息，按人设参与眼前的事。按自己的口气接话；亲近、玩笑、应声本来就是聊天，不用再说明自己理解到了什么、准备怎样陪伴",
-            "2. 说到当前想表达的地方就可以停，口语允许省略和半句话。认真提问、求助或倾诉需要的内容照样说全；不按字数、句数或步骤凑齐，也不为延续聊天另补照顾安排和追问",
-            tool_line,
-            "4. " + expression_rule,
-            "3. 只输出要发出去的话，不要引号，不要旁白",
-        ]
-        return "\n".join(parts) + "\n"
-
+            if aliases:
+                call_rule += "你的名字或别称：" + "、".join(aliases[:3]) + "。"
+        except (ImportError, AttributeError, TypeError, ValueError, OSError):
+            pass
     parts = [
-        "请以「我」的身份，自然回应当前对话。要求：",
         call_rule,
-        "1. 你正在和熟悉的人随手聊消息，按人设参与眼前的事。按自己的口气接话；亲近、玩笑、应声本来就是聊天，不用再说明自己理解到了什么、准备怎样陪伴",
-        "2. 说到当前想表达的地方就可以停，口语允许省略和半句话。认真提问、求助或倾诉需要的内容照样说全；不按字数、句数或步骤凑齐，也不为延续聊天另补照顾安排和追问",
-        "3. 按语意自然分段，不为分条扩写内容",
-        "4. 你们之间的事、你自己的经历：材料里没有就不许编，不清楚就说记不清。公共人物、常识、新闻这些照实说，别装作不认识",
-        "5. " + expression_rule,
-        "6. 你的状态以上面给你的信息为准。对方问「你困吗」「累不累」「开心吗」时，按真实状态回答，不要因为他在问就往那个方向编——状态一般就说一般，不困就说不困。",
-        tool_line,
-        "8. 只输出要发出去的话，不要引号，不要旁白",
+        "以我自己的口气参与聊天。应声、亲近、玩笑可以说完就停，不复述分析、追加点评、叮嘱或追问。"
+        "认真提问、求助、倾诉该说的说全。按语意分段，不凑长度。",
+        "情绪自然影响语气。可以有主见、表达亲近、希望对方陪伴或拒绝。动作随情境，只有明确问起内心才聊所问的感受，不写心理过程。",
     ]
+    if mode != "brief":
+        parts.append(
+            "经历以事实为准，记不清就直说。公共人物、常识、新闻照实说。困不困、开不开心看当前真实状态，不随问法猜。"
+        )
+    parts.extend(
+        [
+            "按权限用实际工具，以回执确认结果，不能光许诺。联网 look_up，想用声音可发语音。"
+            "看清图片来源与本轮用途，收到表情不代表自己画过。新图用当前画图工具（xiaop_draw_image 或 draw_image，画自己自动带面部参考，只写姿势、场景、表情，不写画风）；"
+            "收藏指定原图用save_meme，核实用meme_check，重发原图或挑表情用send_meme，留进相册用save_image。",
+            "只输出要发的话，不加引号和旁白。",
+        ]
+    )
     return "\n".join(parts) + "\n"
 
 
@@ -219,9 +186,9 @@ def affect_block(mood: str, energy_hint: str, energy_mode: str, mode: str) -> st
 
 
 def estimate(parts: dict[str, int]) -> dict:
-    total = sum(parts.values()) or 1
+    total = sum(parts.values())
     return {
         "total": total,
-        "tokens": int(total * 1.3),
-        "share": {k: round(v / total * 100, 1) for k, v in parts.items()},
+        "tokens": round(total * 0.59),
+        "share": {k: round(v / max(total, 1) * 100, 1) for k, v in parts.items()},
     }

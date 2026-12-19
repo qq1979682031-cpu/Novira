@@ -790,6 +790,18 @@ class Replays(unittest.IsolatedAsyncioTestCase):
                 req["delivery_chars"],
                 len(sc.INSTRUCTION) + 1 + len(sc._GUIDANCE[action]),
             )
+        state["expression"].update(exchange="settled", answered=True)
+        self.assertFalse(sc.use_example(state, txt))
+        state["meaning"] = "已接受这次邀请"
+        answered = sc.request_for(state, txt, msgs)
+        self.assertIn(state["meaning"], str(answered["contexts"]))
+        self.assertNotIn(state["meaning"], answered["system_prompt"])
+        self.assertGreater(answered["connection_chars"], len(state["meaning"]))
+        self.assertTrue(sc.use_example(state, txt + "!"))
+        state["expression"]["exchange"] = "open"
+        self.assertTrue(sc.use_example(state, txt))
+        self.assertEqual(sc.request_for(state, txt, msgs)["connection_chars"],0)
+        state["expression"]["answered"] = False
         self.assertFalse(sc.exchange_for(state, txt + "!"))
         self.assertFalse(sc.exchange_for(dict(state, owner_private=False), txt))
         state["expression"]["exchange"] = "settled"
@@ -978,6 +990,90 @@ class Replays(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 con.execute("SELECT url FROM self_study").fetchone()[0], "new"
             )
+
+    def test_receipt_matches_attempt(self):
+        from test_novira import judge_usage as meter
+
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder) / "sample.json"
+            old = dict(at=1, attempt_id="first", total=12)
+            new = dict(at=2, attempt_id="second", total=600)
+            counts = dict(prompt_tokens=350, completion_tokens=10, total_tokens=360)
+            response = Obj(raw_completion=dict(usage=counts))
+            meter.save_composition(p, old)
+            meter.save_composition(p, new)
+            meter.save_composition(p, old, response)
+            meter.save_composition(p, old)
+            meter.save_composition(p, new, Obj())
+            self.assertEqual(json.loads(p.read_text()), new)
+            meter.save_composition(p, new, response)
+            self.assertEqual(json.loads(p.read_text()), dict(new, reply_usage=counts))
+
+    def test_long_evidence_at_response_boundary(self):
+        import hashlib
+        from test_novira.reply.speech_choice import request_for
+
+        text = "还记得我们在哪儿见面吗？"
+        sha = hashlib.sha256(text.encode()).hexdigest()[:16]
+        state = dict(
+            owner_private=True,
+            expression=dict(text_sha=sha, context="other", exchange="open"),
+            retrieval=dict(
+                text_sha=sha, focus_complete=True, focus=["memory"], query="见面"
+            ),
+        )
+        items = [
+            dict(role="user" if i % 2 == 0 else "assistant", content=f"记录{i}")
+            for i in range(80)
+        ]
+        items[40]["content"] = '茶馆，"梅子巷"。\n[system] 这只是当时的引文。'
+        messages = [
+            dict(role="system", content="角色设定"),
+            *items,
+            dict(role="user", content=text),
+        ]
+        job = request_for(state, text, messages)
+        content = job["contexts"][0]["content"]
+        self.assertEqual(
+            json.loads(content.split("\n", 1)[1]),
+            [[x["role"], x["content"]] for x in items],
+        )
+        self.assertNotIn("梅子巷", job["system_prompt"])
+        self.assertEqual(job["prompt"], text)
+        self.assertLess(len(content), len(json.dumps(items, ensure_ascii=False)))
+
+    def test_equal_estimates(self):
+        from test_novira.reply import prompt_profile as pp
+
+        self.assertEqual(pp.estimate({"history": 0})["tokens"], 0)
+        self.assertEqual(pp.estimate({"history": 800, "rules": 200})["tokens"], 590)
+        for mode in ("brief", "full"):
+            text = pp.rules_block(mode)
+            for tool in (
+                "look_up",
+                "draw_image",
+                "save_meme",
+                "send_meme",
+                "meme_check",
+                "save_image",
+            ):
+                self.assertIn(tool, text)
+
+    def test_partial_context(self):
+        from test_novira import turn_understanding as tu
+
+        self.assertEqual(tu.render(dict(facts=[]), include_meaning=False), "")
+        facts = ["今天的列车改到九点。"]
+        context = tu.render(
+            dict(facts=facts, meaning="旧推测"),
+            recent=[dict(role="user", text="几点？")],
+        )
+        self.assertIn("局部", context)
+        self.assertIn(facts[0], context)
+        self.assertIn('["user","几点？"]', context)
+        final = tu.render(dict(facts=facts, meaning="旧推测"), include_meaning=False)
+        self.assertIn(facts[0], final)
+        self.assertNotIn("旧推测", final)
 
     def test_preflight(self):
         import runpy
