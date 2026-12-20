@@ -18,12 +18,7 @@ import paths as _paths
 
 import json
 
-try:
-    import httpx
-except ImportError:  # pragma: no cover
-    from .soft_deps import Missing as _Missing
-
-    httpx = _Missing("httpx")
+import asyncio
 
 
 def _conf():
@@ -36,10 +31,10 @@ def _conf():
         return "", "", ""
 
 
-def find_links(text: str, candidates: list[dict], max_links: int = 2) -> list[dict]:
+async def find_links(text: str, candidates: list[dict], max_links: int = 2) -> list[dict]:
     if not candidates:
         return []
-    key, base, model = _conf()
+    key, base, model = await asyncio.to_thread(_conf)
     if not key:
         return []
     lines = "\n".join(f"#{c['id']} [{c['category']}] {c['text']}" for c in candidates)
@@ -50,21 +45,18 @@ def find_links(text: str, candidates: list[dict], max_links: int = 2) -> list[di
         '只输出 JSON 数组，元素是 {"id": 编号, "reason": "为什么相关，20字以内"}；'
         "没有相关的就输出 []。不要解释。"
     )
-    prompt = _localize(prompt)
+    prompt = await asyncio.to_thread(_localize, prompt)
     try:
-        r = httpx.post(
-            f"{base}/chat/completions",
-            headers={"Authorization": f"Bearer {key}"},
-            json={
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": 200,
-                "temperature": 0.2,
-            },
-            timeout=45,
+        if __package__:
+            from . import model_http
+        else:
+            import model_http
+
+        result = await model_http.completion(
+            prompt, credentials=(key, base, model), temperature=0.2, timeout=45,
+            trust_env=True, max_tokens=200, json_object=False,
         )
-        r.raise_for_status()
-        content = (r.json()["choices"][0]["message"]["content"] or "").strip()
+        content = (result["choices"][0]["message"]["content"] or "").strip()
         start, end = content.find("["), content.rfind("]")
         if start < 0 or end < start:
             return []

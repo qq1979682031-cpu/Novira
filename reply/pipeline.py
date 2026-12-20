@@ -1594,7 +1594,7 @@ async def reply(
             ):
                 candidates.append(_lu)
         # 攒到新材料就提炼一条候选（不生效，等人在面板上点）。
-        await asyncio.to_thread(_lessons.maybe_extract, store)
+        await _lessons.maybe_extract(store)
     except Exception as exc:  # noqa: BLE001
         _skip("expression_lessons", exc)
 

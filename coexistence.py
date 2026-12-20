@@ -327,7 +327,7 @@ async def prepare(plugin, event, req, owner, selected=None):
             if plugin._claim_understanding(event, "coexistence"):
                 task = plugin._schedule_affect(
                     text,
-                    await asyncio.to_thread(plugin._persona_relation),
+                    await plugin._persona_relation(),
                     session_id=ids["session_id"],
                     message_id=ids["message_id"],
                     event_key=plugin._affect_event_key(event) or key,

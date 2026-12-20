@@ -7,9 +7,8 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
-import pathlib
-import re
 import sqlite3
 from contextlib import closing
 
@@ -125,7 +124,7 @@ def remember(db: str, topic: str, note: str, delta: float, now: float) -> None:
         pass
 
 
-def harvest(db: str, now: float, days: int = 7) -> int:
+async def harvest(db: str, now: float, days: int = 7) -> int:
     """从他提过、她记着的事情里，挑出"值得她得空去弄明白"的题目。
 
     以前的毛病：只认"句子里有引号、又有去搜/查查"的写法，
@@ -138,23 +137,7 @@ def harvest(db: str, now: float, days: int = 7) -> int:
     if not db:
         return 0
 
-    candidates = []
-    try:
-        with closing(_con(db)) as con:
-            con.executescript(DDL)
-            rows = con.execute(
-                "SELECT text, category, importance FROM memories "
-                "WHERE status='active' "
-                "AND COALESCE(source,'') != 'self_study' "
-                "AND text NOT LIKE '我查过%' "
-                "AND category IN ('约定','喜好','关系','疼爱','自我','愿望','事件') "
-                "ORDER BY importance DESC, id DESC LIMIT 80"
-            ).fetchall()
-            candidates = [
-                (str(r["text"] or ""), str(r["category"] or "")) for r in rows
-            ]
-    except sqlite3.Error:
-        return 0
+    candidates = await asyncio.to_thread(_candidates, db)
     if not candidates:
         return 0
 
@@ -179,38 +162,13 @@ def harvest(db: str, now: float, days: int = 7) -> int:
     try:
         import json as _json
 
-        try:
-            import httpx
-        except ImportError:  # pragma: no cover
-            from .soft_deps import Missing as _Missing
+        if __package__:
+            from . import model_http
+        else:
+            import model_http
 
-            httpx = _Missing("httpx")
-
-        cfg = _json.loads(
-            pathlib.Path(str(__import__("model_source").config_path())).read_text(
-                encoding="utf-8-sig"
-            )
-        )
-        src = __import__("model_source").records()[0]
-        prov = __import__("model_source").records()[1]
-        url = (src.get("api_base") or "https://api.deepseek.com/v1").rstrip("/")
-        r = httpx.post(
-            url + "/chat/completions",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + src["key"][0],
-            },
-            json={
-                "model": prov.get("model") or "deepseek-chat",
-                "temperature": 0,
-                "messages": [{"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"},
-            },
-            timeout=40,
-            trust_env=False,
-        )
-        r.raise_for_status()
-        data = _json.loads(r.json()["choices"][0]["message"]["content"])
+        result = await model_http.completion(prompt, timeout=40)
+        data = _json.loads(result["choices"][0]["message"]["content"])
         for item in data.get("topics") or []:
             topic = str(item.get("topic") or "").strip()[:40]
             if topic:
@@ -225,6 +183,31 @@ def harvest(db: str, now: float, days: int = 7) -> int:
     except Exception:
         return 0
 
+    return await asyncio.to_thread(_save_topics, db, picked, now)
+
+
+def _candidates(db):
+    candidates = []
+    try:
+        with closing(_con(db)) as con:
+            con.executescript(DDL)
+            rows = con.execute(
+                "SELECT text, category, importance FROM memories "
+                "WHERE status='active' "
+                "AND COALESCE(source,'') != 'self_study' "
+                "AND text NOT LIKE '我查过%' "
+                "AND category IN ('约定','喜好','关系','疼爱','自我','愿望','事件') "
+                "ORDER BY importance DESC, id DESC LIMIT 80"
+            ).fetchall()
+            candidates = [
+                (str(r["text"] or ""), str(r["category"] or "")) for r in rows
+            ]
+    except sqlite3.Error:
+        return []
+    return candidates
+
+
+def _save_topics(db, picked, now):
     added = 0
     existing = []
     try:

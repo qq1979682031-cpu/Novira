@@ -126,44 +126,17 @@ def _meaning_same(a: str, b: str) -> bool:
         return False
     try:
         import json as _json
-        from pathlib import Path
+        if __package__:
+            from . import model_http
+        else:
+            import model_http
 
-        try:
-            import httpx
-        except ImportError:  # pragma: no cover
-            from .soft_deps import Missing as _Missing
-
-            httpx = _Missing("httpx")
-
-        cfg = _json.loads(
-            Path(str(__import__("model_source").config_path())).read_text(
-                encoding="utf-8-sig"
-            )
-        )
-        src = __import__("model_source").records()[0]
-        prov = __import__("model_source").records()[1]
-        url = (src.get("api_base") or "https://api.deepseek.com/v1").rstrip("/")
         prompt = (RULE + '\n\n只输出 JSON：{"same": true 或 false}\n\nA：%s\nB：%s') % (
             a[:220],
             b[:220],
         )
-        r = httpx.post(
-            url + "/chat/completions",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + src["key"][0],
-            },
-            json={
-                "model": prov.get("model") or "deepseek-chat",
-                "temperature": 0,
-                "messages": [{"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"},
-            },
-            timeout=25,
-            trust_env=False,
-        )
-        r.raise_for_status()
-        data = _json.loads(r.json()["choices"][0]["message"]["content"])
+        result = model_http.in_worker(model_http.completion, prompt, timeout=25)
+        data = _json.loads(result["choices"][0]["message"]["content"])
         _MEANING_SAME_ERROR = "same=" + str(data.get("same"))
         return bool(data.get("same"))
     except Exception as exc:  # noqa: BLE001
@@ -745,13 +718,15 @@ class MemoryStore:
         """调用本地 BGE 服务；失败返回空，由关键词兜底。"""
         self.last_semantic_status = "ok"
         try:
-            r = httpx.post(
-                f"{url.rstrip('/')}/search",
-                json={"query": query, "top_k": top_k},
-                timeout=timeout,
+            if __package__:
+                from . import model_http
+            else:
+                import model_http
+            result = model_http.in_worker(
+                model_http.post_json, f"{url.rstrip('/')}/search",
+                payload={"query": query, "top_k": top_k}, timeout=timeout, trust_env=True,
             )
-            r.raise_for_status()
-            return r.json().get("results") or []
+            return result.get("results") or []
         except httpx.TimeoutException:
             self.last_semantic_status = "timeout"
             return []

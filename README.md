@@ -12,7 +12,7 @@
 
 支持 AstrBot 4.29.x / 4.30.x，通过 aiocqhttp（QQ）接入。
 
-当前版本：**v1.10.3**
+当前版本：**v1.10.4**
 
 ## 插件市场简介
 
@@ -39,7 +39,11 @@
 
 使用说明、安装步骤和更新日志见仓库 README 与 CHANGELOG；问题可以通过 GitHub Issues 或 QQ 群 1087886032 反馈。
 
-## 这次更新（v1.10.3）
+## 这次更新（v1.10.4）
+
+关系判断、记忆检索和后台学习等流程改用异步网络请求。等待模型或检索服务时，AstrBot 可以继续处理其他消息。原有语音偏好和判断方式保持不变。
+
+## 私聊回复方式（v1.10.3）
 
 私聊里，角色会结合性格、当前情绪、精力、最近的交流和你的偏好，自己决定打字还是发语音。你可以告诉她“平时多发点语音”，也可以临时说“这会儿不方便听”。这些判断和当轮理解一起完成，不增加模型调用次数。
 
@@ -70,7 +74,7 @@
 ~~~sh
 python -B tests/test_scenes.py
 python -B tools/cloud_preflight.py
-python -B tools/cloud_preflight.py ../novira_v1.10.3.zip
+python -B tools/cloud_preflight.py ../novira_v1.10.4.zip
 ~~~
 
 面板回归测试可在装有 Node.js、Playwright 和 Chromium 的开发环境运行 `node tests/mind_browser.cjs`。测试使用模拟数据，覆盖内嵌和独立访问。
@@ -289,6 +293,11 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 作者：李予一
 
 ## 更新日志
+
+### v1.10.4（2026-12-21）
+
+- 关系判断、记忆关联、兴趣学习和表达提炼等请求改用异步网络客户端，减少后台等待影响聊天的风险。
+- 保留现有模型、语音偏好和记忆规则，不增加模型调用次数。
 
 ### v1.10.3（2026-12-20）
 

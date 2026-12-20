@@ -8,7 +8,6 @@ import json
 import re
 import sqlite3
 import time
-import urllib.request
 from contextlib import closing
 from pathlib import Path
 
@@ -275,34 +274,25 @@ def _human_gap_seconds(now_ts) -> float:
     return max(0.0, float(now_ts) - latest)
 
 
-def _llm_json(prompt: str, timeout: float = 30.0):
+async def _llm_json(prompt: str, timeout: float = 30.0):
     """问一次模型要 JSON。拿不到就返回 {}，绝不抛。"""
-    cfg = _chat_provider()
+    cfg = await asyncio.to_thread(_chat_provider)
     if not cfg:
         return {}
     from identity_who import persona_prompt
 
-    prompt = persona_prompt() + "\n\n" + prompt
-    body = json.dumps(
-        {
-            "model": cfg["model"],
-            "temperature": 0.8,
-            "messages": [{"role": "user", "content": prompt}],
-            "response_format": {"type": "json_object"},
-        }
-    ).encode("utf-8")
-    req = urllib.request.Request(
-        cfg["base"].rstrip("/") + "/chat/completions",
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + cfg["key"],
-        },
-    )
+    prompt = (await asyncio.to_thread(persona_prompt)) + "\n\n" + prompt
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        raw = life.meter("自主学习",prompt,data)
+        if __package__:
+            from . import model_http
+        else:
+            import model_http
+
+        data = await model_http.completion(
+            prompt, credentials=(cfg["key"], cfg["base"], cfg["model"]),
+            temperature=0.8, timeout=timeout, trust_env=True,
+        )
+        raw = await asyncio.to_thread(life.meter, "自主学习", prompt, data)
         match = re.search(r"\{.*\}", raw, re.S)
         if not match:
             return {}
@@ -388,7 +378,7 @@ def _revive_topics(db_path, now_ts, quiet_days=3, limit=2):
     return [{"topic": str(r["topic"]), "note": str(r["note"] or "")[:40]} for r in rows]
 
 
-def _ask_plan(
+def _plan_prompt(
     store,
     now_ts,
     energy_value,
@@ -399,7 +389,7 @@ def _ask_plan(
     fatigue=None,
     revive=None,
     unseen=None,
-) -> dict:
+) -> str:
     """让她自己决定：现在想看点什么，还是不想看。
 
     以前这里只问"从最近聊过的事里挑一件"，所以她看的东西永远绕着你转。
@@ -512,7 +502,12 @@ def _ask_plan(
         bored_text,
     )
     prompt += life.next_reading(store.db_path, (item.get("topic") for item in own_now), now_ts)
-    plan = _llm_json(prompt)
+    return prompt
+
+
+async def _ask_plan(*args, **kwargs):
+    prompt = await asyncio.to_thread(_plan_prompt, *args, **kwargs)
+    plan = await _llm_json(prompt)
     want = bool(plan.get("want"))
     query = str(plan.get("query") or "").strip()[:24]
     if want and not query:
@@ -520,7 +515,7 @@ def _ask_plan(
     return {"want": want, "query": query, "why": str(plan.get("why") or "")[:80]}
 
 
-def _say_in_own_words(topic: str, items: list) -> dict:
+async def _say_in_own_words(topic: str, items: list) -> dict:
     """看完让她用自己的话说一句，并自己判断还想不想继续。
 
     返回 {"say": "她的话", "keep": bool}。拿不到就用原文顶一下。
@@ -542,7 +537,7 @@ def _say_in_own_words(topic: str, items: list) -> dict:
         "再自己判断一下：还想不想接着看这个？\n"
         '只输出 JSON：{"say": "你的话", "keep": true 或 false}'
     ) % (topic, "\n".join(lines))
-    data = _llm_json(prompt)
+    data = await _llm_json(prompt)
     say = str(data.get("say") or "").strip().strip("“”\"'")
     keep = bool(data.get("keep"))
     if not say:
@@ -591,7 +586,7 @@ async def tick(store, now_ts):
 
     # 他让她「自己去搜搜」的东西，先捡进兴趣表；不然她嘴上答应、一次也不搜。
     try:
-        await asyncio.to_thread(_interests.harvest, db_path, now_ts)
+        await _interests.harvest(db_path, now_ts)
     except Exception:
         pass
     own = _interests.open_topics(db_path, 6)
@@ -648,8 +643,7 @@ async def tick(store, now_ts):
     else:
         if not may_continue():
             return None
-        plan = await asyncio.to_thread(
-            _ask_plan,
+        plan = await _ask_plan(
             store,
             now_ts,
             energy_value,
@@ -741,7 +735,7 @@ async def tick(store, now_ts):
 
     if not may_continue():
         return None
-    said = await asyncio.to_thread(_say_in_own_words, topic, items)
+    said = await _say_in_own_words(topic, items)
     line = str(said.get("say") or "").strip()
     if not line:
         log["tries"].append({"topic": topic, "why": "no_usable_line"})
@@ -1166,13 +1160,13 @@ def _recent_memories(db_path, limit=10):
     return out
 
 
-def _ask_query(memories):
+async def _ask_query(memories):
     """让模型给一个"她真想查、且查得到"的具体话题。
 
     抽象词（学习、兴趣）搜出来全是废页；具体东西（草莓蛋糕怎么做、联盟改版）
     才查得到东西。这一步只产出检索词，不产出结论。
     """
-    cfg = _chat_provider()
+    cfg = await asyncio.to_thread(_chat_provider)
     if not cfg or not memories:
         return ""
     prompt = (
@@ -1183,26 +1177,17 @@ def _ask_query(memories):
         "绝对不要抽象词（喜欢什么、兴趣、感情、人生）——那些搜出来全是废话。"
         '只输出 JSON：{"query": "..."}\n\n' + "\n".join("- " + m for m in memories)
     )
-    body = json.dumps(
-        {
-            "model": cfg["model"],
-            "temperature": 0.7,
-            "messages": [{"role": "user", "content": prompt}],
-            "response_format": {"type": "json_object"},
-        }
-    ).encode("utf-8")
-    req = urllib.request.Request(
-        cfg["base"].rstrip("/") + "/chat/completions",
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + cfg["key"],
-        },
-    )
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        raw = life.meter("自主学习",prompt,data)
+        if __package__:
+            from . import model_http
+        else:
+            import model_http
+
+        data = await model_http.completion(
+            prompt, credentials=(cfg["key"], cfg["base"], cfg["model"]),
+            temperature=0.7, timeout=25, trust_env=True,
+        )
+        raw = await asyncio.to_thread(life.meter, "自主学习", prompt, data)
         match = re.search(r"\{.*\}", raw, re.S)
         if not match:
             return ""

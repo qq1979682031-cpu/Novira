@@ -939,7 +939,7 @@ class XiaopMemory(Star):
             if not mem:
                 return
             candidates = self.store.semantic_candidates(memory_id, 8)
-            links = await asyncio.to_thread(linker.find_links, mem["text"], candidates)
+            links = await linker.find_links(mem["text"], candidates)
             for item in links:
                 if item.get("id") and int(item["id"]) != int(memory_id):
                     self.store.link(
@@ -2117,7 +2117,20 @@ class XiaopMemory(Star):
 
         return persona_id()
 
-    def _persona_relation(self):
+    async def _persona_relation(self):
+        version, relation, text = await asyncio.to_thread(self._read_relation)
+        if version is None:
+            return relation
+        if text.strip() and not relation.get("evidence") and float(relation.get("confidence") or 0) < 0.5:
+            try:
+                relation = await self._judge_relation_by_model(text)
+            except Exception:
+                pass  # Keep the local reading if the model is unavailable.
+        self._persona_relation_cache = relation
+        self._persona_relation_version = version
+        return relation
+
+    def _read_relation(self):
         """他们是啥关系：让人设卡的文本交给模型判断，不再用 55 条正则去猜。
 
         缓存一次；模型判断不了就记「陪伴」，不套父女/主仆这些现成标签。
@@ -2132,7 +2145,7 @@ class XiaopMemory(Star):
             _relation_identity,
             _relation_version,
         ):
-            return cached
+            return None, cached, ""
         text = ""
         try:
             con = sqlite3.connect(
@@ -2163,39 +2176,14 @@ class XiaopMemory(Star):
                     relation = _rs.extract_relation(text)
                 except Exception:  # noqa: BLE001
                     relation = {"label": "陪伴", "evidence": "", "confidence": 0.2}
-                # 卡片里实在看不出来，再问一次模型（少花一次调用）
-                if not relation.get("evidence") and float(
-                    relation.get("confidence") or 0
-                ) < 0.5:
-                    try:
-                        relation = self._judge_relation_by_model(text)
-                    except Exception:  # noqa: BLE001
-                        pass
             except Exception:
                 relation = {"label": "陪伴", "evidence": "", "confidence": 0.3}
-        self._persona_relation_cache = relation
-        self._persona_relation_version = (_relation_identity, _relation_version)
-        return relation
+        return (_relation_identity, _relation_version), relation, text
 
-    def _judge_relation_by_model(self, persona_text: str):
-        """同步问模型：这段人设里，两个人是什么关系。"""
-        import json as _json
+    async def _judge_relation_by_model(self, persona_text: str):
+        """本地判断依据不足时才请求模型。"""
+        from . import model_http
 
-        try:
-            import httpx
-        except ImportError:  # pragma: no cover
-            from .soft_deps import Missing as _Missing
-
-            httpx = _Missing("httpx")
-
-        cfg = _json.loads(
-            Path(str(__import__("model_source").config_path())).read_text(
-                encoding="utf-8-sig"
-            )
-        )
-        src = __import__("model_source").records()[0]
-        prov = __import__("model_source").records()[1]
-        url = (src.get("api_base") or "https://api.deepseek.com/v1").rstrip("/")
         prompt = (
             "下面是一张人设卡。判断卡里写的这两个人是什么关系，"
             "用两个字的词回答（例如父女、母子、情侣、朋友、陪伴、伙伴），"
@@ -2203,23 +2191,8 @@ class XiaopMemory(Star):
             '只输出 JSON：{"label": "...", "evidence": "..."}\n\n'
             "人设卡：\n" + str(persona_text)[:1500]
         )
-        r = httpx.post(
-            url + "/chat/completions",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + src["key"][0],
-            },
-            json={
-                "model": prov.get("model") or "deepseek-chat",
-                "temperature": 0,
-                "messages": [{"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"},
-            },
-            timeout=25,
-            trust_env=False,
-        )
-        r.raise_for_status()
-        data = _json.loads(r.json()["choices"][0]["message"]["content"])
+        result = await model_http.completion(prompt, timeout=25)
+        data = json.loads(result["choices"][0]["message"]["content"])
         label = str(data.get("label") or "").strip()[:8]
         evidence = str(data.get("evidence") or "").strip()[:160]
         if not label:
@@ -2267,7 +2240,7 @@ class XiaopMemory(Star):
                     text_sha=digest,
                 )
                 return
-            relation = relation or await asyncio.to_thread(self._persona_relation)
+            relation = relation or await self._persona_relation()
             label = str(relation.get("label") or "陪伴")
             evidence = str(relation.get("evidence") or "")
             # 群里别人说的话，不能按"你说的"来评估：
@@ -5609,7 +5582,7 @@ class XiaopMemory(Star):
                     str(getattr(req, "system_prompt", "") or "")
                 )
                 if not _hook_relation.get("evidence"):
-                    _hook_relation = await asyncio.to_thread(self._persona_relation)
+                    _hook_relation = await self._persona_relation()
                 _hook_task = None
                 if self._claim_understanding(event, "hook"):
                     _hook_task = self._schedule_affect(
@@ -8089,7 +8062,7 @@ class XiaopMemory(Star):
                 logger.warning("Understanding preferences unavailable: %s", type(exc).__name__)
             _understanding_task = None
             try:
-                relation = await asyncio.to_thread(self._persona_relation)
+                relation = await self._persona_relation()
                 _ids = self._obs_from_event(event)
                 _trace = uuid.uuid4().hex[:12]
                 # 群里不是他说的：评估时得说清是谁在说话，

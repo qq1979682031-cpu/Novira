@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 
 CATEGORIES = (
     "身份",
@@ -62,54 +61,17 @@ def _enabled() -> bool:
         return True
 
 
-def _cfg():
-    try:
-        cfg = json.loads(
-            Path(str(__import__("model_source").config_path())).read_text(
-                encoding="utf-8-sig"
-            )
-        )
-        src = __import__("model_source").records()[0]
-        prov = __import__("model_source").records()[1]
-        return (
-            (src.get("api_base") or "https://api.deepseek.com/v1").rstrip("/"),
-            src["key"][0],
-            prov.get("model") or "deepseek-chat",
-        )
-    except Exception:
-        return None
-
-
 def _llm_category(text: str):
-    creds = _cfg()
-    if not creds:
-        return None
-    url, key, model = creds
     try:
-        try:
-            import httpx
-        except ImportError:  # pragma: no cover
-            from .soft_deps import Missing as _Missing
+        if __package__:
+            from . import model_http
+        else:
+            import model_http
 
-            httpx = _Missing("httpx")
-
-        r = httpx.post(
-            url + "/chat/completions",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + key,
-            },
-            json={
-                "model": model,
-                "temperature": 0,
-                "messages": [{"role": "user", "content": RUBRIC + str(text)[:400]}],
-                "response_format": {"type": "json_object"},
-            },
-            timeout=20,
-            trust_env=False,
+        result = model_http.in_worker(
+            model_http.completion, RUBRIC + str(text)[:400], timeout=20
         )
-        r.raise_for_status()
-        got = json.loads(r.json()["choices"][0]["message"]["content"]).get("category")
+        got = json.loads(result["choices"][0]["message"]["content"]).get("category")
         return got if got in CATEGORIES else None
     except Exception:
         return None

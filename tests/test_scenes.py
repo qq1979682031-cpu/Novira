@@ -960,7 +960,7 @@ class Replays(unittest.IsolatedAsyncioTestCase):
                 {"title": "新发现", "url": "new"},
             ]
         )
-        model = Mock(
+        model = AsyncMock(
             side_effect=[dict(action="look", topic="望远镜"), dict(say="看了新的镜片")]
         )
         with (
@@ -1308,6 +1308,116 @@ class Replays(unittest.IsolatedAsyncioTestCase):
         good = '# import logging\nfrom astrbot.api import logger as log\nlog.info("logging")'
         self.assertEqual(graph({path: good}), [])
 
+    async def test_model_http_nonblocking_and_cancellation(self):
+        import asyncio
+        import httpx
+        from test_novira import model_http
+
+        entered, release = asyncio.Event(), asyncio.Event()
+        clients = []
+        real = httpx.AsyncClient
+
+        async def delayed(request):
+            entered.set()
+            await release.wait()
+            return httpx.Response(200, json={"ok": True})
+
+        def factory(**kwargs):
+            clients.append(real(transport=httpx.MockTransport(delayed), **kwargs))
+            return clients[-1]
+
+        with patch.object(httpx, "AsyncClient", side_effect=factory):
+            with self.assertRaises(RuntimeError):
+                model_http.in_worker(model_http.post_json, "https://example.invalid", payload={}, timeout=2)
+            self.assertFalse(clients)
+            task = asyncio.create_task(model_http.post_json(
+                "https://example.invalid", payload={}, timeout=2))
+            await asyncio.wait_for(entered.wait(), 3)
+            # A second event on the same loop must run while HTTP is pending.
+            other = await asyncio.wait_for(asyncio.sleep(0, result="chat"), 1)
+            self.assertEqual(other, "chat")
+            self.assertFalse(task.done())
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertTrue(clients[0].is_closed)
+
+    async def test_background_http_paths(self):
+        import asyncio
+        import hashlib
+        import httpx
+        from test_novira import (model_http, category_guard, memory_store, persona_edit,
+                                 idle_study, interests, expression_lessons, self_study, linker)
+        from test_novira.reply import goodnight
+
+        tree = ast.parse((ROOT / "main.py").read_text("utf8"))
+        names = {"_persona_relation", "_judge_relation_by_model"}
+        methods = [n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name in names]
+        ns = dict(__package__="test_novira", asyncio=asyncio, hashlib=hashlib, json=json)
+        exec(compile(ast.Module(body=methods, type_ignores=[]), "main.py", "exec"), ns)
+        app = Obj(_read_relation=lambda: (("demo", "v1"), {}, "虚构的朋友"))
+        app._judge_relation_by_model = lambda text: ns["_judge_relation_by_model"](app, text)
+        seen = []
+        real = httpx.AsyncClient
+        reply = {}
+        credentials = ("test-token", "https://example.invalid/v1", "test-model")
+        provider = Obj(resolve=lambda: credentials)
+
+        async def respond(req):
+            data = json.loads(req.content)
+            self.assertEqual(req.headers.get("Authorization"), "Bearer test-token")
+            self.assertEqual(str(req.url), "https://example.invalid/v1/chat/completions")
+            self.assertEqual(data["model"], "test-model")
+            seen.append((data, req.extensions["timeout"]["read"]))
+            await asyncio.sleep(0)
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(reply)}}]})
+
+        def factory(**kwargs):
+            return real(transport=httpx.MockTransport(respond), **kwargs)
+
+        def meter(label, prompt, result):
+            return result["choices"][0]["message"]["content"]
+
+        with (patch.object(httpx, "AsyncClient", side_effect=factory),
+              patch.dict(sys.modules, model_source=provider, identity_who=Obj(persona_prompt=lambda: "测试")),
+              patch.object(linker, "_localize", lambda text: text),
+              patch.object(self_study.life, "meter", meter),
+              patch.object(idle_study.life, "meter", meter)):
+            reply = {"label": "朋友", "evidence": "虚构的朋友"}
+            self.assertEqual((await ns["_persona_relation"](app))["label"], "朋友")
+            reply = {"same": True}
+            self.assertTrue(await asyncio.to_thread(memory_store._meaning_same, "甲", "乙"))
+            reply = {"verdict": "agree", "proposal_quote": "改成小月", "consent_quote": "可以"}
+            self.assertTrue(await asyncio.to_thread(persona_edit._is_agree, "可以", '{"new":"小月"}',
+                                                  [{"role": "assistant", "text": "改成小月"}]))
+            reply = {"action": "skip"}
+            self.assertEqual(await idle_study._llm("休息"), reply)
+            reply = {"category": "约定"}
+            self.assertEqual(await asyncio.to_thread(category_guard._llm_category, "测试"), "约定")
+            reply = {"i": "asking"}
+            self.assertIs(await asyncio.to_thread(goodnight._llm_is_leaving, "你困了吗"), False)
+            reply = [{"id": 12, "reason": "同一件事"}]
+            self.assertEqual(await linker.find_links("甲", [dict(id=12, category="事件", text="乙")]), reply)
+            self.assertNotIn("response_format", seen[-1][0])
+            self.assertEqual(seen[-1][0]["max_tokens"], 200)
+            reply = {"topics": [{"index": 1, "topic": "天文"}]}
+            with (patch.object(interests, "_candidates", return_value=[("星星", "喜好")]),
+                  patch.object(interests, "_save_topics", return_value=1) as save):
+                self.assertEqual(await interests.harvest("example", 42), 1)
+                save.assert_called_once_with("example", ["天文"], 42)
+            reply = {"want": True, "query": "月球背面"}
+            self.assertEqual(await self_study._llm_json("计划"), reply)
+            self.assertEqual(await self_study._ask_query(["月球"]), "月球背面")
+            reply = {"lesson": "先听", "from": 1}
+            lesson = await expression_lessons._ask_lesson([{"topic":"交流","line":"先听"}])
+            self.assertEqual(lesson["lesson"], "先听")
+            self.assertEqual([t for _, t in seen], [25, 25, 25, 40, 20, 20, 45, 40, 30, 25, 25])
+            with patch.object(model_http, "post_json", side_effect=httpx.ReadTimeout("timeout")):
+                self.assertIsNone(await idle_study._llm("失败"))
+                self.assertFalse(await asyncio.to_thread(memory_store._meaning_same, "甲", "乙"))
+                self.assertIsNone(await asyncio.to_thread(persona_edit._is_agree, "行", "{}"))
+                self.assertEqual(await self_study._llm_json("失败"), {})
+
     def test_preflight(self):
         import runpy
 
@@ -1330,10 +1440,26 @@ class Replays(unittest.IsolatedAsyncioTestCase):
             "from . import extractor\nimport asyncio\nasync def tick():\n    await asyncio.to_thread(extractor.parse)"
         )
         self.assertEqual(graph(source), [])
+        self.assertTrue(graph(source, strict_network=True))
+        source.pop("review.py")
         source["main.py"] = (
             "import httpx\nasync def call():\n    async with httpx.AsyncClient() as client:\n        await client.post('https://example.invalid')"
         )
         self.assertEqual(graph(source), [])
+
+
+    def test_preflight_worker_boundary(self):
+        import runpy
+        graph = runpy.run_path(str(ROOT / "tools/cloud_preflight.py"))["graph"]
+        source = {
+            "memory_store.py": "import model_http\nclass MemoryStore:\n def add(self): model_http.in_worker(f)",
+            "main.py": "async def tick(self): self.store.add('text')",
+        }
+        self.assertTrue(graph(source))
+        source["main.py"] = "import asyncio\nasync def tick(self): await asyncio.to_thread(self.store.add, 'text')"
+        self.assertFalse(graph(source))
+        self.assertTrue(graph({"main.py": "import asyncio\nasync def ask(): pass\nasync def tick(): await asyncio.to_thread(ask)"}))
+        self.assertTrue(graph({"study.py": "import urllib.request as u\ndef ask(): return u.urlopen(req)"}, strict_network=True))
 
 
 class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):

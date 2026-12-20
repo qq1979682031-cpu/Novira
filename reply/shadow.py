@@ -635,29 +635,27 @@ def plan(text: str, input_chars: int = 0, max_bubbles: int = 3) -> list[dict]:
 
 
 def generate(messages: list[dict]) -> str:
-    try:
-        import httpx
-    except ImportError:  # pragma: no cover
-        from ..soft_deps import Missing as _Missing
-
-        httpx = _Missing("httpx")
+    if "." in (__package__ or ""):
+        from .. import model_http
+    else:
+        import model_http
 
     base, key, model = provider()
     if not base or not key:
         return "(没有可用的模型配置)"
-    resp = httpx.post(
+    resp = model_http.in_worker(
+        model_http.post_json,
         base.rstrip("/") + "/chat/completions",
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        json={
+        payload={
             "model": model,
             "messages": messages,
             "temperature": 0.8,
             "max_tokens": 200,
         },
-        timeout=60,
+        timeout=60, trust_env=True,
     )
-    resp.raise_for_status()
-    return str(resp.json()["choices"][0]["message"]["content"] or "").strip()
+    return str(resp["choices"][0]["message"]["content"] or "").strip()
 
 
 def main() -> None:

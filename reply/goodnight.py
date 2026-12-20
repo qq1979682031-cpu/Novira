@@ -80,46 +80,19 @@ def _llm_is_leaving(body: str) -> bool | None:
     """让模型判断：这句是他要去睡，还是在问她。判不了返回 None。"""
     try:
         import json as _json
-        from pathlib import Path as _P
+        if "." in (__package__ or ""):
+            from .. import model_http
+        else:
+            import model_http
 
-        try:
-            import httpx
-        except ImportError:  # pragma: no cover
-            from ..soft_deps import Missing as _Missing
-
-            httpx = _Missing("httpx")
-
-        cfg = _json.loads(
-            _P(str(__import__("model_source").config_path())).read_text(
-                encoding="utf-8-sig"
-            )
-        )
-        src = __import__("model_source").records()[0]
-        prov = __import__("model_source").records()[1]
-        url = (src.get("api_base") or "https://api.deepseek.com/v1").rstrip("/")
         prompt = (
             "下面这句话是你对女儿说的。他是在告诉她自己要去睡了，还是在问她睡没睡/什么时候睡？\n"
             "句子：%s\n"
             '只输出 JSON：{"i": "leaving" 或 "asking" 或 "unclear"}' % body[:120]
         )
-        r = httpx.post(
-            url + "/chat/completions",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + src["key"][0],
-            },
-            json={
-                "model": prov.get("model") or "deepseek-chat",
-                "temperature": 0,
-                "messages": [{"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"},
-            },
-            timeout=20,
-            trust_env=False,
-        )
-        r.raise_for_status()
+        result = model_http.in_worker(model_http.completion, prompt, timeout=20)
         verdict = str(
-            _json.loads(r.json()["choices"][0]["message"]["content"]).get("i") or ""
+            _json.loads(result["choices"][0]["message"]["content"]).get("i") or ""
         )
         if verdict == "leaving":
             return True

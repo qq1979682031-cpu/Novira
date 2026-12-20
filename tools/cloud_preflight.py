@@ -75,7 +75,8 @@ def logger_issues(tree, path):
             yield f"{path}:{node.lineno} use 'from astrbot.api import logger'"
 
 
-def graph(files):
+def graph(files, *, strict_network=False):
+    """Trace sync paths, plus direct blocking HTTP calls in plugin workers at release."""
     findings = []
     defs = {}
     modules = {}
@@ -131,8 +132,29 @@ def graph(files):
                 continue
             call = name(node.func, env)
             place = f"{modules[mod]}:{node.lineno} {fn.name}"
-            if SYNC.fullmatch(call) or call in ("opener.open", "urlopen"):
+            if (SYNC.fullmatch(call) or call in ("opener.open", "urlopen", "asyncio.run")
+                    or call.endswith("model_http.in_worker")):
                 danger.setdefault(q, []).append(place + " -> " + call)
+            # Cloud also flags raw sync requests even when the immediate caller
+            # offloads its work. Panel-only probes are checked by reachability.
+            if strict_network and not mod.startswith("panel.") and (
+                call in ("urllib.request.urlopen", "urlopen")
+                or (SYNC.fullmatch(call) and call.startswith(("httpx.", "requests."))
+                    and ".Client." not in call and ".Session." not in call)
+            ):
+                findings.append(place + " -> blocking HTTP in plugin worker: " + call)
+            if call == "asyncio.to_thread" and node.args:
+                target = name(node.args[0], env)
+                for opt in (parent + "." + target, mod + "." + target, target):
+                    if opt in defs and isinstance(defs[opt][1], ast.AsyncFunctionDef):
+                        findings.append(place + " -> to_thread received coroutine " + target)
+                        break
+            # Dependency-injected MemoryStore instances are not module imports.
+            if call.startswith("store.") or ".store." in call:
+                method = call.split(".")[-1]
+                candidate = "memory_store.MemoryStore." + method
+                if candidate in defs:
+                    call = candidate
             for dst in (q + "." + call, parent + "." + call, mod + "." + call, call):
                 if dst in defs:
                     if isinstance(defs[dst][1], ast.FunctionDef):
@@ -154,7 +176,7 @@ def graph(files):
 
 
 def check(files):
-    issues = graph(files)
+    issues = graph(files, strict_network=True)
     for path, raw in files.items():
         if (
             BAD_NAME.search(path)

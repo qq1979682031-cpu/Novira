@@ -107,23 +107,11 @@ def _is_agree(his_line: str, proposal: str, conversation=None) -> bool | None:
     """他那句话是同意还是不同意。判断不了返回 None。"""
     try:
         import json as _json
-        from pathlib import Path as _P
+        if __package__:
+            from . import model_http
+        else:
+            import model_http
 
-        try:
-            import httpx
-        except ImportError:  # pragma: no cover
-            from .soft_deps import Missing as _Missing
-
-            httpx = _Missing("httpx")
-
-        cfg = _json.loads(
-            _P(str(__import__("model_source").config_path())).read_text(
-                encoding="utf-8-sig"
-            )
-        )
-        src = __import__("model_source").records()[0]
-        prov = __import__("model_source").records()[1]
-        url = (src.get("api_base") or "https://api.deepseek.com/v1").rstrip("/")
         prompt = (
             "她在问能不能改自己的人设：%s\n\n"
             "他的回答是：%s\n\n"
@@ -136,23 +124,8 @@ def _is_agree(his_line: str, proposal: str, conversation=None) -> bool | None:
             + json.dumps(conversation or [], ensure_ascii=False)
             + "\n只有前面的助手原话确实提出了本次相同改动、用户随后明确同意时才agree；旧同意、不同提案、否定、假设、引用均不算。"
         )
-        r = httpx.post(
-            url + "/chat/completions",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + src["key"][0],
-            },
-            json={
-                "model": prov.get("model") or "deepseek-chat",
-                "temperature": 0,
-                "messages": [{"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"},
-            },
-            timeout=25,
-            trust_env=False,
-        )
-        r.raise_for_status()
-        data = _json.loads(r.json()["choices"][0]["message"]["content"])
+        result = model_http.in_worker(model_http.completion, prompt, timeout=25)
+        data = _json.loads(result["choices"][0]["message"]["content"])
         verdict = str(data.get("verdict") or "")
         if verdict == "disagree":
             return False

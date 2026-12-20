@@ -165,42 +165,15 @@ def _pick_candidates(db: str) -> list[str]:
     return out[:8]
 
 
-def _llm(prompt: str) -> dict | None:
+async def _llm(prompt: str) -> dict | None:
     try:
-        import json as _json
+        if __package__:
+            from . import model_http
+        else:
+            import model_http
 
-        try:
-            import httpx
-        except ImportError:  # pragma: no cover
-            from .soft_deps import Missing as _Missing
-
-            httpx = _Missing("httpx")
-
-        cfg = _json.loads(
-            Path(str(__import__("model_source").config_path())).read_text(
-                encoding="utf-8-sig"
-            )
-        )
-        src = __import__("model_source").records()[0]
-        prov = __import__("model_source").records()[1]
-        url = (src.get("api_base") or "https://api.deepseek.com/v1").rstrip("/")
-        r = httpx.post(
-            url + "/chat/completions",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + src["key"][0],
-            },
-            json={
-                "model": prov.get("model") or "deepseek-chat",
-                "temperature": 0.7,
-                "messages": [{"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"},
-            },
-            timeout=40,
-            trust_env=False,
-        )
-        r.raise_for_status()
-        return _json.loads(life.meter("闲时探索", prompt, r.json()))
+        data = await model_http.completion(prompt, temperature=0.7, timeout=40)
+        return json.loads(await asyncio.to_thread(life.meter, "闲时探索", prompt, data))
     except Exception:
         return None
 
@@ -255,8 +228,8 @@ async def maybe_run(store, now: float | None = None, *, guard=None) -> dict | No
     if guard and not guard.allowed("study"):
         return None
     decision = (
-        await asyncio.to_thread(
-            _llm, persona_prompt() + "\n\n" + ASK % (state_line + "\n\n" + listing)
+        await _llm(
+            persona_prompt() + "\n\n" + ASK % (state_line + "\n\n" + listing)
         )
         or {}
     )
@@ -312,7 +285,7 @@ async def maybe_run(store, now: float | None = None, *, guard=None) -> dict | No
     )
     if guard and not guard.allowed("study"):
         return None
-    said = await asyncio.to_thread(_llm, DIGEST % (topic, snippet)) or {}
+    said = await _llm(DIGEST % (topic, snippet)) or {}
     if guard and not guard.allowed("study"):
         return None
     line = (

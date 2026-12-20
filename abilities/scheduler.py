@@ -325,8 +325,8 @@ async def _tick(abilities, now):
                         except Exception:
                             account = ""
                         # 先落来源任务，不直接建记忆；判断闭环后续处理
-                        result["qzone_staged"] = remember(
-                            store, items, account=account, stage_only=True
+                        result["qzone_staged"] = await asyncio.to_thread(
+                            remember, store, items, account=account, stage_only=True
                         )
                         # 同一轮里跑一次判断（没有判断器时留 defer）
                         try:

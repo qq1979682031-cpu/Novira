@@ -9,15 +9,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import hashlib
 import json
 import re
 import sqlite3
 import time
-import urllib.request
 from contextlib import closing
-from pathlib import Path
 
 try:  # 正常当包的一部分加载
     from . import paths, websearch
@@ -419,12 +418,12 @@ def _recent_study(db, limit=3):
             life.rows(db,now-30*86400,now,include_free=False)[:limit]]
 
 
-def _ask_lesson(items):
+async def _ask_lesson(items):
     """让模型从她看过的东西里提炼一条"可执行的表达习惯"；提炼不出就返回空。
 
     返回 ``{"lesson": str, "from": int}``，``from`` 是取材那条的序号（从 1 起）。
     """
-    cfg = _chat_provider()
+    cfg = await asyncio.to_thread(_chat_provider)
     if not cfg or not items:
         return {}
     listing = "\n".join(
@@ -446,25 +445,16 @@ def _ask_lesson(items):
         '只输出 JSON：{"lesson": "...", "when": "...", "signals": ["骂"], "kind": "talk", "from": 1}\n\n'
         + listing
     )
-    body = json.dumps(
-        {
-            "model": cfg["model"],
-            "temperature": 0.4,
-            "messages": [{"role": "user", "content": prompt}],
-            "response_format": {"type": "json_object"},
-        }
-    ).encode("utf-8")
-    req = urllib.request.Request(
-        cfg["base"].rstrip("/") + "/chat/completions",
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + cfg["key"],
-        },
-    )
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        if __package__:
+            from . import model_http
+        else:
+            import model_http
+
+        data = await model_http.completion(
+            prompt, credentials=(cfg["key"], cfg["base"], cfg["model"]),
+            temperature=0.4, timeout=25, trust_env=True,
+        )
         raw = data["choices"][0]["message"]["content"]
         match = re.search(r"\{.*\}", raw, re.S)
         if not match:
@@ -492,26 +482,24 @@ def _ask_lesson(items):
         return {}
 
 
-def maybe_extract(store):
+async def maybe_extract(store):
     """有新材料、且隔够时间，就提炼一条候选（不生效）。"""
     db = str(getattr(store, "db_path", "") or "")
     if not db:
         return None
     now = datetime.datetime.now().timestamp()
-    if now - _last_extract_at(db) < MIN_EXTRACT_GAP:
+    if now - await asyncio.to_thread(_last_extract_at, db) < MIN_EXTRACT_GAP:
         return None
-    items = _recent_study(db)
+    items = await asyncio.to_thread(_recent_study, db)
     if not items:
         return None
-    asked = _ask_lesson(items)
+    asked = await _ask_lesson(items)
     lesson = str(asked.get("lesson") or "").strip()
     if not lesson:
         return None
     topic = _pick_source(items, lesson, asked.get("from"))
-    return add(
-        db,
-        topic,
-        lesson,
+    return await asyncio.to_thread(
+        add, db, topic, lesson,
         source="auto",
         note="来自她自己看过的东西",
         when_text=asked.get("when") or "",
