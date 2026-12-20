@@ -43,14 +43,29 @@
     const n=el('section','mi-box');if(title)n.append(el('h2','',title));return n;
   }
   let data, seq=0, selected=new URLSearchParams(location.search).get('turn'), filter='';
-  let paused=localStorage.getItem('novira.mind.still')==='1';
+  // AstrBot's sandbox can deny both storage and history updates. Neither is needed to read records.
+  let paused=false;
+  try{paused=localStorage.getItem('novira.mind.still')==='1';}catch{}
+  function selectTurn(id){
+    selected=id;
+    try{
+      const url=new URL(location.href);
+      if(id==null)url.searchParams.delete('turn');
+      else url.searchParams.set('turn',id);
+      history.replaceState(history.state,'',url);
+    }catch{} // Selection remains usable in memory.
+  }
   function animate(){
     motion.hidden=page!=='home';
     document.body.classList.toggle('mi-still',paused);
     motion.textContent=paused?'开启动效':'暂停动效';
     motion.setAttribute('aria-pressed',String(paused));
   }
-  motion.onclick=()=>{paused=!paused;localStorage.setItem('novira.mind.still',paused?'1':'0');animate();};
+  motion.onclick=()=>{
+    paused=!paused;
+    animate();
+    try{localStorage.setItem('novira.mind.still',paused?'1':'0');}catch{}
+  };
   animate();
   function summary(r){
     return r?.private ? r.text || '未记录原话' : (r.room==='private'?'其他私聊':'群聊')+' · 仅保留调用概况';
@@ -126,9 +141,9 @@
     material.append(el('p','mi-mini','选入材料只表示已提供给回复模型。'));
     actions.append(item('调度',label(r.mode)),item('理解建议',r.selected?describe(r.selected):'未指定'),
       item('备选工具',describe(r.available)),item('调用记录',describe(r.calls)));
-    for(const [op,ok] of r.results)actions.append(item('图像操作 · '+label(op),ok?'成功':'未完成'));
+    for(const [op,ok] of r.results||[])actions.append(item('图像操作 · '+label(op),ok?'成功':'未完成'));
     if(r.fallback)actions.append(item('工具流程','异常后已尝试文字回复'));
-    actions.append(item('送达记录',describe([...(r.sent?[r.sent+' 条文字']:[]),...r.receipts],label(r.status))));
+    actions.append(item('送达记录',describe([...(r.sent?[r.sent+' 条文字']:[]),...(r.receipts||[])],label(r.status))));
     if(r.schema)actions.append(item('工具说明','约 '+Math.round(r.schema*.59)+' tokens'));
     for(const [k,v] of [['理解',r.judge_tokens],['正文',r.tokens]])if(v)actions.append(item(k+'回执','输入 '+v.prompt_tokens+' · 输出 '+v.completion_tokens));
     actions.append(el('p','mi-mini','只展示收到的计数，其他辅助请求、工具往返可能另计。'),link('查看后台用量','/budget'));
@@ -139,7 +154,7 @@
     rows.forEach(r=>{
       const b=el('button','mi-entry'+(selected===r.id?' selected':''));
       b.append(el('span','',when(r)),el('b','',summary(r)),el('small','',label(r.exchange||r.status)));
-      b.onclick=()=>{selected=r.id;history.replaceState(null,'',location.pathname+'?turn='+r.id);render();};
+      b.onclick=()=>{selectTurn(r.id);render();};
       n.append(b);
     });if(!rows.length)n.append(el('p','','没有匹配的记录'));return n;
   }
@@ -218,7 +233,7 @@
       if(rows.length){
         const pick=el('select','mi-select');pick.setAttribute('aria-label','选择对话');
         rows.forEach(o=>pick.add(new Option(when(o)+'　'+summary(o).slice(0,34),o.id,false,o===r)));
-        pick.onchange=()=>{selected=pick.value;history.replaceState(null,'','?turn='+selected);render();};root.append(pick);
+        pick.onchange=()=>{selectTurn(pick.value);render();};root.append(pick);
       }
       root.append(tools(r));
     }else{
@@ -230,14 +245,31 @@
       nav.append(search,list(subset()));grid.append(nav,details(r));root.append(grid);
     }
   }
+  let pending;
   async function read(auto=false){
-    const ticket=++seq;
+    if(auto&&pending)return;
+    pending?.abort();
+    const request=pending=new AbortController(),ticket=++seq;
+    const timeout=setTimeout(()=>request.abort(),12000);
     try{
-      const response=await fetch(activity?'/api/mind/activity':'/api/mind',{cache:'no-store'});if(!response.ok)throw Error();
+      const response=await fetch(activity?'/api/mind/activity':'/api/mind',{cache:'no-store',signal:request.signal});
+      if(!response.ok)throw Error();
       const body=await response.json();if(ticket!==seq)return;
-      if(auto&&!activity&&data?.scope===body.scope&&data?.turns[0]?.id===body.turns[0]?.id&&data.preferences.record===body.preferences.record)return;
+      if(auto&&!info.textContent&&!activity&&data?.scope===body.scope&&data?.turns[0]?.id===body.turns[0]?.id&&data.preferences.record===body.preferences.record)return;
       data=body;render();info.textContent='';
-    }catch{if(ticket===seq)info.textContent='读取失败，请刷新重试。';}
+      return true;
+    }catch{
+      if(ticket!==seq)return;
+      const message=request.signal.aborted?'读取超时，请刷新重试。':'读取失败，请刷新重试。';
+      if(root.getAttribute('aria-busy')==='true'||!root.childElementCount){
+        root.replaceChildren(box(message));
+        root.setAttribute('aria-busy','false');
+      }else info.textContent=message;
+      return false;
+    }finally{
+      clearTimeout(timeout);
+      if(ticket===seq)pending=null;
+    }
   }
   async function update(change){
     const controls=document.querySelectorAll('#mi-content input,#mi-content button,#mi-sync');
@@ -245,12 +277,12 @@
     try{
       const resp=await fetch('/api/mind',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:data.scope,...change})});
       if(!resp.ok)throw Error();
-      await read();info.textContent=change.clear?'已清空':'偏好已保存';
+      if(await read())info.textContent=change.clear?'已清空':'偏好已保存';
     }catch{await read();info.textContent='未能保存，请刷新后重试。';}
     finally{controls.forEach(x=>x.disabled=false);}
   }
   $('#mi-sync').onclick=()=>{
-    if(page==='home'){selected=null;history.replaceState(null,'',location.pathname);}
+    if(page==='home')selectTurn(null);
     read();
   };
   read();

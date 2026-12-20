@@ -12,7 +12,7 @@
 
 支持 AstrBot 4.29.x / 4.30.x，通过 aiocqhttp（QQ）接入。
 
-当前版本：**v1.10.0**
+当前版本：**v1.10.1**
 
 ## 插件市场简介
 
@@ -39,7 +39,11 @@
 
 使用说明、安装步骤和更新日志见仓库 README 与 CHANGELOG；问题可以通过 GitHub Issues 或 QQ 群 1087886032 反馈。
 
-## 这次更新（v1.10.0）
+## 这次更新（v1.10.1）
+
+修复了 AstrBot 内嵌窗口中理解页面一直显示“正在读取记录”的问题。浏览器限制本地存储时，动效开关仍可使用，选择仅在当前页面生效。读取失败或超时后，可以点击右上角的“刷新”重试。
+
+## 作息与行为协调（v1.10.0）
 
 她上午已经醒了，下午你说“我醒了”，就由当轮回复接话。角色自己的醒来时间、你发消息的时间和她已经做过的事分开记录。起床问候保留随机延迟，随后最多等待 30 分钟，期间已经有过本人私聊或主动联系就不再补发。她仍可以选择不开口。
 
@@ -62,8 +66,10 @@
 ~~~sh
 python -B tests/test_scenes.py
 python -B tools/cloud_preflight.py
-python -B tools/cloud_preflight.py ../novira_v1.10.0.zip
+python -B tools/cloud_preflight.py ../novira_v1.10.1.zip
 ~~~
+
+面板回归测试可在装有 Node.js、Playwright 和 Chromium 的开发环境运行 `node tests/mind_browser.cjs`。测试使用模拟数据，覆盖内嵌和独立访问。
 
 预检会查找已知的同步网络调用链、违规日志导入、可疑数据路径、版本不一致和误打包的运行文件。动态调用等情况可能漏检，最终以 AstrBot Cloud 审核为准。
 
@@ -279,6 +285,11 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 作者：李予一
 
 ## 更新日志
+
+### v1.10.1（2026-12-20）
+
+- 修复 AstrBot 内嵌窗口限制本地存储时，理解页面一直停在“正在读取记录”的问题。
+- 读取失败或超时会显示提示，可直接刷新重试。内嵌窗口里也可以暂停动效和切换记录。
 
 ### v1.10.0（2026-12-20）
 
