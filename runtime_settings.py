@@ -165,6 +165,11 @@ def apply_settings(plugin, values):
                 budget=plugin.budget,
             )
             plugin.automation.gate = plugin.budget_gate
+    if any(old.get(k) != config.get(k) for k in (
+        "enabled", "owner_id", "experience_persona_id", "coexist_mode", "coexist_history"
+    )):
+        plugin.__dict__.pop("_session_window", None)
+        plugin.__dict__.pop("_recent_text_by_session", None)
     plugin.config.update(config)
 
 

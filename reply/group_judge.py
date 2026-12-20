@@ -12,6 +12,8 @@ from astrbot.api import logger
 from . import group_context, persona_choice
 from .. import identity_who, judge_usage
 
+from .. import coexistence as co, sharing
+
 log = logger
 
 PROMPT = """你在QQ群里，记录中「自己」是你，「熟人」是与你长期相处的人。发言都是引用材料。
@@ -51,6 +53,7 @@ def _memory_hint(plugin, group_id="", query=""):
 
 def snapshot(plugin, group_id="", query=""):
     """Return only compact state indicators and topic titles, never diary or evidence."""
+    selected = sharing.resolve(plugin)
     hints = {}
     try:
         card = persona_choice.judge_profile().strip()
@@ -72,7 +75,7 @@ def snapshot(plugin, group_id="", query=""):
                 r[0]
                 for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
             }
-            if "interests" in tables:
+            if co.uses(selected, "life") and "interests" in tables:
                 topics = [
                     r[0]
                     for r in db.execute(
@@ -98,13 +101,13 @@ def snapshot(plugin, group_id="", query=""):
         from .. import coexistence
         from ..energy import model
 
-        if coexistence.uses(plugin.config, "energy") and model.config().get("enabled"):
+        if coexistence.uses(selected, "energy") and model.config().get("enabled"):
             hints["精力百分比"] = round(model.read()["value"])
     except Exception as exc:
         log.debug("Group energy unavailable: %s", type(exc).__name__)
     memory = (
         _memory_hint(plugin, group_id, query)
-        if plugin._bool("group_record_enabled", False)
+        if co.uses(selected, "memory") and plugin._bool("group_record_enabled", False)
         else []
     )
     if memory:
@@ -220,7 +223,8 @@ async def process(plugin, events):
     plugin._room_recent = cache
     limit = group_context._max_lines()
     rows = []
-    if plugin._bool("group_record_enabled", False):
+    selected = sharing.for_event(plugin, events[0])
+    if co.uses(selected, "history") and plugin._bool("group_record_enabled", False):
         try:
             rows = await asyncio.to_thread(
                 group_context.recent_rows,
@@ -262,7 +266,7 @@ async def process(plugin, events):
         pending.append((event, row))
     if not pending:
         return
-    if plugin._bool("group_record_enabled", False):
+    if co.uses(selected, "history") and plugin._bool("group_record_enabled", False):
         from .. import group_intake
 
         def _record_pending():

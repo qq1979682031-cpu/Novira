@@ -182,6 +182,7 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
         + `<div class="track"><i style="width:${share[k] || 0}%"></i></div>`
         + `<span class="num">${parts[k] || 0} 字 · ${share[k] || 0}%</span></div>`).join('');
       $('total').innerHTML = `配置预览：<b>${d.total}</b> 字，约 <b>${Math.round(Number(d.total)*0.59)}</b> tokens（粗估）`;
+      if (d.shared_reply) $('total').append(' · 仅估算星芽的预设材料。理解等辅助用量单独统计，外部回复用量由对应服务记录。');
       const usage=d.judge_usage||{};
       $('auxiliaryUsage').textContent=usage.available===false
         ? '今日辅助用量暂时无法读取'

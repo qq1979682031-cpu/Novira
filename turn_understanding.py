@@ -12,7 +12,7 @@ from pathlib import Path
 LOG = logger
 
 
-def capture(db, now, *, owner_private=False, energy_text="", sleep_enabled=True):
+def capture(db, now, *, owner_private=False, energy_text="", sleep_enabled=True, busy_enabled=True):
     """Capture facts without changing the records or interpreting user intent.
 
     Args:
@@ -45,31 +45,32 @@ def capture(db, now, *, owner_private=False, energy_text="", sleep_enabled=True)
         return state
     if energy_text:
         facts.append("此刻精力：" + str(energy_text).strip()[:220])
-    try:
+    if busy_enabled:
         try:
-            from . import busy_state
-        except ImportError:
-            import busy_state
+            try:
+                from . import busy_state
+            except ImportError:
+                import busy_state
 
-        busy = busy_state.current(now)
-        if busy:
-            facts.append(
-                "对方已说明暂时在忙，到 "
-                + datetime.datetime.fromtimestamp(float(busy["until"])).strftime(
-                    "%m-%d %H:%M"
+            busy = busy_state.current(now)
+            if busy:
+                facts.append(
+                    "对方已说明暂时在忙，到 "
+                    + datetime.datetime.fromtimestamp(float(busy["until"])).strftime(
+                        "%m-%d %H:%M"
+                    )
+                    + "；原由："
+                    + json.dumps(
+                        str(busy.get("reason") or "未说明")[:60], ensure_ascii=False
+                    )
+                    + "。这是先前说明的安排，不代表已经核实他此刻的每个动作。"
                 )
-                + "；原由："
-                + json.dumps(
-                    str(busy.get("reason") or "未说明")[:60], ensure_ascii=False
-                )
-                + "。这是先前说明的安排，不代表已经核实他此刻的每个动作。"
-            )
-            state["sources"]["busy"] = {
-                "set_at": busy.get("set_at"),
-                "until": busy["until"],
-            }
-    except (ImportError, OSError, TypeError, ValueError) as exc:
-        LOG.warning("Understanding busy context unavailable: %s", type(exc).__name__)
+                state["sources"]["busy"] = {
+                    "set_at": busy.get("set_at"),
+                    "until": busy["until"],
+                }
+        except (ImportError, OSError, TypeError, ValueError) as exc:
+            LOG.warning("Understanding busy context unavailable: %s", type(exc).__name__)
     if not sleep_enabled:
         return state
     try:

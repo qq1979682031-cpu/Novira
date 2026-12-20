@@ -14,16 +14,16 @@ MODES = ("完整模式", "自由组合", "插件共存")
 FINAL_OPTIONS = ("自动", "星芽", "AstrBot Agent")
 # The schema, panel and routing use the same keys and defaults.
 OPTIONS = {
-    "history": (
-        True,
-        "同步外部对话",
-        "保留本人私聊原文，供日记、约定和主动联系参考。只记录实际发送成功的文字回复。",
-    ),
-    "memory": (
-        True,
-        "向外部回复提供记忆",
-        "按记忆设置检索，包含人物背景和日记。不会替换对方的人设。",
-    ),
+    "web": (True, "联网查询", "按需提供星芽的联网工具，不影响其他插件。"),
+    "compose": (True, "组织回复", "由星芽组织正文或向 Agent 提供表达指导。关闭后交回 AstrBot，不接管发送。"),
+    "understanding": (True, "对话理解", "独立判断本轮含义。交给 Agent 时，仅在本人私聊的标准请求中提供理解摘要。"),
+    "group": (True, "群聊参与", "沿用群聊范围和参与模式。关闭后群聊交给 AstrBot，不影响私聊。"),
+    "profile": (True, "用户画像", "按需使用已确认的画像。缺少画像时不影响其他材料。"),
+    "life": (True, "自主生活与学习", "负责自主活动、兴趣学习和相关经历。仍遵守原有时段和预算。"),
+    "diary": (True, "日记", "自动写日记并按需使用日记背景。保留已有日记和手动管理。"),
+    "qq": (True, "QQ 扩展", "控制星芽的空间定时任务、戳一戳等 QQ 互动。"),
+    "history": (True, "对话记录", "保存对话原文。关闭后不追加历史或归档，独立开启的提取、学习仍会保留所需凭据。"),
+    "memory": (True, "记忆检索", "按需提供长期记忆与旧对话，不控制新记忆提取。"),
     "record": (
         True,
         "从聊天提取长期记忆",
@@ -34,17 +34,9 @@ OPTIONS = {
         "关闭记忆提取时继续相处学习",
         "需已开启相处学习。仅处理新对话，沿用后台用量限制。",
     ),
-    "interaction": (True, "向外部回复提供相处要求", "按已生效的要求与经验提供上下文。"),
-    "mood": (
-        True,
-        "让外部对话影响心情",
-        "根据本人说的话更新情绪，按聊天偏好传递给回复方。",
-    ),
-    "energy": (
-        True,
-        "聊天消耗精力",
-        "每轮只扣一次。共存时按聊天偏好提供精力状态，作息曲线继续运转。",
-    ),
+    "interaction": (True, "相处要求", "使用已生效的要求、表达经验和场景规则。"),
+    "mood": (True, "情绪联动", "可独立评估情绪。关闭后理解仍可运行。"),
+    "energy": (True, "精力", "控制精力变化及聊天材料。作息默认跟随精力，也可以分开。"),
     "promises": (
         True,
         "跟进愿望与约定",
@@ -64,6 +56,11 @@ OPTIONS = {
     ),
 }
 TOOLS = {
+    "look_up": "web",
+    "mark_busy": "proactive",
+    "schedule_followup": "proactive",
+    "search_chat_archive": "memory",
+    "persona_change": "interaction",
     "speak_aloud": "voice",
     "draw_image": "draw",
     "send_meme": "meme",
@@ -85,6 +82,8 @@ def final_speaker(config, private=True):
     """Return the final speaker; full mode always belongs to star itself."""
     if config.get("coexist_mode") == MODES[0]:
         return "star"
+    if custom(config) and (not uses(config, "compose") or (not private and not uses(config, "group"))):
+        return "agent"
     key = "final_speaker_private" if private else "final_speaker_group"
     raw = str(config.get(key) or "自动").strip()
     if raw in ("星芽", "star"):
@@ -100,7 +99,7 @@ def uses(config, part):
 
 def mood_enabled(config):
     return config.get("affect_mode", "assist") in ("assist", "shadow") and (
-        not external(config) or uses(config, "mood")
+        uses(config, "mood")
     )
 
 
@@ -108,13 +107,64 @@ def extracting(config):
     return uses(config, "record") and config.get("auto_extract", True) is True
 
 
+def sleep_enabled(config):
+    if not custom(config):
+        return True
+    mode = config.get("coexist_sleep_mode", "跟随精力")
+    return mode == "独立开启" or (mode == "跟随精力" and uses(config, "energy"))
+
+
 def learning(config):
+    mode = config.get("coexist_learning_mode", "沿用旧设置") if custom(config) else "沿用旧设置"
+    allowed = mode == "开启" or (
+        mode == "沿用旧设置" and (extracting(config) or (custom(config) and uses(config, "learning")))
+    )
     return bool(
         config.get("enabled", True)
         and config.get("experience_enabled", True)
         and config.get("dialogue_learning_enabled", True)
-        and (extracting(config) or (custom(config) and uses(config, "learning")))
+        and allowed
     )
+
+
+def preference_learning(config):
+    if config.get("coexist_learning_mode", "沿用旧设置") == "沿用旧设置":
+        return uses(config, "learning")
+    return learning(config)
+
+
+def energy_available():
+    try:
+        import energy
+
+        return bool(energy.config().get("enabled", True))
+    except (ImportError, OSError, AttributeError, ValueError):
+        return False
+
+
+def disabled(config):
+    """Freeze the module boundaries for a single generation, including retries."""
+    if not custom(config):
+        return frozenset()
+    off = {k for k in OPTIONS if not uses(config, k)}
+    if learning(config):
+        off.discard("learning")
+    else:
+        off.add("learning")
+    if not sleep_enabled(config):
+        off.add("sleep")
+    return frozenset(off)
+
+
+def request_turns(req):
+    """Read only the host's current chat window. Never import tools or system text."""
+    turns = []
+    for row in list(getattr(req, "contexts", None) or ())[-10:]:
+        if isinstance(row, dict) and row.get("role") in ("user", "assistant"):
+            text = row.get("content")
+            if isinstance(text, str) and text.strip():
+                turns.append({"role": row["role"], "text": text[:360]})
+    return turns
 
 
 def filter_tools(plugin, req, config):
@@ -136,12 +186,6 @@ def filter_tools(plugin, req, config):
         )
         if owner is plugin:
             if name in TOOLS and not uses(config, TOOLS[name]):
-                continue
-            if (
-                external(config)
-                and name == "search_chat_archive"
-                and not uses(config, "memory")
-            ):
                 continue
         kept.append(item)
     if len(kept) != len(tools.tools):
@@ -203,6 +247,10 @@ async def prepare(plugin, event, req, owner, selected=None):
             "affect_mode",
         )
     }
+    observers = ("understanding", "history", "memory", "interaction", "mood", "energy", "profile",
+                 "diary", "promises", "proactive", "meme", "draw")
+    if not (extracting(cfg) or learning(cfg) or any(uses(cfg, k) for k in observers)):
+        return None
     components = getattr(getattr(event, "message_obj", None), "message", ()) or ()
     refs = [
         getattr(c, "url", None) or getattr(c, "file", None)
@@ -269,8 +317,8 @@ async def prepare(plugin, event, req, owner, selected=None):
                     )
         except Exception:
             LOG.exception("Native picture catalog unavailable")
-    history = plugin.history
-    recent = history.turns(owner, 24) if history and uses(cfg, "history") else []
+    history = getattr(plugin, "history", None)
+    recent = history.turns(owner, 24) if history and uses(cfg, "history") else request_turns(req)
     source = {
         "role": "user",
         "text": text,
@@ -298,31 +346,31 @@ async def prepare(plugin, event, req, owner, selected=None):
         except Exception:
             LOG.exception("Native user history unavailable")
     energy_text = ""
-    sleep_enabled = False
+    show_sleep = sleep_enabled(cfg) and energy_available()
     if uses(cfg, "energy"):
         try:
             from . import energy
 
             if energy.config()["enabled"]:
-                sleep_enabled = True
                 value = energy.consume()["value"]
                 if profile["energy"] != "off":
                     energy_text = energy.describe(value)
                     if profile["energy"] == "detailed":
                         energy_text += " " + energy.hint_text(value)
-                    notes.append("当前精力：" + energy_text.strip())
         except Exception:
             LOG.exception("Native energy unavailable")
-    # Understanding still supplies reference resolution for memory and interaction.
-    if text and (mood_enabled(cfg) or uses(cfg, "memory") or uses(cfg, "interaction")):
+    understand = uses(cfg, "understanding")
+    facts_sent = False
+    if text and (understand or mood_enabled(cfg)):
         try:
             from . import turn_understanding
 
             facts = turn_understanding.capture(
                 plugin.store.db_path, now, owner_private=True, energy_text=energy_text,
-                sleep_enabled=sleep_enabled
+                sleep_enabled=show_sleep, busy_enabled=uses(cfg, "proactive")
             )
-            state["facts"] = facts
+            facts["_disabled"] = tuple(disabled(cfg))
+            state["facts"] = facts if understand else {}
             task = None
             if plugin._claim_understanding(event, "coexistence"):
                 task = plugin._schedule_affect(
@@ -343,6 +391,9 @@ async def prepare(plugin, event, req, owner, selected=None):
                 facts["meaning"] = await asyncio.wait_for(
                     asyncio.shield(task), timeout=12
                 )
+                if understand and facts["meaning"]:
+                    notes.append(turn_understanding.render(facts))
+                    facts_sent = True
             if (
                 mood_enabled(cfg)
                 and cfg.get("affect_mode", "assist") == "assist"
@@ -353,6 +404,26 @@ async def prepare(plugin, event, req, owner, selected=None):
                 notes.append(mood_text(limit=1 if profile["affect"] == "basic" else 3))
         except Exception:
             LOG.exception("Native mood unavailable")
+    if energy_text and not facts_sent:
+        notes.append("当前精力：" + energy_text.strip())
+    if text and uses(cfg, "diary") and not uses(cfg, "memory"):
+        try:
+            from . import daynote
+
+            unit = daynote.unit_for(plugin.store, now)
+            if unit and unit.get("text"):
+                notes.append(unit["text"])
+        except Exception:
+            LOG.exception("Native diary context unavailable")
+    if text and uses(cfg, "profile"):
+        try:
+            from . import profile as user_profile
+
+            unit = user_profile.unit_for(plugin.store, getattr(event, "get_platform_name", lambda: "unknown")(), owner, now)
+            if unit and unit.get("text"):
+                notes.append(unit["text"])
+        except Exception:
+            LOG.exception("Native user profile unavailable")
     if text and uses(cfg, "interaction"):
         try:
             from . import behavior_understanding as bu
@@ -416,7 +487,7 @@ async def prepare(plugin, event, req, owner, selected=None):
 
             live = load_live_config()
             if live.get("enabled") and live.get("send_enabled"):
-                await plugin._detect_busy_window(text)
+                await plugin._detect_busy_window(text, selected=cfg)
         except Exception:
             LOG.exception("Native busy state unavailable")
     for note in notes:
@@ -463,7 +534,7 @@ async def finish(plugin, event, state):
             )
         except Exception:
             LOG.exception("Native commitment mention unavailable")
-    if state["text"]:
+    if state["text"] and (extracting(cfg) or learning(cfg) or uses(cfg, "interaction")):
         await plugin.capture_turn(
             event, SimpleNamespace(completion_text=reply, _novira_receipt=True)
         )

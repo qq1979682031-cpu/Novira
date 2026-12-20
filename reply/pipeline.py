@@ -797,6 +797,10 @@ async def reply(
     """生成一条回复（含分条）。永不抛异常。"""
     cfg = cfg or {}
     started = time.time()
+    off = cfg.get("_novira_off", ())
+    if "mood" in off:
+        affect = None
+        identity = None
     try:
         render_now = float(now_ts) if now_ts is not None else started
     except (TypeError, ValueError):
@@ -934,7 +938,7 @@ async def reply(
     prompt_cfg = prompt_profile.config()
     top_k = max(1, min(15, int(selection_conf.get("recall_top_k", 5))))
     top_k = prompt_cfg["memory_top"]
-    recall_enabled = selection_conf.get("inject_recall", True) and bool(query)
+    recall_enabled = "memory" not in off and selection_conf.get("inject_recall", True) and bool(query)
 
     keyword_limit = 6 if depth == "deep" else 3
 
@@ -1015,7 +1019,7 @@ async def reply(
         route["hits"] = len(merged_hits)
 
     # 画像：带 ID 的结构化条目（私聊才加，群聊一律不加）
-    if kind == "private" and selection_conf.get("inject_core", True):
+    if "profile" not in off and kind == "private" and selection_conf.get("inject_core", True):
         try:
             from .profile import build_items as _profile_items
 
@@ -1203,16 +1207,17 @@ async def reply(
         _time_text = str(time_info.get("text"))
         # 她自己的作息：真实记下来的睡下/醒来时刻。
         # 以前这个只能拿配置窗口推，问她"几点睡的"就只能编。
-        try:
-            _sleep = plugin_module("sleep_cycle")
+        if "sleep" not in off and cfg.get("_novira_sleep", True):
+            try:
+                _sleep = plugin_module("sleep_cycle")
 
-            _rhythm = _sleep.text_for_prompt(
-                str(getattr(store, "db_path", "") or ""), render_now
-            )
-            if _rhythm:
-                _time_text = _time_text + "\n" + _rhythm
-        except Exception as exc:  # noqa: BLE001
-            _skip("sleep_cycle.text", exc)
+                _rhythm = _sleep.text_for_prompt(
+                    str(getattr(store, "db_path", "") or ""), render_now
+                )
+                if _rhythm:
+                    _time_text = _time_text + "\n" + _rhythm
+            except Exception as exc:  # noqa: BLE001
+                _skip("sleep_cycle.text", exc)
         candidates.insert(
             0,
             {
@@ -1313,32 +1318,34 @@ async def reply(
             )
 
     # 画像是"我对这个人的印象"：只对当前说话人带，对不上一条都不带。
-    try:
-        _profile = plugin_module("profile")
+    if "profile" not in off:
+        try:
+            _profile = plugin_module("profile")
 
-        _pu = _profile.unit_for(
-            store,
-            (event_meta or {}).get("platform"),
-            (event_meta or {}).get("sender_id"),
-            render_now,
-        )
-        if kind == "private" and _pu:
-            candidates.append(_pu)
-    except Exception as exc:  # noqa: BLE001
-        _skip("profile", exc)
+            _pu = _profile.unit_for(
+                store,
+                (event_meta or {}).get("platform"),
+                (event_meta or {}).get("sender_id"),
+                render_now,
+            )
+            if kind == "private" and _pu:
+                candidates.append(_pu)
+        except Exception as exc:  # noqa: BLE001
+            _skip("profile", exc)
 
     # 他明确要求过的说话方式：固定带一小块，不参与检索竞争。
     # 这些条目本来躺在记忆里靠"像不像"被带出来，实测 200 次一次没中过——
     # 人说过讨厌哪些词，她还是照用。
-    try:
-        if kind == "private":
-            _pact = plugin_module("speech_pact")
-            await _pact.prepare(store, provider, render_now)
-            _pact_unit = _pact.unit_for(store, render_now)
-            if _pact_unit:
-                candidates.append(_pact_unit)
-    except Exception as exc:  # noqa: BLE001
-        _skip("speech_pact", exc)
+    if "interaction" not in off:
+        try:
+            if kind == "private":
+                _pact = plugin_module("speech_pact")
+                await _pact.prepare(store, provider, render_now)
+                _pact_unit = _pact.unit_for(store, render_now)
+                if _pact_unit:
+                    candidates.append(_pact_unit)
+        except Exception as exc:  # noqa: BLE001
+            _skip("speech_pact", exc)
 
     # 场景规矩：从这句话里抽"群里叫主人 / 别在群里说X"这类交代，
     # 抽到就存下来，并按当前场景把该守的带进提示词。
@@ -1346,7 +1353,7 @@ async def reply(
         _scene = plugin_module("scene_rules")
 
         # Commands are persisted only by the owner-bound semantic decision.
-        _scene_unit = _scene.unit_for(store, "group" if kind == "group" else "private")
+        _scene_unit = None if "interaction" in off else _scene.unit_for(store, "group" if kind == "group" else "private")
         if _scene_unit:
             candidates.append(_scene_unit)
         if kind == "group":
@@ -1365,7 +1372,7 @@ async def reply(
                     )
             except Exception:
                 pass
-        if (not skip_optional and (event_meta or {}).get("group_record_enabled")
+        if ("memory" not in off and not skip_optional and (event_meta or {}).get("group_record_enabled")
                 and event_meta.get("session_kind") == kind
                 and selection_conf.get("inject_recall", True)):
             scoped = await asyncio.to_thread(
@@ -1384,14 +1391,15 @@ async def reply(
         _skip("scene_rules", exc)
 
     # 他办到过的事：话题正好碰到，她可以自然提一句（不邀功、不反复提）。
-    if kind != "group":
-        try:
-            _wm = plugin_module("wish_mention")
-            _wu2 = _wm.mention_unit(str(store.db_path), user_text, render_now)
-            if _wu2:
-                candidates.append(_wu2)
-        except Exception as exc:  # noqa: BLE001
-            _skip("wish_mention", exc)
+    if "promises" not in off:
+        if kind != "group":
+            try:
+                _wm = plugin_module("wish_mention")
+                _wu2 = _wm.mention_unit(str(store.db_path), user_text, render_now)
+                if _wu2:
+                    candidates.append(_wu2)
+            except Exception as exc:  # noqa: BLE001
+                _skip("wish_mention", exc)
 
     # 群聊边界：她记得，但不主动往外说私事。
     # 这条替代了以前"群里不给记忆"那种一刀切。
@@ -1434,7 +1442,7 @@ async def reply(
             _owner = str((event_meta or {}).get("owner_id") or "")
             _su2 = await asyncio.to_thread(
                 _group_speaker,
-                store if (event_meta or {}).get("group_record_enabled") else None,
+                store if "profile" not in off and (event_meta or {}).get("group_record_enabled") else None,
                 sender_id=_sender,
                 group_id=str((event_meta or {}).get("group_id") or ""),
                 owner_id=_owner,
@@ -1443,7 +1451,7 @@ async def reply(
                 candidates.append(_su2)
         except Exception as exc:  # noqa: BLE001
             _skip("group_speaker", exc)
-    elif (not skip_optional and (event_meta or {}).get("group_record_enabled")
+    elif ("memory" not in off and not skip_optional and (event_meta or {}).get("group_record_enabled")
           and selection_conf.get("inject_recall", True)
           and event_meta.get("sender_id")
           and event_meta["sender_id"] == event_meta.get("owner_id") == event_meta.get("session_id")
@@ -1465,151 +1473,159 @@ async def reply(
     #
     # 这一步会调两次模型 + 一次搜索，慢的时候几十秒。以前是 await 在回复路径上，
     # 等于她一边回话一边等自己看完——现在丢到后台跑，回复该多快就多快。
-    try:
-        _study = plugin_module("self_study")
+    if "life" not in off:
+        try:
+            _study = plugin_module("self_study")
 
-        _task = asyncio.get_running_loop().create_task(_study.tick(store, render_now))
-        _BACKGROUND.add(_task)
-        _task.add_done_callback(_BACKGROUND.discard)
-    except Exception as exc:  # noqa: BLE001
-        _skip("self_study.tick", exc)
+            _task = asyncio.get_running_loop().create_task(_study.tick(store, render_now))
+            _BACKGROUND.add(_task)
+            _task.add_done_callback(_BACKGROUND.discard)
+        except Exception as exc:  # noqa: BLE001
+            _skip("self_study.tick", exc)
 
     # 被问到"你有什么爱好"这类自己的事：先给材料，没材料就让她照实说。
-    try:
-        _self = plugin_module("self_facts")
+    if "life" not in off:
+        try:
+            _self = plugin_module("self_facts")
 
-        _su=None
-        if kind=="private" and (understanding or {}).get("owner_private") is True:
-            _su=await asyncio.to_thread(
-                _self.unit_for,store,query,render_now,
-                period=retrieval.get("activity_period","recent") if query_from_understanding else "recent",
-                topic=retrieval.get("activity_topic","") if query_from_understanding else "",
-                selected=("self" in focused_kinds)
-                if query_from_understanding and retrieval.get("focus_complete") is True else None,
-            )
-        if _su:
-            candidates.append(_su)
-    except Exception as exc:  # noqa: BLE001
-        _skip("self_facts", exc)
+            _su=None
+            if kind=="private" and (understanding or {}).get("owner_private") is True:
+                _su=await asyncio.to_thread(
+                    _self.unit_for,store,query,render_now,
+                    period=retrieval.get("activity_period","recent") if query_from_understanding else "recent",
+                    topic=retrieval.get("activity_topic","") if query_from_understanding else "",
+                    selected=("self" in focused_kinds)
+                    if query_from_understanding and retrieval.get("focus_complete") is True else None,
+                )
+            if _su:
+                candidates.append(_su)
+        except Exception as exc:  # noqa: BLE001
+            _skip("self_facts", exc)
 
     # 自由活动（最小版）：每天第一次醒来，翻一条很久以前的旧账写进日记。
     # 不编剧情，只记录"翻到哪条、哪天的事"；不做就不做，出错不影响回复。
-    try:
-        _free = plugin_module("free_time")
+    if "life" not in off:
+        try:
+            _free = plugin_module("free_time")
 
-        if kind=="private" and (understanding or {}).get("owner_private") is True:
-            coord = plugin_module("coordination")
-            if coord.body(cfg.get("_novira_energy", True), time.time()) not in ("asleep", "unknown"):
-                if await asyncio.to_thread(_free.touch, store, render_now):
-                    coord.log("revisit", "done")
-    except Exception as exc:  # noqa: BLE001
-        _skip("free_time", exc)
+            if kind=="private" and (understanding or {}).get("owner_private") is True:
+                coord = plugin_module("coordination")
+                if coord.body("sleep" not in off and cfg.get("_novira_sleep", cfg.get("_novira_energy", True)), time.time()) not in ("asleep", "unknown"):
+                    if await asyncio.to_thread(_free.touch, store, render_now):
+                        coord.log("revisit", "done")
+        except Exception as exc:  # noqa: BLE001
+            _skip("free_time", exc)
 
     # 昨天的摘要：让她每天都有一个"昨天"，而不是只有"很久以前"。
-    try:
-        _daynote = plugin_module("daynote")
+    if "diary" not in off:
+        try:
+            _daynote = plugin_module("daynote")
 
-        _du = _daynote.unit_for(store, render_now) if kind == "private" and (
-            not route or "skip" not in route or "daynote" in focused_kinds
-        ) else None
-        if _du:
-            candidates.append(_du)
-    except Exception as exc:  # noqa: BLE001
-        _skip("daynote", exc)
+            _du = _daynote.unit_for(store, render_now) if kind == "private" and (
+                not route or "skip" not in route or "daynote" in focused_kinds
+            ) else None
+            if _du:
+                candidates.append(_du)
+        except Exception as exc:  # noqa: BLE001
+            _skip("daynote", exc)
 
     # 到期没兑现的约定：到点翻出来，让它有机会轻轻提一次。
     _commitment_ids = []
-    try:
-        _commit = plugin_module("commitments")
-        if kind != "group":
-            await _commit.resolve_dates(
-                str(store.db_path),
-                provider,
-                datetime.datetime.fromtimestamp(render_now).strftime("%Y-%m-%d"),
-            )
+    if "promises" not in off:
+        try:
+            _commit = plugin_module("commitments")
+            if kind != "group":
+                await _commit.resolve_dates(
+                    str(store.db_path),
+                    provider,
+                    datetime.datetime.fromtimestamp(render_now).strftime("%Y-%m-%d"),
+                )
 
-        # 约定这条线也要落进"她真正在用的那份心境"里，
-        # 不然失望只记在一个没人读的命名空间。
-        # `owner:<qq号>` 是没绑上 scope 时的占位值，不能当真的用。
-        _affect_scope = ""
-        if affect is not None:
-            try:
-                _getter = getattr(affect, "scope_key", None)
-                if callable(_getter):
-                    _affect_scope = str(_getter() or "")
-            except Exception:  # noqa: BLE001
-                _affect_scope = ""
-            if _affect_scope.startswith("owner:"):
-                _affect_scope = ""
-            if not _affect_scope and identity:
+            # 约定这条线也要落进"她真正在用的那份心境"里，
+            # 不然失望只记在一个没人读的命名空间。
+            # `owner:<qq号>` 是没绑上 scope 时的占位值，不能当真的用。
+            _affect_scope = ""
+            if affect is not None:
                 try:
-                    _affect_scope = str(affect.scope(identity) or "")
+                    _getter = getattr(affect, "scope_key", None)
+                    if callable(_getter):
+                        _affect_scope = str(_getter() or "")
                 except Exception:  # noqa: BLE001
                     _affect_scope = ""
+                if _affect_scope.startswith("owner:"):
+                    _affect_scope = ""
+                if not _affect_scope and identity:
+                    try:
+                        _affect_scope = str(affect.scope(identity) or "")
+                    except Exception:  # noqa: BLE001
+                        _affect_scope = ""
 
-        # 他已经做到的事要先结账：不然"照片都发了、她还问是不是快忘啦"。
-        # 只认最近对话里"兑现词 + 摘要里的词"同时对上，宁可漏结。
-        _commit.settle_if_done(
-            str(getattr(store, "db_path", "") or ""),
-            [
-                {"text": t.get("text"), "ts": t.get("ts")}
-                for t in prompt_turns[-12:]
-                if isinstance(t, dict)
-            ],
-            render_now,
-            scope=_affect_scope,
-        )
+            # 他已经做到的事要先结账：不然"照片都发了、她还问是不是快忘啦"。
+            # 只认最近对话里"兑现词 + 摘要里的词"同时对上，宁可漏结。
+            _commit.settle_if_done(
+                str(getattr(store, "db_path", "") or ""),
+                [
+                    {"text": t.get("text"), "ts": t.get("ts")}
+                    for t in prompt_turns[-12:]
+                    if isinstance(t, dict)
+                ],
+                render_now,
+                scope=_affect_scope,
+            )
 
-        _cu = (
-            None
-            if kind == "group"
-            else _commit.unit_for(store, render_now, scope=_affect_scope)
-        )
-        if _cu:
-            _commitment_ids = list(_cu.pop("_commitment_ids", []) or [])
-            candidates.append(_cu)
-    except Exception as exc:  # noqa: BLE001
-        _commitment_ids = []
-        _skip("commitments", exc)
+            _cu = (
+                None
+                if kind == "group"
+                else _commit.unit_for(store, render_now, scope=_affect_scope)
+            )
+            if _cu:
+                _commitment_ids = list(_cu.pop("_commitment_ids", []) or [])
+                candidates.append(_cu)
+        except Exception as exc:  # noqa: BLE001
+            _commitment_ids = []
+            _skip("commitments", exc)
 
     # 已采纳的表达习惯：只带 1 条，别堆。
-    try:
-        _lessons = plugin_module("expression_lessons")
+    if "interaction" not in off or "learning" not in off:
+        try:
+            _lessons = plugin_module("expression_lessons")
 
-        _lu = _lessons.unit_for(
-            store, understanding=understanding, current_text=user_text
-        )
-        if _lu:
-            # An example selected for the social tone must not replace a pending answer.
-            compatible = {
-                "open": ("answer",), "repair": ("answer",), "task": ("answer",),
-                "feelings": ("feelings",), "sharing": ("listen",),
-                "settled": ("reconnect", "affection", "stance"),
-            }
-            # A confirmed answer already has a real exchange to continue.
-            # Keep approved preferences and facts, omit the fictional scene.
-            if not _lu.get("reference") or (
-                _reply_module.use_example(understanding, user_text)
-                and (exchange not in compatible or _lu["reference"] in compatible[exchange])
-            ):
-                candidates.append(_lu)
-        # 攒到新材料就提炼一条候选（不生效，等人在面板上点）。
-        await _lessons.maybe_extract(store)
-    except Exception as exc:  # noqa: BLE001
-        _skip("expression_lessons", exc)
+            _lu = None if "interaction" in off else _lessons.unit_for(
+                store, understanding=understanding, current_text=user_text
+            )
+            if _lu:
+                # An example selected for the social tone must not replace a pending answer.
+                compatible = {
+                    "open": ("answer",), "repair": ("answer",), "task": ("answer",),
+                    "feelings": ("feelings",), "sharing": ("listen",),
+                    "settled": ("reconnect", "affection", "stance"),
+                }
+                # A confirmed answer already has a real exchange to continue.
+                # Keep approved preferences and facts, omit the fictional scene.
+                if not _lu.get("reference") or (
+                    _reply_module.use_example(understanding, user_text)
+                    and (exchange not in compatible or _lu["reference"] in compatible[exchange])
+                ):
+                    candidates.append(_lu)
+            # 攒到新材料就提炼一条候选（不生效，等人在面板上点）。
+            if "learning" not in off:
+                await _lessons.maybe_extract(store)
+        except Exception as exc:  # noqa: BLE001
+            _skip("expression_lessons", exc)
 
     # 联网这件事交给她自己：她有 look_up 工具，判断要不要查是她的活。
     # 以前这里用"查/搜/帮我看看"之类的词替她决定，漏一个就答不上来。
     # 现在只保留一个安全网：明确问"实时数据"（天气/汇率/价格）而她没查时，
     # 提示她别凭记忆编——只提示，不替她查。
-    try:
-        _web = plugin_module("websearch")
+    if "web" not in off:
+        try:
+            _web = plugin_module("websearch")
 
-        _wu = _web.live_data_hint(user_text, render_now, kind=kind)
-        if _wu:
-            candidates.append(_wu)
-    except Exception as exc:  # noqa: BLE001
-        _skip("websearch", exc)
+            _wu = _web.live_data_hint(user_text, render_now, kind=kind)
+            if _wu:
+                candidates.append(_wu)
+        except Exception as exc:  # noqa: BLE001
+            _skip("websearch", exc)
 
     _all_mem = [x for x in candidates if x["kind"] == "memory"]
     # 心情会影响她想起什么：生气时更容易想起让她气的事，心里软时更容易想起暖的。
@@ -2089,13 +2105,14 @@ async def reply(
     )
     shape = shadow.pick_shape()
     energy_hint = ""
-    try:
-        import energy as _energy
+    if "energy" not in off:
+        try:
+            import energy as _energy
 
-        _observed_energy = (understanding or {}).get("energy") or {}
-        energy_hint = _energy.hint_text(_observed_energy.get("value"))
-    except Exception:
-        energy_hint = ""
+            _observed_energy = (understanding or {}).get("energy") or {}
+            energy_hint = _energy.hint_text(_observed_energy.get("value"))
+        except Exception:
+            energy_hint = ""
 
     profile = prompt_cfg
     mood = ""
@@ -2293,24 +2310,25 @@ async def reply(
     # 第一步观测：回复最终拿到了哪份情绪材料、为什么没拿到。
     # 标识来自调用方传入的 event_meta；kind 是 private/group 字符串，不是消息。
     _meta = event_meta if isinstance(event_meta, dict) else {}
-    try:
-        _obs_mod = plugin_module("affect_obs")
+    if "mood" not in off:
+        try:
+            _obs_mod = plugin_module("affect_obs")
 
-        _obs_mod.note(
-            getattr(store, "db_path", ""),
-            "final",
-            "mood_used" if str(mood_material or "").strip() else "mood_empty",
-            trace=str(_rid or ""),
-            session_id=str(session_id),
-            message_id=str(_meta.get("message_id") or ""),
-            detail="reply_pipeline:%s:mood_chars=%d:shape=%s"
-            % (mood_why, len(mood_material or ""), shape["name"]),
-            text_len=len(mood_material or ""),
-            text_sha=_obs_mod.digest(mood_material),
-            extra={"shape": shape["name"], "memory_units": len(memories)},
-        )
-    except Exception:
-        pass
+            _obs_mod.note(
+                getattr(store, "db_path", ""),
+                "final",
+                "mood_used" if str(mood_material or "").strip() else "mood_empty",
+                trace=str(_rid or ""),
+                session_id=str(session_id),
+                message_id=str(_meta.get("message_id") or ""),
+                detail="reply_pipeline:%s:mood_chars=%d:shape=%s"
+                % (mood_why, len(mood_material or ""), shape["name"]),
+                text_len=len(mood_material or ""),
+                text_sha=_obs_mod.digest(mood_material),
+                extra={"shape": shape["name"], "memory_units": len(memories)},
+            )
+        except Exception:
+            pass
     if isinstance(capture, dict):
         try:
             capture["messages"] = messages
@@ -2728,27 +2746,28 @@ async def reply(
     # 回执：这一轮到底真的做成了什么。
     receipts = {"image": False, "draw": False, "voice": False, "file": False}
     image = None
-    try:
-        from .meme import pick_category as _pick_category
+    if "meme" not in off:
+        try:
+            from .meme import pick_category as _pick_category
 
-        # 不再用词表猜"他是不是在要表情包"：他自己要，就让她自己挑；
-        # 她决定发的时候会在话尾留标记（meme_marker）。
-        forced = False
-        if meme_marker:
-            # 发不发由她决定（末尾那个标记），或者他明确要——都不再抽签。
-            _wanted = meme_marker
-            if not _wanted:
-                _wanted = "happy"
-            image = _pick_category(_wanted)
-            if not image and forced:
-                for _alt in ("happy", "teasing", "greeting", "sad"):
-                    image = _pick_category(_alt)
-                    if image:
-                        break
-            if forced and not image:
-                _receipt_log({"event": "meme_missing", "wanted": _wanted})
-    except Exception:
-        image = None
+            # 不再用词表猜"他是不是在要表情包"：他自己要，就让她自己挑；
+            # 她决定发的时候会在话尾留标记（meme_marker）。
+            forced = False
+            if meme_marker:
+                # 发不发由她决定（末尾那个标记），或者他明确要——都不再抽签。
+                _wanted = meme_marker
+                if not _wanted:
+                    _wanted = "happy"
+                image = _pick_category(_wanted)
+                if not image and forced:
+                    for _alt in ("happy", "teasing", "greeting", "sad"):
+                        image = _pick_category(_alt)
+                        if image:
+                            break
+                if forced and not image:
+                    _receipt_log({"event": "meme_missing", "wanted": _wanted})
+        except Exception:
+            image = None
     # Selecting an image is not a receipt from the adapter.
     for receipt_kind in ("image", "draw", "voice", "file"):
         receipts[receipt_kind] = bool(

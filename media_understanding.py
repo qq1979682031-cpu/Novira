@@ -602,6 +602,13 @@ async def prepare(
         "provider": provider,
     }
     event._nebula_media = state
+    if __package__:
+        from . import coexistence
+    else:
+        import coexistence
+    config = getattr(event, "_novira_selected", getattr(plugin, "config", {}))
+    if not (coexistence.uses(config, "meme") or coexistence.uses(config, "draw")):
+        return state
     if not event.is_private_chat() or str(event.get_sender_id()) != str(owner_id()):
         return state
     catalog = [
@@ -696,11 +703,7 @@ async def prepare(
             plan["favorite"],
             plan["auto_collect"],
         )
-        if __package__:
-            from . import coexistence
-        else:
-            import coexistence
-        config = getattr(plugin, "config", {})
+
         if coexistence.custom(config):
             if not coexistence.uses(config, "meme"):
                 plan["auto_collect"] = None

@@ -8,6 +8,14 @@ LOG = logger
 # These are functional roles, never plugin names. History and independent learning
 # remain explicit user choices. The current reply itself belongs to AstrBot in shared mode.
 ROLES = (
+    "web",
+    "compose",
+    "understanding",
+    "group",
+    "profile",
+    "life",
+    "diary",
+    "qq",
     "memory",
     "record",
     "interaction",
@@ -151,19 +159,38 @@ def resolve(plugin, event=None, req=None):
     original = plugin.config
     if original.get("coexist_mode") != "插件共存":
         return original
+    return apply_view(original, snapshot(plugin, event, req))
+
+
+def apply_view(original, view):
+    """The panel and the running plugin use the same resolution rules."""
     values = dict(original)
-    view = snapshot(plugin, event, req)
     for key in ROLES:
         choice = original.get("coexist_policy_" + key, "自动")
         if not valid_policy(choice):
             choice = "自动"
         if choice == "自动":
-            give_way = bool(view["providers"].get(key))
+            give_way = bool(view.get("providers", {}).get(key))
         elif choice.startswith("plugin:"):
-            peer = view["plugins"].get(choice[7:])
-            give_way = peer is not None and key not in peer["unavailable"]
+            peer = view.get("plugins", {}).get(choice[7:])
+            give_way = peer is not None and key not in peer.get("unavailable", ())
         else:
             give_way = False
         if give_way:
             values["coexist_" + key] = False
     return values
+
+
+def routing_keys(config):
+    """Never attach the complete plugin configuration or credentials to an event."""
+    return {key: value for key, value in config.items() if key.startswith(("coexist_", "final_speaker_"))
+            or key in ("enabled", "auto_extract", "affect_mode", "dialogue_learning_enabled", "experience_enabled")}
+
+
+def for_event(plugin, event, req=None):
+    """Use one decision from admission to receipt, without mutating shared settings."""
+    selected = getattr(event, "_novira_selected", None)
+    if not isinstance(selected, dict):
+        selected = routing_keys(resolve(plugin, event, req))
+        event._novira_selected = selected
+    return selected

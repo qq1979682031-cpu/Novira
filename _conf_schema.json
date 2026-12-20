@@ -38,14 +38,14 @@
   },
   "coexist_history": {
     "type": "bool",
-    "description": "插件共存 · 同步外部对话",
-    "hint": "保留本人私聊原文，供日记、约定和主动联系参考。仅收录发送成功的文字。",
+    "description": "插件共存 · 对话记录",
+    "hint": "保存对话原文。关闭后不追加历史或归档，独立开启的提取、学习仍会保留所需凭据。",
     "default": true
   },
   "coexist_memory": {
     "type": "bool",
-    "description": "插件共存 · 向外部回复提供记忆",
-    "hint": "按记忆设置检索，包含人物背景和日记。不会替换对方的人设。",
+    "description": "插件共存 · 记忆检索",
+    "hint": "按需提供长期记忆与旧对话，不控制新记忆提取。",
     "default": true
   },
   "coexist_record": {
@@ -62,20 +62,20 @@
   },
   "coexist_interaction": {
     "type": "bool",
-    "description": "插件共存 · 向外部回复提供相处要求",
-    "hint": "按已生效的要求与经验提供上下文。",
+    "description": "插件共存 · 相处要求",
+    "hint": "使用已生效的要求、表达经验和场景规则。",
     "default": true
   },
   "coexist_mood": {
     "type": "bool",
-    "description": "插件共存 · 让外部对话影响心情",
-    "hint": "根据本人说的话更新情绪，按聊天偏好传递给回复方。",
+    "description": "插件共存 · 情绪联动",
+    "hint": "可独立评估情绪。关闭后理解仍可运行。",
     "default": true
   },
   "coexist_energy": {
     "type": "bool",
-    "description": "插件共存 · 聊天消耗精力",
-    "hint": "每轮只扣一次。共存时按聊天偏好提供精力状态，作息曲线继续运转。",
+    "description": "插件共存 · 精力",
+    "hint": "控制精力变化及聊天材料。作息默认跟随精力，也可以分开。",
     "default": true
   },
   "coexist_promises": {
@@ -532,7 +532,7 @@
   },
   "coexist_policy_memory": {
     "type": "string",
-    "description": "插件共存 · 向外部回复提供记忆分工",
+    "description": "插件共存 · 记忆检索分工",
     "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
     "default": "自动"
   },
@@ -544,19 +544,19 @@
   },
   "coexist_policy_interaction": {
     "type": "string",
-    "description": "插件共存 · 向外部回复提供相处要求分工",
+    "description": "插件共存 · 相处要求分工",
     "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
     "default": "自动"
   },
   "coexist_policy_mood": {
     "type": "string",
-    "description": "插件共存 · 让外部对话影响心情分工",
+    "description": "插件共存 · 情绪联动分工",
     "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
     "default": "自动"
   },
   "coexist_policy_energy": {
     "type": "string",
-    "description": "插件共存 · 聊天消耗精力分工",
+    "description": "插件共存 · 精力分工",
     "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
     "default": "自动"
   },
@@ -609,5 +609,123 @@
     "type": "int",
     "description": "私聊发送失败最多重试次数",
     "default": 3
+  },
+  "coexist_web": {
+    "type": "bool",
+    "description": "插件共存 · 联网查询",
+    "hint": "按需提供星芽的联网工具，不影响其他插件。",
+    "default": true
+  },
+  "coexist_policy_web": {
+    "type": "string",
+    "description": "插件共存 · 联网查询分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_compose": {
+    "type": "bool",
+    "description": "插件共存 · 组织回复",
+    "hint": "由星芽组织正文或向 Agent 提供表达指导。关闭后交回 AstrBot，不接管发送。",
+    "default": true
+  },
+  "coexist_policy_compose": {
+    "type": "string",
+    "description": "插件共存 · 组织回复分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_understanding": {
+    "type": "bool",
+    "description": "插件共存 · 对话理解",
+    "hint": "独立判断本轮含义。交给 Agent 时，仅在本人私聊的标准请求中提供理解摘要。",
+    "default": true
+  },
+  "coexist_policy_understanding": {
+    "type": "string",
+    "description": "插件共存 · 对话理解分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_group": {
+    "type": "bool",
+    "description": "插件共存 · 群聊参与",
+    "hint": "沿用群聊范围和参与模式。关闭后群聊交给 AstrBot，不影响私聊。",
+    "default": true
+  },
+  "coexist_policy_group": {
+    "type": "string",
+    "description": "插件共存 · 群聊参与分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_profile": {
+    "type": "bool",
+    "description": "插件共存 · 用户画像",
+    "hint": "按需使用已确认的画像。缺少画像时不影响其他材料。",
+    "default": true
+  },
+  "coexist_policy_profile": {
+    "type": "string",
+    "description": "插件共存 · 用户画像分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_life": {
+    "type": "bool",
+    "description": "插件共存 · 自主生活与学习",
+    "hint": "负责自主活动、兴趣学习和相关经历。仍遵守原有时段和预算。",
+    "default": true
+  },
+  "coexist_policy_life": {
+    "type": "string",
+    "description": "插件共存 · 自主生活与学习分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_diary": {
+    "type": "bool",
+    "description": "插件共存 · 日记",
+    "hint": "自动写日记并按需使用日记背景。保留已有日记和手动管理。",
+    "default": true
+  },
+  "coexist_policy_diary": {
+    "type": "string",
+    "description": "插件共存 · 日记分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_qq": {
+    "type": "bool",
+    "description": "插件共存 · QQ 扩展",
+    "hint": "控制星芽的空间定时任务、戳一戳等 QQ 互动。",
+    "default": true
+  },
+  "coexist_policy_qq": {
+    "type": "string",
+    "description": "插件共存 · QQ 扩展分工",
+    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "default": "自动"
+  },
+  "coexist_sleep_mode": {
+    "type": "string",
+    "description": "插件共存 · 作息与睡眠",
+    "options": [
+      "跟随精力",
+      "独立开启",
+      "关闭"
+    ],
+    "default": "跟随精力",
+    "hint": "独立开启时仍遵守作息总开关和睡眠静默设置。"
+  },
+  "coexist_learning_mode": {
+    "type": "string",
+    "description": "插件共存 · 相处学习",
+    "options": [
+      "沿用旧设置",
+      "开启",
+      "关闭"
+    ],
+    "default": "沿用旧设置",
+    "hint": "沿用时遵循旧版记忆提取与独立学习设置。开启仍需允许相处学习。"
   }
 }

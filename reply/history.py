@@ -198,3 +198,17 @@ class History:
             if str(item.get("text") or "").strip() == target:
                 return dict(item)
         return None
+
+
+class SessionWindow(History):
+    """Bounded in-process continuity for users who disabled persistent history."""
+
+    def __init__(self):
+        self.data = {}
+        self._loaded = True
+
+    def save(self):
+        for key, rows in self.data.items():
+            self.data[key] = rows[-24:]
+        while len(self.data) > 64:
+            self.data.pop(next(iter(self.data)))

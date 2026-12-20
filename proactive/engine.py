@@ -148,20 +148,22 @@ async def tick(
     records: list[dict[str, Any]] = []
     try:
         _import_baseline(st, db, config)
+        off = config.get("_novira_off", ())
         night = None
-        try:
-            import energy as _energy
+        if "energy" not in off:
+            try:
+                import energy as _energy
 
-            # 注意：不能叫 _state —— 这个函数里 _state() 是读状态文件的工具函数，
-            # 一旦同名赋值，前面那次调用就会变成「局部变量未赋值」
-            energy_now = _energy.read()
-            night = (
-                {"mode": energy_now["mode"], "energy": energy_now["value"]}
-                if _energy.config()["enabled"]
-                else {"mode": "clear", "energy": 100}
-            )
-        except Exception:
-            night = _kv_json(db, "night.state", None)
+                # 注意：不能叫 _state —— 这个函数里 _state() 是读状态文件的工具函数，
+                # 一旦同名赋值，前面那次调用就会变成「局部变量未赋值」
+                energy_now = _energy.read()
+                night = (
+                    {"mode": energy_now["mode"], "energy": energy_now["value"]}
+                    if _energy.config()["enabled"]
+                    else {"mode": "clear", "energy": 100}
+                )
+            except Exception:
+                night = _kv_json(db, "night.state", None)
         for row in collect(db, config, persona_id, now):
             sid = row["session_id"]
             if allow and sid not in allow:
@@ -198,7 +200,7 @@ async def tick(
                 cfg=config,
                 affinity_stage=_affinity_stage(db, persona_id, sid),
                 night=night,
-                promise_warm=_promise_warm(db, persona_id, sid, now),
+                promise_warm="promises" not in off and _promise_warm(db, persona_id, sid, now),
                 now=now,
             )
             record: dict[str, Any] = {

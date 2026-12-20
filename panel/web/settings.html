@@ -19,6 +19,8 @@ html.nocturne-load-failed::after{content:"页面加载较慢，请刷新重试�
 #items.coexist .role-state.quiet{color:var(--dim)}
 #items.coexist .role-state:before{content:"";display:inline-block;width:5px;height:5px;background:currentColor;border-radius:50%;margin:0 7px 2px 0}
 #items.coexist .role-summary{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;line-height:1.8;font-size:13px;background:linear-gradient(105deg,rgba(95,145,220,.13),rgba(110,145,215,.025));border:1px solid var(--border,#34435a);border-radius:14px;margin:15px 0 26px;padding:16px 20px}
+#items.coexist #onlyPick{margin-left:auto;font-size:13px;min-height:36px;padding:5px 13px;border:1px solid var(--border,#34435a);color:var(--glow);background:transparent;border-radius:10px;cursor:pointer}
+#items.coexist #onlyPick:hover{background:rgba(160,185,245,.1)}
 #items.coexist .role-summary b{color:var(--paper,#e9f0ff);font-weight:600}
 #items.coexist .role-summary span{color:var(--dim);overflow-wrap:anywhere}
 #items.coexist .role-summary small{width:100%;color:var(--dim);font-size:12px}
@@ -322,6 +324,14 @@ aside #nav{margin-top:4px;padding-top:6px}
 
 
 
+  let combination = {};
+  const blocks = [
+    ['对话', ['compose','understanding','group']],
+    ['记录与回忆', ['history','record','memory','profile']],
+    ['相处', ['interaction','learning_mode','promises','mood']],
+    ['生活', ['energy','sleep_mode','life','diary','proactive']],
+    ['工具', ['voice','draw','meme','web','qq']]
+  ];
   function sharedRow(item, policy) {
     const part = item.path.slice(8);
     const enabled = drafts.get('plugin::'+item.path) ?? item.value;
@@ -336,7 +346,7 @@ aside #nav{margin-top:4px;padding-top:6px}
       const id = selected.slice(7);
       const found = targets.find(([key]) => key===id);
       if (!found) choices.push([selected,'交给 '+(peers[id]?.label || id)+(sharing?'（未就绪）':'')]);
-      status = !sharing ? '等待检测' : found ? '已指定 · '+found[1].label : '对方不可用，恢复原设置';
+      status = !sharing ? '等待检测' : found ? '让位 · '+found[1].label+'（未验证数据接入）' : '对方不可用，恢复原设置';
       kind = found ? 'away' : 'warn';
     } else if (selected==='停用') {
       status = '已停用'; kind = 'quiet';
@@ -346,9 +356,12 @@ aside #nav{margin-top:4px;padding-top:6px}
     } else if (!sharing) {
       status = '等待检测'; kind = 'quiet';
     } else if (owners.length) {
-      status = '让位给 '+owners.join('、'); kind = 'away';
+      status = '让位 · '+owners.join('、')+'（未验证数据接入）'; kind = 'away';
     } else {
       status = '遵循星芽设置';
+    }
+    if (!kind && combination.warnings?.[part]) {
+      status = combination.warnings[part]; kind = 'warn';
     }
     const pending = drafts.has('plugin::'+item.path) || drafts.has('plugin::'+policy.path);
     if (pending) status = '未保存 · '+status;
@@ -371,43 +384,60 @@ aside #nav{margin-top:4px;padding-top:6px}
     $('note').textContent = cat.note || '';
 
     const mode = drafts.get('plugin::coexist_mode') ?? cat.items.find(i => i.path === 'coexist_mode')?.value;
-    const nativeOnly = ['history', 'memory', 'interaction', 'mood'].map(k => 'coexist_' + k);
+    const layout = blocks.flatMap(([,keys]) => keys.map(k=>'coexist_'+k));
     const visible = cat.key !== 'coexistence' ? cat.items : cat.items.filter(item => {
       if (item.path === 'coexist_mode') return true;
       if (item.path.startsWith('coexist_policy_')) return false;
       if (mode === '完整模式') return false;
-      if (nativeOnly.includes(item.path)) return mode === '插件共存';
+
       return true;
-    });
+    }).sort((a,b)=>layout.indexOf(a.path)-layout.indexOf(b.path));
     if (cat.key === 'coexistence') {
       $('note').textContent = ({
         '完整模式': '星芽沿用原有设置。切换模式不会删除记忆，也不会重置其他栏目。',
-        '自由组合': '由星芽处理聊天，按需选择参与的功能。这里关闭的环节会暂停，其他栏目原有的关闭设置依然有效。',
-        '插件共存': '回复交给 AstrBot 和其他插件。星芽通过 AstrBot 的标准对话流程参与本人私聊，原有功能开关依然有效。'
+        '自由组合': '单独开启需要的功能。关闭组织回复后，星芽仍可向 AstrBot 标准私聊请求提供已选材料。',
+        '插件共存': '自动让位只暂停星芽对应的功能。外部插件需主动共享材料，绕开标准请求的回复无法接收星芽的理解。'
       })[mode] || cat.note;
     }
     $('items').classList.toggle('coexist', cat.key === 'coexistence');
-    const groups = {
-      coexist_history:'对话与记忆',
-      coexist_record: mode === '自由组合' ? '对话与记忆' : '',
-      coexist_interaction:'相处与状态',
-      coexist_energy: mode === '自由组合' ? '相处与状态' : '',
-      coexist_voice:'语音与图片'
+    const groups = Object.fromEntries(blocks.map(([title,keys])=>['coexist_'+keys[0],title]));
+    const value = path => drafts.get('plugin::'+path) ?? cat.items.find(i=>i.path===path)?.value;
+    const local = key => {
+      if (!value('coexist_'+key)) return false;
+      if (mode !== '插件共存') return true;
+      const p = value('coexist_policy_'+key) || '自动';
+      if (p==='自动') return !sharing?.providers?.[key]?.length;
+      if (!p.startsWith('plugin:')) return true;
+      const peer=sharing?.plugins?.[p.slice(7)];
+      return !peer || peer.unavailable?.includes(key);
+    };
+    const speaker = room => {
+      const choice=value('final_speaker_'+room);
+      if (combination.enabled===false || !local('compose') || (room==='group' && !local('group'))) return 'AstrBot';
+      if (choice==='AstrBot Agent' || (mode==='插件共存' && choice!=='星芽')) return 'AstrBot';
+      return combination.reply===false ? '星芽回复未开启' : '星芽';
     };
     const shared = mode === '插件共存' && cat.key === 'coexistence';
     const candidates = Object.values(sharing?.plugins || {});
     const headline = !sharing ? '等待后台同步' : candidates.length ? '可指定 '+candidates.length+' 个插件' : '暂无可指定的插件';
-    const summary = '<div class="role-summary"><b>功能分工</b><span>'+headline+'</span>'
-      +'<small>自动让位按已识别的功能生效。手动指定前，请确认对方已开启该功能。对方停用后，星芽恢复原设置。</small>'
-      +'<small>下方预览以当前检测结果为准。选择「星芽优先」不会关闭其他插件。</small></div>';
+    const summary = '<div class="role-summary"><b>当前选择</b><span>私聊 · '+speaker('private')+'</span><span>群聊 · '+speaker('group')+'</span>'
+      + (shared ? '<span>'+headline+'</span>' : '')
+      + '<button type="button" id="onlyPick">全部关掉再选</button>'
+      + '<small>选择只在保存后生效，原有总开关、群聊范围和隐私限制仍然有效。'
+      + (shared ? '指定插件不可用时沿用星芽原设置。让位不代表已读取对方数据。' : '')
+      + (combination.enabled===false ? '星芽总开关已关闭。' : '')
+      + (local('group') && speaker('group')==='AstrBot' ? '群聊参与需由星芽接管群聊。' : '')
+      + '</small></div>';
     $('items').innerHTML = visible.map(item => {
       const heading = groups[item.path] ? '<div class="'+(shared?'split-caption':'group-title')+'">'+groups[item.path]+'</div>' : '';
       const policy = shared && cat.items.find(i => i.path === 'coexist_policy_'+item.path.slice(8));
       if (policy) return heading + sharedRow(item, policy);
-      return heading + '<div class="row"><div><label>' + esc(item.label) + '</label>'
+      const part = item.path.slice(8);
+      const warn = cat.key==='coexistence' && value(item.path) && value(item.path)!=='关闭' && combination.warnings?.[part];
+      return heading + '<div class="row"><div><label>' + esc(item.label) + '</label>' + (warn ? ' <span class="role-state warn">'+esc(warn)+'</span>' : '')
         + (item.note ? '<span class="hint">' + esc(item.note) + '</span>' : '')
         + '</div><div>' + control(item) + '</div></div>'
-        + (shared && item.path==='coexist_mode' ? summary : '');
+        + (mode!=='完整模式' && item.path==='coexist_mode' ? summary : '');
     }).join('');
 
   }
@@ -449,15 +479,26 @@ aside #nav{margin-top:4px;padding-top:6px}
     if (!el.dataset.key || !el.dataset.key.includes('::')) return;
 
     drafts.set(el.dataset.key, el.type === 'checkbox' ? el.checked : el.value);
-    if (el.dataset.key === 'plugin::coexist_mode') {
+    if (e.type==='change' && (el.dataset.key.startsWith('plugin::coexist_') || el.dataset.key.startsWith('plugin::final_speaker_'))) {
       renderMain();
-      $('items').querySelector('select')?.focus();
+      Array.from($('items').querySelectorAll('[data-key]')).find(n=>n.dataset.key===el.dataset.key)?.focus({preventScroll:true});
     }
 
     $('dirty').textContent = '未保存 ' + drafts.size + ' 项（切换栏目会保留）';
 
   }
 
+  $('items').addEventListener('click', e => {
+    if (e.target.id !== 'onlyPick') return;
+    const cat = cats.find(c=>c.key==='coexistence');
+    for (const item of cat.items) {
+      if (item.type==='bool') drafts.set('plugin::'+item.path,false);
+    }
+    drafts.set('plugin::coexist_learning_mode','关闭');
+    drafts.set('plugin::coexist_sleep_mode','关闭');
+    renderMain();
+    $('dirty').textContent='已清空选择，保存后生效';
+  });
   $('items').addEventListener('input', capture);
 
   $('items').addEventListener('change', capture);
@@ -531,6 +572,7 @@ aside #nav{margin-top:4px;padding-top:6px}
       const d = await (await fetch('/api/settings', {cache: 'no-store'})).json();
 
       cats = d.categories || [];
+      combination = d.runtime?.combination || {};
       sharing = d.runtime?.matched ? d.runtime.sharing : null;
 
       if (!cats.some(c => c.key === active)) active = cats.length ? cats[0].key : '';

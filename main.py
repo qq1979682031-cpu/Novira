@@ -889,6 +889,13 @@ class XiaopMemory(Star):
             if provider is None:
                 return {"ok": False, "error": "no provider"}
             cfg = load_reply_config()
+            selection = _sharing.resolve(self)
+            if not _co.uses(selection, "compose"):
+                return {"ok": False, "error": "当前未启用星芽组织回复"}
+            if _co.custom(selection):
+                off = _co.disabled(selection)
+                cfg = dict(cfg, _novira_off=tuple(off), _novira_energy="energy" not in off and _co.energy_available(),
+                           _novira_sleep=self._energy_layer_enabled())
             text = str((data or {}).get("text") or "在吗")
             _turn_start = time.time()
             self._draw_attempted_turn = False
@@ -1234,7 +1241,7 @@ class XiaopMemory(Star):
         )
         logger.debug("[novira] affect apply: %s" % say_summary)
         try:
-            if self._bool("contact_events_enabled", False):
+            if self._module_on("life") and self._bool("contact_events_enabled", False):
                 for wish in self.affect.wishes(current_identity):
                     if wish["reason_episode_id"] not in result["ids"]:
                         continue
@@ -1444,6 +1451,18 @@ class XiaopMemory(Star):
             pass
         return True
 
+    def _module_on(self, part):
+        return _co.uses(_sharing.resolve(self), part)
+
+    def _turn_history(self, selected):
+        from .reply.history import History, SessionWindow
+
+        if _co.uses(selected, "history"):
+            return getattr(self, "history", None) or History()
+        if not hasattr(self, "_session_window"):
+            self._session_window = SessionWindow()
+        return self._session_window
+
     @filter.on_llm_response()
     async def capture_turn(self, event: AstrMessageEvent, response):
         """一轮生成完成后：把这一轮记下来，并确认消息真的送达，供之后的相处核对使用。"""
@@ -1451,10 +1470,10 @@ class XiaopMemory(Star):
         receipt = getattr(response, "_novira_receipt", False)
         if not receipt and (
             state is not None
-            or (_co.external(self.config) and not getattr(response, "_novira_local", False))
+            or (_co.custom(self.config) and not getattr(response, "_novira_local", False))
         ):
             return
-        cfg = state["config"] if state else self.config
+        cfg = state["config"] if state else _sharing.for_event(self, event)
         batch = getattr(event, "_xiaop_batch_events", ())
         if batch:
             entry = self._behavior_inflight.pop(self._behavior_request_key(event), None)
@@ -1525,41 +1544,42 @@ class XiaopMemory(Star):
             turn["assistant_delivery_verified"] = True
         if source_turn and source_turn.get("reply_to_user_msg_id"):
             turn["reply_to_user_msg_id"] = source_turn["reply_to_user_msg_id"]
-        try:
-            user_mid = str(getattr(msg_obj, "message_id", "") or "")
-            req_key = self._behavior_request_key(event)
-            entry = state.get("interaction") if state else self._behavior_inflight.pop(req_key, None)
-            if entry is None:
-                self.experiences.bind_delivery(event, [])
-            if entry is not None:
-                generation = (
-                    req_key
-                    + ":reply:"
-                    + hashlib.sha256(reply.encode()).hexdigest()[:16]
-                )
-                keys = self.experiences.generated(
-                    entry.get("experience_ids", []), generation, text=reply, turn=turn
-                )
-                if receipt:
-                    self.experiences.adapter_receipt(
-                        keys, accepted=True, reference="adapter:" + generation, text=reply
+        if _co.uses(cfg, "interaction"):
+            try:
+                user_mid = str(getattr(msg_obj, "message_id", "") or "")
+                req_key = self._behavior_request_key(event)
+                entry = state.get("interaction") if state else self._behavior_inflight.pop(req_key, None)
+                if entry is None:
+                    self.experiences.bind_delivery(event, [])
+                if entry is not None:
+                    generation = (
+                        req_key
+                        + ":reply:"
+                        + hashlib.sha256(reply.encode()).hexdigest()[:16]
                     )
-                else:
-                    self.experiences.bind_delivery(event, keys)
-                self.behavior.note_capture(
-                    "dad",
-                    "private",
-                    req_key,
-                    user_mid,
-                    str(getattr(response, "message_id", "") or ""),
-                    entry.get("hit_ids", []),
-                    user,
-                    reply,
+                    keys = self.experiences.generated(
+                        entry.get("experience_ids", []), generation, text=reply, turn=turn
+                    )
+                    if receipt:
+                        self.experiences.adapter_receipt(
+                            keys, accepted=True, reference="adapter:" + generation, text=reply
+                        )
+                    else:
+                        self.experiences.bind_delivery(event, keys)
+                    self.behavior.note_capture(
+                        "dad",
+                        "private",
+                        req_key,
+                        user_mid,
+                        str(getattr(response, "message_id", "") or ""),
+                        entry.get("hit_ids", []),
+                        user,
+                        reply,
+                    )
+            except Exception as exc:
+                logger.debug(
+                    f"[novira] learning observation unavailable: {type(exc).__name__}"
                 )
-        except Exception as exc:
-            logger.debug(
-                f"[novira] learning observation unavailable: {type(exc).__name__}"
-            )
         try:
             platform = str(
                 getattr(event, "get_platform_name", lambda: "unknown")() or "unknown"
@@ -1594,7 +1614,7 @@ class XiaopMemory(Star):
         try:
             if not self._bool("enabled", True):
                 return
-            if _co.custom(self.config) and not _co.extracting(self.config):
+            if _co.custom(self.config) and not _co.extracting(_sharing.for_event(self, event)):
                 return
             if not self._bool("group_record_enabled", False):
                 return
@@ -1665,7 +1685,8 @@ class XiaopMemory(Star):
             state = getattr(event, "_novira_turn", None)
             if state and state["bound"] and state["owner"] == _owner_id():
                 await _co.finish(self, event, state)
-            self.experiences.finish_delivery(event)
+            if _co.uses(_sharing.for_event(self, event), "interaction"):
+                self.experiences.finish_delivery(event)
         except Exception as exc:
             logger.debug(
                 f"[novira] learning receipt unavailable: {type(exc).__name__}"
@@ -1836,8 +1857,13 @@ class XiaopMemory(Star):
         except Exception:
             pass
 
-    async def _detect_busy_window(self, text: str) -> None:
+    async def _detect_busy_window(self, text: str, selected=None) -> None:
         """Understand current availability alongside existing intentions."""
+        selected = selected if selected is not None else _sharing.resolve(self)
+        contact = _co.uses(selected, "proactive")
+        interaction = _co.uses(selected, "interaction")
+        if not (contact or interaction):
+            return
         from . import contact_context
         owner=str(self.config.get("owner_id") or _owner_id())
         observed=time.time()
@@ -1848,7 +1874,7 @@ class XiaopMemory(Star):
             recent = []
             style_context = []
             try:
-                hist = getattr(self, "history", None)
+                hist = self._turn_history(selected)
                 if hist is not None:
                     rows = (
                         hist.turns(str(self.config.get("owner_id") or _owner_id()), 6)
@@ -1960,69 +1986,73 @@ class XiaopMemory(Star):
             evidence = data.get("command_evidence")
             if observed < getattr(self, "_incoming_at", 0):
                 return
-            mode=contact_context.understand(owner,text,data,observed)
-            call_quote=data.get("call_quote")
-            call_verified=isinstance(call_quote,str) and bool(call_quote.strip()) and call_quote in text
-            if data.get("cancel_call") is True and call_verified:
-                _busy.mark_called()
-            await self._release_busy_if_talking(
-                mode in ("back","sleep","quiet") or data.get("returned") is True
-                and isinstance(evidence, str)
-                and bool(evidence.strip())
-                and evidence in text
-            )
-            from reply import silence_once
-
-            if silence_once.is_no_reply_next(text, data):
-                silence_once.mark(
-                    self.store.db_path, str(self.config.get("owner_id") or _owner_id())
+            if contact:
+                mode=contact_context.understand(owner,text,data,observed)
+                call_quote=data.get("call_quote")
+                call_verified=isinstance(call_quote,str) and bool(call_quote.strip()) and call_quote in text
+                if data.get("cancel_call") is True and call_verified:
+                    _busy.mark_called()
+                await self._release_busy_if_talking(
+                    mode in ("back","sleep","quiet") or data.get("returned") is True
+                    and isinstance(evidence, str)
+                    and bool(evidence.strip())
+                    and evidence in text
                 )
-            from . import scene_rules
+            if interaction:
+                from reply import silence_once
 
-            rules = scene_rules.extract(text, decision=data)
-            scene_rules.save(self.store, rules, time.time(), evidence=text)
-
-            # Preserve complete, current-turn wording feedback and its scope.
-            _style_rule = str(data.get("style_rule") or "").strip()
-            if _style_rule:
-                # The event already supplies the exact utterance; do not depend on
-                # the model reproducing its punctuation to retain real feedback.
-                try:
-                    await asyncio.to_thread(
-                        self.store.add,
-                        "说话方式约定：%s" % _style_rule,
-                        category="约定",
-                        importance=0.85,
-                        source="style_correction",
-                        intake_payload={
-                            "kind": "expression_feedback",
-                            "session_id": str(
-                                self.config.get("owner_id") or _owner_id()
-                            ),
-                            "utterance": str(text or ""),
-                            "context": style_context,
-                        },
-                        # Keep explicit feedback separate from unrelated memories.
-                        protected=1,
-                        eval_result={
-                            "retention": "slow",
-                            "window_days": 365,
-                            "state": "active",
-                            "source_type": "explicit",
-                            "confidence": 0.9,
-                            "evidence": str(text or ""),
-                            "wake_cues": ["说话", "语气", "长短"],
-                            "direction": {},
-                            "relation_type": "none",
-                        },
+                if silence_once.is_no_reply_next(text, data):
+                    silence_once.mark(
+                        self.store.db_path, str(self.config.get("owner_id") or _owner_id())
                     )
-                    logger.info(
-                        "[novira] Saved explicit expression feedback: %s"
-                        % _style_rule[:40]
-                    )
-                except Exception:
-                    pass
+                from . import scene_rules
 
+                rules = scene_rules.extract(text, decision=data)
+                scene_rules.save(self.store, rules, time.time(), evidence=text)
+
+                # Preserve complete, current-turn wording feedback and its scope.
+                _style_rule = str(data.get("style_rule") or "").strip()
+                if _style_rule:
+                    # The event already supplies the exact utterance; do not depend on
+                    # the model reproducing its punctuation to retain real feedback.
+                    try:
+                        await asyncio.to_thread(
+                            self.store.add,
+                            "说话方式约定：%s" % _style_rule,
+                            category="约定",
+                            importance=0.85,
+                            source="style_correction",
+                            intake_payload={
+                                "kind": "expression_feedback",
+                                "session_id": str(
+                                    self.config.get("owner_id") or _owner_id()
+                                ),
+                                "utterance": str(text or ""),
+                                "context": style_context,
+                            },
+                            # Keep explicit feedback separate from unrelated memories.
+                            protected=1,
+                            eval_result={
+                                "retention": "slow",
+                                "window_days": 365,
+                                "state": "active",
+                                "source_type": "explicit",
+                                "confidence": 0.9,
+                                "evidence": str(text or ""),
+                                "wake_cues": ["说话", "语气", "长短"],
+                                "direction": {},
+                                "relation_type": "none",
+                            },
+                        )
+                        logger.info(
+                            "[novira] Saved explicit expression feedback: %s"
+                            % _style_rule[:40]
+                        )
+                    except Exception:
+                        pass
+
+            if not contact:
+                return
             call_me = data.get("call_me") is True and call_verified and data.get("cancel_call") is not True
             if mode in ("sleep","quiet","back") or contact_context.mode_of(owner,observed) in ("sleep","quiet"):
                 if not call_me:
@@ -2253,9 +2283,14 @@ class XiaopMemory(Star):
                 evidence = ""
             from .identity_who import persona_prompt
 
+            off = (understanding_state or {}).get("_disabled", ())
+            emotion_only = "understanding" in off
+            if emotion_only and not active:
+                return
             expression_requirements = ""
             if (
                 isinstance(understanding_state, dict)
+                and "interaction" not in off
                 and understanding_state.get("owner_private") is True
                 and getattr(self, "store", None) is not None
             ):
@@ -2332,14 +2367,22 @@ class XiaopMemory(Star):
                     "不要输出其他文字。" if active else "只写本轮理解与选材结果，不替角色作答，不评估情绪。")
                 )
             )
+            if emotion_only:
+                prompt = (
+                    identity + "\n" + str(understanding_context or "")
+                    + f"\n关系：{label}。{who}说：{text}\n只评估当前事件对角色自己的情绪意义。"
+                    "输出 JSON，包含 relevance(0-1)、desirability(-1到1)、certainty(0-1)、"
+                    "agency(self/other/circumstance)、controllable、novelty、norm_violation、"
+                    "relationship_impact(-1到1)、appraisal(80字内)。无关事件 relevance=0。"
+                )
             from .judge_usage import measured_chat
 
             resp = await measured_chat(
                 provider,
-                "理解与情绪判断" if active else "对话理解",
+                "情绪判断" if emotion_only else "理解与情绪判断" if active else "对话理解",
                 prompt=prompt,
                 contexts=[],
-                system_prompt=("先理解当前交流与所需事实，再评估事件的情绪意义，只输出紧凑JSON。这里只写理解依据和判断结果，不生成对话回复、候选台词，不判断情绪数值。" if active else "理解当前交流与所需事实，只输出紧凑JSON，不生成回复。"),
+                system_prompt="只评估情绪，输出 JSON。" if emotion_only else ("先理解当前交流与所需事实，再评估事件的情绪意义，只输出紧凑JSON。这里只写理解依据和判断结果，不生成对话回复、候选台词，不判断情绪数值。" if active else "理解当前交流与所需事实，只输出紧凑JSON，不生成回复。"),
             )
             raw = str(getattr(resp, "completion_text", "") or "")
             match = re.search(r"\{.*\}", raw, re.S)
@@ -2365,6 +2408,10 @@ class XiaopMemory(Star):
                     )
                 return
             data = json.loads(match.group(0))
+            if emotion_only:
+                understanding_state = None
+                voice_context = None
+                route = None
             if route and isinstance(data, dict):
                 from .judge_usage import _usage_counts
                 route["judge_tokens"] = _usage_counts(resp)
@@ -2515,7 +2562,8 @@ class XiaopMemory(Star):
                 if message_id
                 else [],
             )
-            self._boost_if_interested(affect_result)
+            if "energy" not in off:
+                self._boost_if_interested(affect_result)
             return meaning
         except Exception as exc:
             self._obs(
@@ -2693,7 +2741,7 @@ class XiaopMemory(Star):
             await asyncio.sleep(60)
 
     async def _reply_shadow_tick(self):
-        if not self._bool("enabled", True):
+        if not self._module_on("compose") or not self._module_on("memory") or not self._bool("enabled", True):
             return
         try:
             import sys
@@ -2861,7 +2909,7 @@ class XiaopMemory(Star):
                 from . import diary_auto
 
                 cfg = await asyncio.to_thread(diary_auto.load_config)
-                if cfg.get("enabled", True) is True:
+                if self._bool("enabled", True) and self._module_on("diary") and cfg.get("enabled", True) is True:
                     now = datetime.datetime.now(ZoneInfo("Asia/Shanghai"))
                     target = diary_auto.scheduled_time(cfg)
                     if now.time() >= target:
@@ -2980,19 +3028,20 @@ class XiaopMemory(Star):
         try:
             import sleep_cycle
 
-            if sleep_cycle._now_mode(time.time()) == "asleep":
+            if _co.sleep_enabled(_sharing.resolve(self)) and sleep_cycle._now_mode(time.time()) == "asleep":
                 return False, "现在正在睡，先不承诺去私聊。"
         except Exception:
             pass
-        try:
-            from energy import model as _energy
+        if _co.uses(_sharing.resolve(self), "energy"):
+            try:
+                from energy import model as _energy
 
-            value = float(_energy.read(time.time()).get("value") or 0.0)
-            minimum = float(self.config.get("followup_min_energy", 20) or 20)
-            if value < minimum:
-                return False, "精力不够，先不承诺去私聊。"
-        except Exception:
-            pass
+                value = float(_energy.read(time.time()).get("value") or 0.0)
+                minimum = float(self.config.get("followup_min_energy", 20) or 20)
+                if value < minimum:
+                    return False, "精力不够，先不承诺去私聊。"
+            except Exception:
+                pass
         return True, ""
 
     async def schedule_followup(self, event, target: str = "", opening: str = "") -> str:
@@ -3002,6 +3051,9 @@ class XiaopMemory(Star):
             target(string): 留空/owner 为主人私聊；填群号发到那个群。
             opening(string): 本次要发的第一句，由当前理解和关系决定。
         """
+        from . import coexistence as _co, sharing as _sharing
+        if not _co.uses(_sharing.for_event(self, event), _co.TOOLS["schedule_followup"]):
+            return ""
         try:
             owner = str(self.config.get("owner_id") or _owner_id())
             if not owner or str(event.get_sender_id() or "") != owner:
@@ -3049,7 +3101,7 @@ class XiaopMemory(Star):
         await asyncio.sleep(3)
         while True:
             try:
-                if self._bool("enabled", True) and self._bool("followup_enabled", True):
+                if self._bool("enabled", True) and self._module_on("proactive") and self._bool("followup_enabled", True):
                     from . import followup as _fu
 
                     for item in _fu.due(time.time()):
@@ -3075,7 +3127,7 @@ class XiaopMemory(Star):
                         if ok:
                             try:
                                 owner = str(self.config.get("owner_id") or _owner_id())
-                                if self.history is not None:
+                                if self.history is not None and self._module_on("history"):
                                     self.history.append(
                                         owner,
                                         "assistant",
@@ -3253,6 +3305,8 @@ class XiaopMemory(Star):
 
         不写的话，她只存在于你的聊天窗里：你问她"你刚醒来说了啥"，她答不上来。
         """
+        if not self._module_on("history"):
+            return
         try:
             sender = str(umo).rsplit(":", 1)[-1]
             is_group = "group" in str(umo).lower()
@@ -3381,7 +3435,7 @@ class XiaopMemory(Star):
                         if request.get("fingerprint") == version
                         else ""
                     )
-                    needed = body and (
+                    needed = self._module_on("understanding") and body and (
                         not understanding_profile.cached(body)
                         or (nonce and nonce != handled_request)
                     )
@@ -3398,11 +3452,12 @@ class XiaopMemory(Star):
                             card = await understanding_profile.build(body, provider)
                             if card:
                                 handled_request = nonce
-                    from . import speech_pact
+                    if self._module_on("interaction"):
+                        from . import speech_pact
 
-                    await speech_pact.prepare(
-                        self.store, self.context.get_using_provider()
-                    )
+                        await speech_pact.prepare(
+                            self.store, self.context.get_using_provider()
+                        )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -3599,7 +3654,7 @@ class XiaopMemory(Star):
     async def _remember_sleep_event(self, kind: str, at: float) -> None:
         """Record the observed transition without guessing what caused it."""
         _coord.log("rest" if kind == "sleep" else "rise", "done", now=at)
-        if not _co.uses(_sharing.resolve(self), "memory"):
+        if not _co.uses(_sharing.resolve(self), "record"):
             return
         try:
             stamp = time.strftime("%m-%d %H:%M", time.localtime(at))
@@ -3656,13 +3711,14 @@ class XiaopMemory(Star):
                 last_line = ""
 
             energy_txt = "不知道"
-            try:
-                from energy import model as _energy
+            if self._module_on("energy"):
+                try:
+                    from energy import model as _energy
 
-                val = float(_energy.read(now).get("value") or 0.0)
-                energy_txt = "%d/100（%s）" % (int(val), _energy.state_mode(val, now))
-            except Exception:
-                energy_txt = "不知道"
+                    val = float(_energy.read(now).get("value") or 0.0)
+                    energy_txt = "%d/100（%s）" % (int(val), _energy.state_mode(val, now))
+                except Exception:
+                    energy_txt = "不知道"
 
             muted_txt = ""
             try:
@@ -4079,13 +4135,14 @@ class XiaopMemory(Star):
             return time.strftime("%H:%M", time.localtime(ts))
 
         energy_txt = ""
-        try:
-            from energy import model as _energy
+        if self._module_on("energy"):
+            try:
+                from energy import model as _energy
 
-            value = float(_energy.read(now).get("value") or 0.0)
-            energy_txt = "%d/100（%s）" % (int(value), _energy.state_mode(value, now))
-        except Exception:
-            energy_txt = ""
+                value = float(_energy.read(now).get("value") or 0.0)
+                energy_txt = "%d/100（%s）" % (int(value), _energy.state_mode(value, now))
+            except Exception:
+                energy_txt = ""
 
         db = str(getattr(self.store, "db_path", "") or "")
         from . import turn_understanding as _turn_understanding
@@ -4227,7 +4284,7 @@ class XiaopMemory(Star):
         try:
             if self._energy_layer_enabled() and await self._sleep_greeting_tick(config):
                 return
-            if await self._poke_tick(config):
+            if self._module_on("qq") and await self._poke_tick(config):
                 return
         except Exception as exc:
             logger.warning(
@@ -4274,7 +4331,7 @@ class XiaopMemory(Star):
         # 拿不到队列或身份时不做，也不影响原来的主动发送。
         _receipts = {"queue": None, "eid": None, "identity": None}
         try:
-            if self._bool("contact_events_enabled", False):
+            if self._module_on("life") and self._bool("contact_events_enabled", False):
                 from contact_events import ContactEvents as _CC
 
                 _q = _CC(
@@ -4370,7 +4427,7 @@ class XiaopMemory(Star):
             # Apply the scoped mood once, after checking the chat preferences.
             recent_chat: list[str] = []
             try:
-                _hist = getattr(self, "history", None)
+                _hist = self._turn_history(_sharing.resolve(self))
                 _owner = str(self.config.get("owner_id") or _owner_id())
                 if _hist is not None:
                     for t in _hist.turns(_owner, 12):
@@ -4393,35 +4450,36 @@ class XiaopMemory(Star):
                 else ""
             )
             action_block = ""
-            try:
-                from . import self_study as _study
+            if self._module_on("life"):
+                try:
+                    from . import self_study as _study
 
-                fact_unit = await asyncio.to_thread(
-                    _study.unit_for, self.store, "", time.time()
-                )
-                if isinstance(fact_unit, dict) and fact_unit.get("text"):
-                    action_block = str(fact_unit["text"]) + "\n"
-                    _receipts["proactive_context"] = {
-                        "source": "self_study",
-                        "topic": str((_motive or {}).get("topic") or "")
-                        if isinstance(_motive, dict)
-                        else "",
-                        "why_now": str((_motive or {}).get("why_now") or "")
-                        if isinstance(_motive, dict)
-                        else "",
-                        "text": str(fact_unit.get("text") or ""),
-                        "at": time.time(),
-                    }
-                elif isinstance(_motive, dict) and _motive.get("topic"):
-                    _receipts["proactive_context"] = {
-                        "source": "motive",
-                        "topic": str(_motive.get("topic") or ""),
-                        "why_now": str(_motive.get("why_now") or ""),
-                        "text": "",
-                        "at": time.time(),
-                    }
-            except Exception:
-                action_block = ""
+                    fact_unit = await asyncio.to_thread(
+                        _study.unit_for, self.store, "", time.time()
+                    )
+                    if isinstance(fact_unit, dict) and fact_unit.get("text"):
+                        action_block = str(fact_unit["text"]) + "\n"
+                        _receipts["proactive_context"] = {
+                            "source": "self_study",
+                            "topic": str((_motive or {}).get("topic") or "")
+                            if isinstance(_motive, dict)
+                            else "",
+                            "why_now": str((_motive or {}).get("why_now") or "")
+                            if isinstance(_motive, dict)
+                            else "",
+                            "text": str(fact_unit.get("text") or ""),
+                            "at": time.time(),
+                        }
+                    elif isinstance(_motive, dict) and _motive.get("topic"):
+                        _receipts["proactive_context"] = {
+                            "source": "motive",
+                            "topic": str(_motive.get("topic") or ""),
+                            "why_now": str(_motive.get("why_now") or ""),
+                            "text": "",
+                            "at": time.time(),
+                        }
+                except Exception:
+                    action_block = ""
             prompt = (
                 opener + avoid + recent_block + action_block + "要求：\n"
                 "1. 第一人称、口语，像突然想到什么就说一句，60 字以内\n"
@@ -4474,7 +4532,7 @@ class XiaopMemory(Star):
                             % (self.config.get("affect_mode"), profile["affect"])
                         ),
                     )
-                if profile["energy"] != "off":
+                if self._module_on("energy") and profile["energy"] != "off":
                     import energy
 
                     prompt += "\n" + energy.hint_text()
@@ -4590,6 +4648,8 @@ class XiaopMemory(Star):
                     )
             return ok
 
+        if _co.custom(self.config):
+            config = dict(config, _novira_off=tuple(_co.disabled(_sharing.resolve(self))))
         await proactive_tick(config=config, generate=generate, send=send)
 
     async def _study_loop(self):
@@ -4601,7 +4661,7 @@ class XiaopMemory(Star):
         await asyncio.sleep(120)
         while True:
             try:
-                if self._bool("enabled", True):
+                if self._module_on("life") and self._bool("enabled", True):
                     # 她自己想看点东西的时候，就去看（像人闲着翻手机）。
                     # 这是她的动作，不是后台替她查——要不要看、看什么，都是她自己定的。
                     try:
@@ -4642,7 +4702,7 @@ class XiaopMemory(Star):
             try:
                 import energy as _energy
 
-                if self._bool("enabled", True):
+                if self._module_on("energy") and self._bool("enabled", True):
                     _energy.step()
             except Exception as exc:
                 logger.warning(
@@ -4787,8 +4847,9 @@ class XiaopMemory(Star):
         await asyncio.sleep(20)
         while True:
             try:
-                if not self._bool("enabled", True) or not _co.extracting(self.config):
-                    if _co.learning(self.config) and self.learner.enabled:
+                enabled_modules = _sharing.resolve(self)
+                if not self._bool("enabled", True) or not _co.extracting(enabled_modules):
+                    if _co.learning(enabled_modules) and self.learner.enabled:
                         await asyncio.to_thread(self.learner.run_once)
                     await asyncio.sleep(30)
                     continue
@@ -4872,7 +4933,7 @@ class XiaopMemory(Star):
                         except Exception:
                             extract_task = None
                     try:
-                        dialogue_job = self.learner.enqueue(turns)
+                        dialogue_job = self.learner.enqueue(turns) if _co.learning(enabled_modules) else None
                         dialogue_state = None
                         if dialogue_job:
                             try:
@@ -5312,7 +5373,7 @@ class XiaopMemory(Star):
                             logger.warning(
                                 f"[novira] affect replay rejected: {type(exc).__name__}"
                             )
-                learned = await asyncio.to_thread(self.learner.run_once)
+                learned = await asyncio.to_thread(self.learner.run_once) if _co.learning(enabled_modules) else None
                 if learned:
                     logger.info(
                         f"[novira] dialogue_learning job={learned['job_id']} state={learned['state']}"
@@ -5338,7 +5399,7 @@ class XiaopMemory(Star):
         await asyncio.sleep(60)
         while True:
             try:
-                if not self._bool("enabled", True) or not self._bool(
+                if not self._module_on("record") or not self._bool("enabled", True) or not self._bool(
                     "maintenance_enabled", True
                 ):
                     await asyncio.sleep(60)
@@ -5426,14 +5487,16 @@ class XiaopMemory(Star):
     async def inject_memory(self, event: AstrMessageEvent, req):
         """组装请求前：把检索到的记忆放进本轮材料，受材料预算约束。"""
         shared = None
+        selected = _sharing.for_event(self, event, req) if _co.custom(self.config) else self.config
         try:
-            self._resolve_user_waiting(event, str(event.message_str or ""))
+            if _co.uses(selected, "proactive"):
+                self._resolve_user_waiting(event, str(event.message_str or ""))
         except Exception:
             pass
         if getattr(event, "_novira_reply_owner", "") == "plugin":
             self._hook_diag(stage="skip", why="plugin_owned")
             return
-        if self._bool("enabled", True) and self._unified_speech_receives(req):
+        if self._bool("enabled", True) and _co.uses(selected, "compose") and self._unified_speech_receives(req):
             try:
                 if event.is_private_chat() and str(event.get_sender_id()) == _owner_id():
                     from .reply import shadow as _star_shadow
@@ -5461,7 +5524,6 @@ class XiaopMemory(Star):
         if _co.custom(self.config):
             if not self._bool("enabled", True):
                 return
-            selected = _sharing.resolve(self, event, req)
             _co.filter_tools(self, req, selected)
             if getattr(req, "_xiaop_v2_handled", False):
                 return
@@ -5544,19 +5606,20 @@ class XiaopMemory(Star):
         from . import turn_understanding as _turn_understanding
         from .reply.history import History
 
-        try:
-            _ctx_hist = (getattr(self, "history", None) or History()).turns(
-                str(event.get_sender_id()), 10
-            )
-            _proactive_ctx = self._recent_proactive_context(_ctx_hist)
-            if _proactive_ctx:
-                self._append(
-                    req,
-                    "【她刚才主动提起的话题来源（只用于接住她自己的话，不是新发生的事）】\n"
-                    + _proactive_ctx,
+        if _co.uses(selected, "proactive") and _co.uses(selected, "history"):
+            try:
+                _ctx_hist = (getattr(self, "history", None) or History()).turns(
+                    str(event.get_sender_id()), 10
                 )
-        except (AttributeError, ImportError, TypeError, ValueError):
-            pass
+                _proactive_ctx = self._recent_proactive_context(_ctx_hist)
+                if _proactive_ctx:
+                    self._append(
+                        req,
+                        "【她刚才主动提起的话题来源（只用于接住她自己的话，不是新发生的事）】\n"
+                        + _proactive_ctx,
+                    )
+            except (AttributeError, ImportError, TypeError, ValueError):
+                pass
 
         if shared:
             _hook_facts = shared["facts"]
@@ -5677,7 +5740,7 @@ class XiaopMemory(Star):
         now_ts = time.time()
         recent_entries = [(t, ts) for t, ts in recent_entries if now_ts - ts <= 300]
         recent_ctx[session_key] = (recent_entries + [(raw_text, now_ts)])[-4:]
-        known_people = self.store.person_candidates()
+        known_people = self.store.person_candidates() if _co.uses(selected, "profile") else ()
         try:
             quoted_terms = self.store.quoted_recall_terms()
         except AttributeError:
@@ -5726,7 +5789,7 @@ class XiaopMemory(Star):
             return _shared_q(text)
 
         core = []
-        if self._bool("inject_core", True):
+        if _co.uses(selected, "profile") and self._bool("inject_core", True):
             core = self.store.core()
             if core:
                 for m in core:
@@ -5739,7 +5802,7 @@ class XiaopMemory(Star):
                     )
         core_ids = {m["id"] for m in core}
         try:
-            relationship_unit = self.relationship.unit(self.experiences.identity())
+            relationship_unit = self.relationship.unit(self.experiences.identity()) if _co.uses(selected, "interaction") else None
             if relationship_unit:
                 units.append(relationship_unit)
         except (ValueError, TypeError, OSError, sqlite3.Error):
@@ -6100,7 +6163,7 @@ class XiaopMemory(Star):
                 person_chars += len(u["text"]) + (2 if person_chars else 0)
                 units.append(u)
         person_ids = []
-        if self._bool("inject_diary", True) and diary_requested(raw_text):
+        if _co.uses(selected, "diary") and self._bool("inject_diary", True) and diary_requested(raw_text):
             dates = diary_dates.resolve(event.message_str or "")
             if dates:
                 entries = self.store.diary_by_dates(dates)
@@ -6115,7 +6178,7 @@ class XiaopMemory(Star):
                                     "text": diary_text(e),
                                 }
                             )
-        if self._bool("diary_nudge", True):
+        if _co.uses(selected, "diary") and self._bool("diary_nudge", True):
             now_ts = time.time()
             hour = datetime.datetime.now().hour
             today = datetime.datetime.now().strftime("%Y-%m-%d")
@@ -6294,7 +6357,7 @@ class XiaopMemory(Star):
             from reply import timectx as _timectx
 
             _last_ts = None
-            _hist = getattr(self, "history", None)
+            _hist = self._turn_history(selected)
             if _hist is not None:
                 for _h in reversed(_hist.turns(str(event.get_sender_id())) or []):
                     try:
@@ -6752,7 +6815,7 @@ class XiaopMemory(Star):
             from reply.config import load_config as load_reply_config
 
             cfg = load_reply_config()
-            if not cfg.get("selftest_on_start"):
+            if not self._module_on("compose") or not cfg.get("selftest_on_start"):
                 return
             result = await self._reply_selftest({"text": "在吗，今天累不累"})
             target = os.path.join(_here, "reply", "selftest.json")
@@ -6781,7 +6844,7 @@ class XiaopMemory(Star):
                 from abilities.scheduler import run_once
 
                 # 每次重读配置：改了 abilities_config.json 不用重启进程
-                if not self._bool("enabled", True):
+                if not self._module_on("qq") or not self._bool("enabled", True):
                     await asyncio.sleep(30)
                     continue
                 abilities = Abilities(self)
@@ -6809,6 +6872,8 @@ class XiaopMemory(Star):
             from abilities import Abilities, parse_poke
 
             if parse_poke(event) is None:
+                return
+            if not self._module_on("qq"):
                 return
             abilities = getattr(self, "_abilities", None)
             if abilities is None:
@@ -6881,7 +6946,7 @@ class XiaopMemory(Star):
         from .reply.group_judge import process
 
         if self._bool("enabled", True) and _co.final_speaker(
-            self.config, False
+            _sharing.for_event(self, events[0]), False
         ) == "star":
             await process(self, events)
 
@@ -7141,13 +7206,11 @@ class XiaopMemory(Star):
                 return False
         except Exception:
             pass
-        if _co.custom(self.config) and not _co.uses(self.config, "energy"):
-            return False
-        return True
+        return _co.sleep_enabled(_sharing.resolve(self))
 
     async def _shared_energy_sleep_gate(self, event, text: str) -> bool:
         """Apply the same optional energy/sleep silence rule to any speaker."""
-        if not self._energy_layer_enabled():
+        if not _co.sleep_enabled(_sharing.resolve(self, event)) or not _co.energy_available():
             return False
         try:
             if not event.is_private_chat():
@@ -7182,7 +7245,7 @@ class XiaopMemory(Star):
             logger.info(f"[novira] 睡着了没回：{plan.get('why')}")
             try:
                 session_key = str(event.get_sender_id())
-                if not getattr(event, "_xiaop_batch_events", ()):
+                if self._module_on("history") and not getattr(event, "_xiaop_batch_events", ()):
                     self.history.append(
                         session_key,
                         "user",
@@ -7291,7 +7354,7 @@ class XiaopMemory(Star):
     async def guard_shared_speaker_result(self, event: AstrMessageEvent):
         """Run the shared speech guard for non-star final speakers."""
         try:
-            if not self._bool("enabled", True) or not self._unified_speech_enabled():
+            if not _co.uses(_sharing.for_event(self, event), "compose") or not self._bool("enabled", True) or not self._unified_speech_enabled():
                 return
             if getattr(event, "_novira_reply_owner", "") == "plugin":
                 return
@@ -7356,7 +7419,7 @@ class XiaopMemory(Star):
 
                 provider = self.context.get_using_provider()
                 if provider is not None and guarded.strip():
-                    turns = self.history.turns(str(event.get_sender_id()), 6)
+                    turns = self._turn_history(_sharing.for_event(self, event)).turns(str(event.get_sender_id()), 6)
                     receipts = getattr(event, "_novira_tool_receipts", {}) or {}
                     guarded, claims = await claim_guard(
                         guarded,
@@ -7390,11 +7453,12 @@ class XiaopMemory(Star):
         cfg = load_config()
         _final_speaker_private = self.config.get("final_speaker_private", "自动")
         _final_speaker_group = self.config.get("final_speaker_group", "自动")
+        selection = _sharing.resolve(self, event)
         final_speaker = _co.final_speaker(
-            self.config, bool(event.is_private_chat())
+            selection, bool(event.is_private_chat())
         )
         if final_speaker == "agent":
-            if _co.external(self.config) and self._bool("enabled", True):
+            if _co.custom(selection) and self._bool("enabled", True):
                 try:
                     if await self._shared_energy_sleep_gate(
                         event, str(event.message_str or "")
@@ -7405,6 +7469,8 @@ class XiaopMemory(Star):
                         f"[novira] shared gate failed: {type(exc).__name__}"
                     )
             return
+        if _co.custom(selection):
+            event._novira_selected = _sharing.routing_keys(selection)
         if not self._bool("enabled", True) or not cfg.get("reply_enabled"):
             return
         if not event.is_private_chat():
@@ -7476,13 +7542,13 @@ class XiaopMemory(Star):
         from .reply.turn_queue import combine
 
         is_batch = len(events) > 1
-        if len(events) > 1 and silence_once.should_skip(
+        if _co.uses(_sharing.for_event(self, events[0]), "interaction") and len(events) > 1 and silence_once.should_skip(
             self.store.db_path, str(events[0].get_sender_id())
         ):
             await self._reply_turn(events[0])
             events = events[1:]
         event = combine(events)
-        if len(events) > 1:
+        if _co.uses(_sharing.for_event(self, event), "history") and len(events) > 1:
             from .store.archive import record
 
             for original in events:
@@ -7559,7 +7625,13 @@ class XiaopMemory(Star):
             cfg = load_reply_config()
             if not cfg.get("reply_enabled"):
                 return
-            _follow_promises = _co.uses(self.config, "promises")
+            selected = _sharing.for_event(self, event)
+            off = _co.disabled(selected)
+            history = self._turn_history(selected)
+            persist_history = "history" not in off
+            understand = "understanding" not in off
+            assess = understand or (_co.mood_enabled(selected) and self._emotion_active())
+            _follow_promises = _co.uses(selected, "promises")
 
             text = (event.message_str or "").strip()
             provider = self.context.get_using_provider()
@@ -7581,43 +7653,44 @@ class XiaopMemory(Star):
                     import reply.silence_once as _so
 
                     _uid = str(event.get_sender_id())
-                    if _so.should_skip(self.store.db_path, _uid):
+                    if "interaction" not in off and _so.should_skip(self.store.db_path, _uid):
                         _so.clear(self.store.db_path, _uid)
-                        try:
-                            from .reply.history import History as _H
+                        if persist_history:
+                            try:
+                                from .reply.history import History as _H
 
-                            _hist = getattr(self, "history", None) or _H()
-                            _hist.load()
-                            msg = event.message_obj
-                            stamp = getattr(msg, "timestamp", None)
-                            at = (
-                                float(stamp)
-                                if isinstance(stamp, (int, float))
-                                else time.time()
-                            )
-                            meta = {
-                                "message_id": str(getattr(msg, "message_id", "") or ""),
-                                "sender_id": _uid,
-                                "user_sender_id": _uid,
-                                "original_text": str(event.message_str or ""),
-                                "umo": str(event.unified_msg_origin),
-                                "session_kind": "private",
-                            }
-                            _hist.append(_uid, "user", text, at, meta=meta)
-                            _hist.save()
-                            from .store.archive import record
+                                _hist = getattr(self, "history", None) or _H()
+                                _hist.load()
+                                msg = event.message_obj
+                                stamp = getattr(msg, "timestamp", None)
+                                at = (
+                                    float(stamp)
+                                    if isinstance(stamp, (int, float))
+                                    else time.time()
+                                )
+                                meta = {
+                                    "message_id": str(getattr(msg, "message_id", "") or ""),
+                                    "sender_id": _uid,
+                                    "user_sender_id": _uid,
+                                    "original_text": str(event.message_str or ""),
+                                    "umo": str(event.unified_msg_origin),
+                                    "session_kind": "private",
+                                }
+                                _hist.append(_uid, "user", text, at, meta=meta)
+                                _hist.save()
+                                from .store.archive import record
 
-                            record(
-                                self.store,
-                                _uid,
-                                "user",
-                                text,
-                                at,
-                                kind="private",
-                                meta=meta,
-                            )
-                        except Exception:
-                            pass
+                                record(
+                                    self.store,
+                                    _uid,
+                                    "user",
+                                    text,
+                                    at,
+                                    kind="private",
+                                    meta=meta,
+                                )
+                            except Exception:
+                                pass
                         logger.info(
                             "[novira] 他说过下一句别回，这条不回：%s" % text[:20]
                         )
@@ -7633,10 +7706,10 @@ class XiaopMemory(Star):
                 and str(event.get_sender_id())
                 == str(self.config.get("owner_id") or _owner_id())
             )
-            if is_owner_private:
+            if is_owner_private and ("interaction" not in off or "proactive" not in off):
                 self._contact_pending = getattr(self, "_contact_pending", 0) + 1
                 try:
-                    await self._detect_busy_window(text)
+                    await self._detect_busy_window(text, selected=selected)
                 except Exception as exc:
                     logger.warning("Contact decision unavailable: %s", type(exc).__name__)
                 finally:
@@ -7657,7 +7730,7 @@ class XiaopMemory(Star):
                             self.store.db_path,
                             text,
                             provider,
-                            recent=self.history.turns(session_key, 6),
+                            recent=history.turns(session_key, 6),
                         )
                         if completed:
                             logger.info(
@@ -7673,7 +7746,7 @@ class XiaopMemory(Star):
                 # 记下这个私聊的地址：醒来/睡前那两句要知道往哪儿发
                 try:
                     _umo = str(getattr(event, "unified_msg_origin", "") or "")
-                    if _umo and is_owner_private:
+                    if _umo and is_owner_private and "proactive" not in off:
                         import paths as _paths_for_umo
 
                         _p = os.path.join(
@@ -7688,7 +7761,7 @@ class XiaopMemory(Star):
                 try:
                     from . import sleep_cycle as _sl
 
-                    _has_energy = self._energy_layer_enabled()
+                    _has_energy = "sleep" not in off and self._energy_layer_enabled()
                     _ev2 = _sl.observe(self.store.db_path, time.time()) if _has_energy else None
                     if _ev2:
                         await self._remember_sleep_event(
@@ -7716,7 +7789,7 @@ class XiaopMemory(Star):
                                     if event.is_private_chat()
                                     else "group:" + str(event.get_group_id())
                                 )
-                                if not getattr(event, "_xiaop_batch_events", ()):
+                                if persist_history and not getattr(event, "_xiaop_batch_events", ()):
                                     self.history.append(
                                         _sess_for_silent,
                                         "user",
@@ -7764,7 +7837,7 @@ class XiaopMemory(Star):
 
                 # 群聊记录（默认关闭）：先把"谁在群里说了什么"记下来，
                 # 否则她的记忆没有"人"这一维，必然把别人的话算到你头上。
-                if self._bool("group_record_enabled", False) and not getattr(
+                if persist_history and self._bool("group_record_enabled", False) and not getattr(
                     event, "_novira_row", {}
                 ).get("recorded"):
                     try:
@@ -7860,7 +7933,7 @@ class XiaopMemory(Star):
                 image_note = await describe_images(
                     provider, event, items_out=_media_items
                 )
-                if getattr(event, "_xiaop_batch_events", ()) and _media_items:
+                if persist_history and getattr(event, "_xiaop_batch_events", ()) and _media_items:
                     for original in event._xiaop_batch_events:
                         if str(original.message_str or "").strip():
                             continue
@@ -7884,63 +7957,64 @@ class XiaopMemory(Star):
                                     row["text"] = caption
                     self.history.save()
                 # 记进短期图池：他说"存这个/存那张"时她那才有得选
-                try:
-                    import image_pool as _pool
+                if "draw" not in off or "meme" not in off:
+                    try:
+                        import image_pool as _pool
 
-                    refs = []
-                    from astrbot.api.message_components import Image as _Img
+                        refs = []
+                        from astrbot.api.message_components import Image as _Img
 
-                    for _c in getattr(event.message_obj, "message", []) or []:
-                        if isinstance(_c, _Img):
-                            _r = getattr(_c, "url", None) or getattr(_c, "file", None)
-                            if _r:
-                                refs.append(str(_r))
-                    for detail in _media_items:
-                        if detail["ref"] not in refs:
-                            refs.append(detail["ref"])
-                    _pool.remember(
-                        str(event.unified_msg_origin),
-                        [
-                            {
-                                "ref": r,
-                                "caption": next(
-                                    (
-                                        i["caption"]
-                                        for i in _media_items
-                                        if i["ref"] == r
+                        for _c in getattr(event.message_obj, "message", []) or []:
+                            if isinstance(_c, _Img):
+                                _r = getattr(_c, "url", None) or getattr(_c, "file", None)
+                                if _r:
+                                    refs.append(str(_r))
+                        for detail in _media_items:
+                            if detail["ref"] not in refs:
+                                refs.append(detail["ref"])
+                        _pool.remember(
+                            str(event.unified_msg_origin),
+                            [
+                                {
+                                    "ref": r,
+                                    "caption": next(
+                                        (
+                                            i["caption"]
+                                            for i in _media_items
+                                            if i["ref"] == r
+                                        ),
+                                        image_note,
                                     ),
-                                    image_note,
-                                ),
-                                "origin": next(
-                                    (
-                                        i.get("origin", "received")
-                                        for i in _media_items
-                                        if i["ref"] == r
+                                    "origin": next(
+                                        (
+                                            i.get("origin", "received")
+                                            for i in _media_items
+                                            if i["ref"] == r
+                                        ),
+                                        "received",
                                     ),
-                                    "received",
-                                ),
-                                "media_kind": next(
-                                    (
-                                        i["media_kind"]
-                                        for i in _media_items
-                                        if i["ref"] == r
+                                    "media_kind": next(
+                                        (
+                                            i["media_kind"]
+                                            for i in _media_items
+                                            if i["ref"] == r
+                                        ),
+                                        "unknown",
                                     ),
-                                    "unknown",
-                                ),
-                                "message_id": str(
-                                    getattr(
-                                        getattr(event, "message_obj", None),
-                                        "message_id",
-                                        "",
-                                    )
-                                    or ""
-                                ),
-                            }
-                            for r in refs
-                        ],
-                    )
-                except Exception:
-                    pass
+                                    "message_id": str(
+                                        getattr(
+                                            getattr(event, "message_obj", None),
+                                            "message_id",
+                                            "",
+                                        )
+                                        or ""
+                                    ),
+                                }
+                                for r in refs
+                            ],
+                        )
+                    except Exception:
+                        pass
             except Exception:
                 image_note = ""
             if image_note:
@@ -7960,7 +8034,7 @@ class XiaopMemory(Star):
             try:
                 import energy as _energy
 
-                if _co.uses(self.config, "energy"):
+                if _co.uses(selected, "energy"):
                     _energy.consume()
             except Exception:
                 pass
@@ -7974,7 +8048,7 @@ class XiaopMemory(Star):
 
                 if (
                     is_owner_private
-                    and _co.uses(self.config, "energy")
+                    and _co.uses(selected, "energy")
                     and _understanding_profile.config().get("energy") != "off"
                     and _energy_model.config().get("enabled")
                 ):
@@ -7989,8 +8063,10 @@ class XiaopMemory(Star):
                 self.store.db_path,
                 _turn_started_at,
                 owner_private=is_owner_private,
-                energy_text=_energy_fact, sleep_enabled=self._energy_layer_enabled(),
+                energy_text=_energy_fact, sleep_enabled="sleep" not in off and self._energy_layer_enabled(), busy_enabled="proactive" not in off,
             )
+            if off:
+                _understanding["_disabled"] = tuple(off)
             if _energy_fact:
                 _understanding["energy"] = {
                     "value": float(_energy_state["value"]),
@@ -8007,9 +8083,7 @@ class XiaopMemory(Star):
             }
             _understanding_turns = [
                 t
-                for t in (getattr(self, "history", None) or History()).turns(
-                    session_key, 120
-                )
+                for t in history.turns(session_key, 120)
                 if str(t.get("message_id") or "") not in _understanding_ids
             ][-10:]
             try:
@@ -8028,7 +8102,7 @@ class XiaopMemory(Star):
             except (ImportError, AttributeError):
                 _understanding["closing_eligible"] = False
 
-            if is_owner_private and _co.uses(self.config, "voice"):
+            if is_owner_private and _co.uses(selected, "voice"):
                 try:
                     from .identity_who import persona_id as voice_persona
 
@@ -8038,7 +8112,7 @@ class XiaopMemory(Star):
                             event.get_platform_id(), session_key, voice_persona()
                         )
                         _saved = "reset"
-                        if _co.uses(self.config, "learning"):
+                        if _co.preference_learning(selected):
                             _saved = await asyncio.to_thread(
                                 voice_choice.load, self.store.db_path, _voice_scope
                             )
@@ -8052,153 +8126,158 @@ class XiaopMemory(Star):
                     logger.warning("Voice context unavailable: %s", type(exc).__name__)
 
             from . import understanding_route as _routing
-            try:
-                _route = await asyncio.to_thread(
-                    _routing.begin, text, is_owner_private, _turn_started_at, _understanding_turns
-                )
-                _route["room"] = "group" if group_id else "private"
-                _understanding["route"] = _route
-            except Exception as exc:
-                logger.warning("Understanding preferences unavailable: %s", type(exc).__name__)
-            _understanding_task = None
-            try:
-                relation = await self._persona_relation()
-                _ids = self._obs_from_event(event)
-                _trace = uuid.uuid4().hex[:12]
-                # 群里不是他说的：评估时得说清是谁在说话，
-                # 否则群友问一句"你是谁啊"，她会当成你不认得女儿，直接难过。
-                _speaker_note = ""
-                _who = ""
-                _sender = ""
-                _chat_kind = "private"
+            if understand:
                 try:
-                    _sender = str(event.get_sender_id() or "")
-                    _owner = str(self.config.get("owner_id") or _owner_id())
-                    _group = ""
-                    try:
-                        _group = str(event.get_group_id() or "")
-                    except Exception:
-                        _group = ""
-                    _chat_kind = "group" if _group else "private"
-                    if _sender and _sender == _owner:
-                        _who = "他"
-                    elif _chat_kind == "group":
-                        _who = "群友"
-                        _speaker_note = "群友（QQ %s）在群里说" % _sender
-                    else:
-                        _who = "私聊来人"
-                        _speaker_note = "私聊里的人（QQ %s）说" % _sender
-                except Exception:
+                    _route = await asyncio.to_thread(
+                        _routing.begin, text, is_owner_private, _turn_started_at, _understanding_turns
+                    )
+                    _route["room"] = "group" if group_id else "private"
+                    _understanding["route"] = _route
+                except Exception as exc:
+                    logger.warning("Understanding preferences unavailable: %s", type(exc).__name__)
+            _understanding_task = None
+            if assess:
+                try:
+                    relation = await self._persona_relation()
+                    _ids = self._obs_from_event(event)
+                    _trace = uuid.uuid4().hex[:12]
+                    # 群里不是他说的：评估时得说清是谁在说话，
+                    # 否则群友问一句"你是谁啊"，她会当成你不认得女儿，直接难过。
                     _speaker_note = ""
-                if _speaker_note:
-                    relation = {"label": "群友", "evidence": "", "confidence": 0.2}
-                # 同一轮的关键词暂定与完整评估必须共用同一个事件身份，
-                # 而且要和批次路径用同一份来源坐标，否则两条入口拼出两个键。
-                _event_key = self._affect_event_key(event) or (
-                    "%s:%s"
-                    % (_ids["session_id"], _ids["message_id"] or uuid.uuid4().hex[:8])
-                )
-                if self._emotion_active():
-                    self.immediate_affect.apply(
-                        text,
-                        event_key=_event_key,
-                        occurred_at=_ids.get("occurred_at"),
-                        request_id=_ids["message_id"] or _event_key,
+                    _who = ""
+                    _sender = ""
+                    _chat_kind = "private"
+                    try:
+                        _sender = str(event.get_sender_id() or "")
+                        _owner = str(self.config.get("owner_id") or _owner_id())
+                        _group = ""
+                        try:
+                            _group = str(event.get_group_id() or "")
+                        except Exception:
+                            _group = ""
+                        _chat_kind = "group" if _group else "private"
+                        if _sender and _sender == _owner:
+                            _who = "他"
+                        elif _chat_kind == "group":
+                            _who = "群友"
+                            _speaker_note = "群友（QQ %s）在群里说" % _sender
+                        else:
+                            _who = "私聊来人"
+                            _speaker_note = "私聊里的人（QQ %s）说" % _sender
+                    except Exception:
+                        _speaker_note = ""
+                    if _speaker_note:
+                        relation = {"label": "群友", "evidence": "", "confidence": 0.2}
+                    # 同一轮的关键词暂定与完整评估必须共用同一个事件身份，
+                    # 而且要和批次路径用同一份来源坐标，否则两条入口拼出两个键。
+                    _event_key = self._affect_event_key(event) or (
+                        "%s:%s"
+                        % (_ids["session_id"], _ids["message_id"] or uuid.uuid4().hex[:8])
                     )
-                _understanding_task = None
-                if self._claim_understanding(event, "plugin"):
-                    _understanding_task = self._schedule_affect(
-                        text,
-                        relation,
-                        trace=_trace,
-                        session_id=_ids["session_id"],
-                        message_id=_ids["message_id"],
-                        event_key=_event_key,
-                        occurred_at=_ids.get("occurred_at"),
-                        request_id=_ids["message_id"] or _event_key,
-                        speaker_note=_speaker_note,
-                        understanding_context=_turn_understanding.render(
-                            _understanding, recent=_understanding_turns
-                        ),
-                        understanding_state=_understanding,
+                    if "mood" not in off and self._emotion_active():
+                        self.immediate_affect.apply(
+                            text,
+                            event_key=_event_key,
+                            occurred_at=_ids.get("occurred_at"),
+                            request_id=_ids["message_id"] or _event_key,
+                        )
+                    _understanding_task = None
+                    if self._claim_understanding(event, "plugin"):
+                        _understanding_task = self._schedule_affect(
+                            text,
+                            relation,
+                            trace=_trace,
+                            session_id=_ids["session_id"],
+                            message_id=_ids["message_id"],
+                            event_key=_event_key,
+                            occurred_at=_ids.get("occurred_at"),
+                            request_id=_ids["message_id"] or _event_key,
+                            speaker_note=_speaker_note,
+                            allow_emotion=_co.mood_enabled(selected),
+                            understanding_context=_turn_understanding.render(
+                                _understanding, recent=_understanding_turns
+                            ),
+                            understanding_state=_understanding,
+                        )
+                except Exception as exc:
+                    logger.warning(
+                        f"[novira] reply affect failed: {type(exc).__name__}"
                     )
-            except Exception as exc:
-                logger.warning(
-                    f"[novira] reply affect failed: {type(exc).__name__}"
-                )
 
             # 对方开口了：结算等待中的追问（reply_handler 不经过 on_llm_request，得自己搬）
-            try:
-                waiting_scope = f"owner:{event.get_sender_id()}"
-                # 他回来之前她等了多久——这段不能白等。
-                # 以前的做法是"他一开口就把等待那笔情绪撤掉"，于是她永远乖，
-                # 一晚上没回音也像没事一样。现在撤掉追问的担心，但把"被晾了多久"
-                # 折成一笔委屈/火气留着，让这句话带点脾气。
-                _wait_minutes = 0.0
+            if "proactive" not in off and "mood" not in off:
                 try:
-                    _row = self.waiting.current(waiting_scope)
-                    if _row:
-                        _wait_minutes = max(
-                            0.0, (time.time() - float(_row.get("sent_at") or 0)) / 60.0
-                        )
-                except Exception:
+                    waiting_scope = f"owner:{event.get_sender_id()}"
+                    # 他回来之前她等了多久——这段不能白等。
+                    # 以前的做法是"他一开口就把等待那笔情绪撤掉"，于是她永远乖，
+                    # 一晚上没回音也像没事一样。现在撤掉追问的担心，但把"被晾了多久"
+                    # 折成一笔委屈/火气留着，让这句话带点脾气。
                     _wait_minutes = 0.0
-                if any(
-                    word in text
-                    for word in ("晚安", "睡了", "去睡", "睡觉", "先睡", "困了", "关灯")
-                ):
-                    self.waiting.pause(waiting_scope)
                     try:
-                        if self._emotion_active():
-                            self.immediate_affect.clear_waiting()
+                        _row = self.waiting.current(waiting_scope)
+                        if _row:
+                            _wait_minutes = max(
+                                0.0, (time.time() - float(_row.get("sent_at") or 0)) / 60.0
+                            )
                     except Exception:
-                        pass
-                else:
-                    self.waiting.resolve(waiting_scope, text)
-                    try:
-                        if self._emotion_active():
-                            self.immediate_affect.clear_waiting()
-                    except Exception:
-                        pass
-                # 超过 90 分钟没回音：这笔""被晾着""要留下来
-                if _wait_minutes >= 90 and self._emotion_active():
-                    try:
-                        _level = min(0.85, 0.30 + _wait_minutes / 600.0)
-                        _mood = "anger" if _wait_minutes >= 300 else "anxiety"
-                        self.immediate_affect.waiting(
-                            _mood,
-                            _level,
-                            event_key="left-hanging:%d" % int(time.time() // 600),
-                        )
-                        logger.info(
-                            "[novira] 他 %.0f 分钟才回，等她这一等记成一笔情绪（%s %.2f）"
-                            % (_wait_minutes, _mood, _level)
-                        )
-                    except Exception:
-                        pass
-            except (sqlite3.Error, ValueError, TypeError):
-                pass
+                        _wait_minutes = 0.0
+                    if any(
+                        word in text
+                        for word in ("晚安", "睡了", "去睡", "睡觉", "先睡", "困了", "关灯")
+                    ):
+                        self.waiting.pause(waiting_scope)
+                        try:
+                            if self._emotion_active():
+                                self.immediate_affect.clear_waiting()
+                        except Exception:
+                            pass
+                    else:
+                        self.waiting.resolve(waiting_scope, text)
+                        try:
+                            if self._emotion_active():
+                                self.immediate_affect.clear_waiting()
+                        except Exception:
+                            pass
+                    # 超过 90 分钟没回音：这笔""被晾着""要留下来
+                    if _wait_minutes >= 90 and self._emotion_active():
+                        try:
+                            _level = min(0.85, 0.30 + _wait_minutes / 600.0)
+                            _mood = "anger" if _wait_minutes >= 300 else "anxiety"
+                            self.immediate_affect.waiting(
+                                _mood,
+                                _level,
+                                event_key="left-hanging:%d" % int(time.time() // 600),
+                            )
+                            logger.info(
+                                "[novira] 他 %.0f 分钟才回，等她这一等记成一笔情绪（%s %.2f）"
+                                % (_wait_minutes, _mood, _level)
+                            )
+                        except Exception:
+                            pass
+                except (sqlite3.Error, ValueError, TypeError):
+                    pass
 
             # 用统一实例，避免两个 History 互相覆盖
-            history = getattr(self, "history", None) or History()
+
             # Waiting is context, not a requirement to describe feelings.
             waited_hint = ""
-            try:
-                from proactive.engine import LIVE_STATE
-                from proactive.state import ShadowState
+            if "proactive" not in off:
+                try:
+                    from proactive.engine import LIVE_STATE
+                    from proactive.state import ShadowState
 
-                state = ShadowState(LIVE_STATE)
-                state.load()
-                state.sessions.setdefault(session_key, {})
-                sess = state.session(session_key)
-                missed = int(sess.get("unanswered") or 0)
-                if missed >= 1:
-                    if is_owner_private:
-                        waited_hint = f"上次对话后你主动联系过 {missed} 次，对方现在发来了消息。"
-                    sess["unanswered"] = 0
-                    state.save()
-            except Exception:
-                pass
+                    state = ShadowState(LIVE_STATE)
+                    state.load()
+                    state.sessions.setdefault(session_key, {})
+                    sess = state.session(session_key)
+                    missed = int(sess.get("unanswered") or 0)
+                    if missed >= 1:
+                        if is_owner_private:
+                            waited_hint = f"上次对话后你主动联系过 {missed} 次，对方现在发来了消息。"
+                        sess["unanswered"] = 0
+                        state.save()
+                except Exception:
+                    pass
             from reply import prompt_profile
 
             profile_limit = prompt_profile.config()["history_turns"]
@@ -8249,7 +8328,7 @@ class XiaopMemory(Star):
                     "user_msg_id": getattr(msg_obj, "message_id", None),
                     "receive_id": str(getattr(msg_obj, "receive_id", "") or ""),
                     "session_id": str(session_key),
-                    "group_record_enabled": self._bool("group_record_enabled", False),
+                    "group_record_enabled": "memory" not in off and self._bool("group_record_enabled", False),
                     "group_nick": getattr(event, "_novira_row", {}).get("name", ""),
                     "group_quote": getattr(event, "_novira_row", {}).get("ref", ""),
                     "session_kind": "private" if not group_id else "group",
@@ -8329,11 +8408,11 @@ class XiaopMemory(Star):
                     # Freeze only this turn. A slow emotion update may still finish in the background.
                     _understanding = dict(_understanding)
             _routing.settle(_understanding, text)
-            if _voice_context and _co.uses(self.config, "voice"):
+            if _voice_context and _co.uses(selected, "voice"):
                 _voice_mode, _voice_pref, update = _understanding.get("voice_decision") or voice_choice.resolve(
                     _voice_context, {}, text
                 )
-                if update and _co.uses(self.config, "learning"):
+                if update and _co.preference_learning(selected):
                     try:
                         await asyncio.to_thread(
                             voice_choice.save, self.store.db_path, _voice_scope, update, _turn_started_at
@@ -8341,7 +8420,7 @@ class XiaopMemory(Star):
                     except sqlite3.Error as exc:
                         logger.warning("Voice preference not saved: %s", type(exc).__name__)
 
-            if is_owner_private and event_meta:
+            if understand and is_owner_private and event_meta:
                 try:
                     from astrbot.core.message.components import Plain
 
@@ -8371,7 +8450,7 @@ class XiaopMemory(Star):
                             event_meta["sender_id"] = str(event.get_sender_id())
                             event_meta["original_text"] = str(event.message_str or "")
                             try:
-                                if not getattr(event, "_xiaop_batch_events", ()):
+                                if persist_history and not getattr(event, "_xiaop_batch_events", ()):
                                     history.append(
                                         session_key, "user", text, at, meta=event_meta
                                     )
@@ -8420,7 +8499,7 @@ class XiaopMemory(Star):
                         exc_info=True,
                     )
 
-            if is_owner_private:
+            if "memory" not in off and is_owner_private:
                 try:
                     from .store.archive import conversation_context
 
@@ -8466,7 +8545,7 @@ class XiaopMemory(Star):
             _aff_identity = None
             _aff_topic = ""
             try:
-                if getattr(self, "affect", None) is not None and self._emotion_active():
+                if "mood" not in off and getattr(self, "affect", None) is not None and self._emotion_active():
                     _aff_identity = self.experiences.identity()
                     _t = self._affect_turn(event)
                     if _aff_identity and _t:
@@ -8476,10 +8555,10 @@ class XiaopMemory(Star):
             # 已确认的相处规则：整条递给她，用不用由她判断。
             # 以前用关键词猜意图再筛，几百次全是 unknown，规则一次都没进过提示词。
             _extra_units = []
-            if _voice_context and _co.uses(self.config, "voice"):
+            if _voice_context and _co.uses(selected, "voice"):
                 _extra_units.append(voice_choice.unit(_voice_context, _voice_mode, _voice_pref))
             _behavior_required = (
-                is_owner_private and getattr(self.behavior, "mode", "off") == "assist"
+                is_owner_private and "interaction" not in off and getattr(self.behavior, "mode", "off") == "assist"
             )
             _behavior_bundle = None
             _behavior_capture = {}
@@ -8522,21 +8601,22 @@ class XiaopMemory(Star):
                         "Interaction understanding context unavailable: %s",
                         type(exc).__name__,
                     )
-            try:
-                _notes = await asyncio.to_thread(
-                    self.experiences.select, text, str(event.get_sender_id())
-                )
-                _extra_units.extend(self.experiences.units(_notes) or [])
-                if callable(getattr(self.experiences, "adjustments", None)):
-                    _adj = await asyncio.to_thread(
-                        self.experiences.adjustments,
-                        text,
-                        str(event.get_sender_id()),
-                        understanding=_understanding,
+            if "interaction" not in off:
+                try:
+                    _notes = await asyncio.to_thread(
+                        self.experiences.select, text, str(event.get_sender_id())
                     )
-                    _extra_units.extend(self.experiences.adjustment_units(_adj) or [])
-            except Exception:
-                pass
+                    _extra_units.extend(self.experiences.units(_notes) or [])
+                    if callable(getattr(self.experiences, "adjustments", None)):
+                        _adj = await asyncio.to_thread(
+                            self.experiences.adjustments,
+                            text,
+                            str(event.get_sender_id()),
+                            understanding=_understanding,
+                        )
+                        _extra_units.extend(self.experiences.adjustment_units(_adj) or [])
+                except Exception:
+                    pass
 
             async def _agent_chat(prompt, system_prompt, contexts=None):
                 """Run the existing tool agent with verified delivery receipts.
@@ -8613,7 +8693,7 @@ class XiaopMemory(Star):
                         from astrbot.core.agent.tool import ToolSet as _TS
 
                         if _co.custom(self.config):
-                            keep = tuple(n for n in keep if n not in _co.TOOLS or _co.uses(self.config, _co.TOOLS[n]))
+                            keep = tuple(n for n in keep if _co.TOOLS.get(n) not in off and not ("draw" in off and n in ("xiaop_draw_image", "xiaop_list_references")))
                         tools = _TS()
                         for name in keep:
                             if name == "speak_aloud" and (not _voice_context or _voice_mode != "auto"):
@@ -8684,20 +8764,23 @@ class XiaopMemory(Star):
                         system_prompt=system_prompt,
                     )
 
-            try:
-                _proactive_ctx = self._recent_proactive_context(turns)
-                if _proactive_ctx:
-                    _conversation_note = (
-                        (
-                            _conversation_note
-                            + "\n\n【她刚才主动提起的话题来源（只用于接住她自己的话，不是新发生的事）】\n"
-                            + _proactive_ctx
-                        ).strip()
-                    )
-            except Exception:
-                pass
+            if "proactive" not in off:
+                try:
+                    _proactive_ctx = self._recent_proactive_context(turns)
+                    if _proactive_ctx:
+                        _conversation_note = (
+                            (
+                                _conversation_note
+                                + "\n\n【她刚才主动提起的话题来源（只用于接住她自己的话，不是新发生的事）】\n"
+                                + _proactive_ctx
+                            ).strip()
+                        )
+                except Exception:
+                    pass
             if _co.custom(self.config):
-                cfg = dict(cfg, _novira_energy=self._energy_layer_enabled())
+                cfg = dict(cfg, _novira_energy="energy" not in off and _co.energy_available(),
+                           _novira_sleep="sleep" not in off and self._energy_layer_enabled(),
+                           _novira_off=tuple(off))
             result = await pipeline.reply(
                 self.store,
                 provider,
@@ -8892,7 +8975,7 @@ class XiaopMemory(Star):
                     max_bubbles=max(1, int(limit)),
                 )
             # Use the already checked reply. A confirmed clip owns its own archive entry.
-            if (is_owner_private and _voice_mode == "voice" and _co.uses(self.config, "voice")
+            if (is_owner_private and _voice_mode == "voice" and _co.uses(selected, "voice")
                     and not _media_failures and not _media_state["plan"].get("actions")):
                 from .reply.voice import MAX_CHARS
 
@@ -8967,7 +9050,7 @@ class XiaopMemory(Star):
             event_meta["original_text"] = str(event.message_str or "")
             if _voice_context:
                 event_meta["voice_scope"] = _voice_scope
-            if not getattr(event, "_xiaop_batch_events", ()):
+            if not persist_history or not getattr(event, "_xiaop_batch_events", ()):
                 history.append(session_key, "user", text, at, meta=event_meta)
             if sent_parts:
                 history.append(
@@ -8979,31 +9062,32 @@ class XiaopMemory(Star):
 
             # Preserve complete originals for the shared dialogue reader.
             # The rolling history cache is not the archive retention policy.
-            try:
-                from .store.archive import record as _arc
+            if persist_history:
+                try:
+                    from .store.archive import record as _arc
 
-                _kind = "private" if event.is_private_chat() else "group"
-                if not getattr(event, "_xiaop_batch_events", ()):
-                    _arc(
-                        self.store,
-                        session_key,
-                        "user",
-                        text,
-                        at,
-                        kind=_kind,
-                        meta=event_meta,
-                    )
-                if sent_parts:
-                    _arc(
-                        self.store,
-                        session_key,
-                        "assistant",
-                        result["text"],
-                        time.time(),
-                        kind=_kind,
-                    )
-            except Exception:
-                pass
+                    _kind = "private" if event.is_private_chat() else "group"
+                    if not getattr(event, "_xiaop_batch_events", ()):
+                        _arc(
+                            self.store,
+                            session_key,
+                            "user",
+                            text,
+                            at,
+                            kind=_kind,
+                            meta=event_meta,
+                        )
+                    if sent_parts:
+                        _arc(
+                            self.store,
+                            session_key,
+                            "assistant",
+                            result["text"],
+                            time.time(),
+                            kind=_kind,
+                        )
+                except Exception:
+                    pass
 
             if _route:
                 _route["sent"] = len(sent_parts)
@@ -9038,7 +9122,7 @@ class XiaopMemory(Star):
                         _owner = str(self.config.get("owner_id") or _owner_id())
                         if (
                             _sender and _sender != _owner
-                            and self._bool("group_record_enabled", False)
+                            and "profile" not in off and persist_history and self._bool("group_record_enabled", False)
                         ):
                             from .reply.group_member import learn as _learn_member
 
@@ -9059,7 +9143,7 @@ class XiaopMemory(Star):
             try:
                 from reply.pipeline import MEMORY_HINTS
 
-                if any(hint in text for hint in MEMORY_HINTS):
+                if "record" not in off and any(hint in text for hint in MEMORY_HINTS):
                     asyncio.create_task(
                         self._remember_from_chat(
                             session_key, history.turns(session_key, 6)
@@ -9078,7 +9162,7 @@ class XiaopMemory(Star):
                     # 她发过图这件事要进她的记忆，不然下一条会矢口否认
                     try:
                         _note = str(result.get("image_note") or "（我发了一张表情包）")
-                        _hist = getattr(self, "history", None)
+                        _hist = history
                         if _hist is not None:
                             _hist.load()
                             _hist.append(
@@ -9123,18 +9207,20 @@ class XiaopMemory(Star):
                 f"fallback={result['fallback']} attempts={result['attempts']}"
             )
             # 记忆：只有她真用到的才涨权重
-            try:
-                await self._touch_used_memories(str(result.get("text") or ""))
-            except Exception:
-                pass
+            if "memory" not in off:
+                try:
+                    await self._touch_used_memories(str(result.get("text") or ""))
+                except Exception:
+                    pass
 
             # 她回了话：把"连续没回"的计数归零，下次睡着才重新开始算
-            try:
-                from . import sleep_cycle as _sl_reply
+            if "sleep" not in off:
+                try:
+                    from . import sleep_cycle as _sl_reply
 
-                _sl_reply.note_reply(self.store.db_path, time.time())
-            except Exception:
-                pass
+                    _sl_reply.note_reply(self.store.db_path, time.time())
+                except Exception:
+                    pass
         except Exception as exc:
             logger.warning(
                 f"[novira] reply handler failed: {type(exc).__name__}: {exc}"
@@ -9154,7 +9240,7 @@ class XiaopMemory(Star):
     @filter.on_llm_response(priority=100000)
     async def fallback_empty_reply(self, event: AstrMessageEvent, resp) -> None:
         """模型返回空时：补一句，别让消息断在那儿。"""
-        if _co.external(self.config):
+        if _co.final_speaker(_sharing.for_event(self, event)) == "agent":
             return
         try:
             if not self._bool("enabled", True) or not event.is_private_chat():
@@ -9183,7 +9269,7 @@ class XiaopMemory(Star):
         try:
             if not event.is_private_chat() or str(event.get_sender_id()) != _owner_id():
                 return
-            if not self._bool("enabled", True):
+            if not self._module_on("compose") or not self._bool("enabled", True):
                 return
             persona_id = str(self.config.get("experience_persona_id") or "").strip()
             expected = await asyncio.to_thread(
@@ -9220,7 +9306,7 @@ class XiaopMemory(Star):
         try:
             if not event.is_private_chat() or str(event.get_sender_id()) != _owner_id():
                 return
-            if not self._bool("enabled", True):
+            if not _co.uses(_sharing.for_event(self, event), "memory") or not self._bool("enabled", True):
                 return
             raw = (event.message_str or "").strip()
             bound = getattr(req, "_novira_ctx", None)
@@ -9287,6 +9373,8 @@ class XiaopMemory(Star):
             minutes(number): 大概忙多久，单位分钟，默认 120。
             reason(string): 他为什么忙，十个字以内，例如「赶方案」。
         """
+        if not _co.uses(_sharing.for_event(self, event), _co.TOOLS["mark_busy"]):
+            return ""
         try:
             if not event.is_private_chat():
                 return "只在私聊里记这件事。"
@@ -9316,6 +9404,8 @@ class XiaopMemory(Star):
             category(string): 可选的表情分类。
             which(string): 重发原图时填写本轮图片清单的image_id，不用旧图替代。
         """
+        if not _co.uses(_sharing.for_event(self, event), _co.TOOLS["send_meme"]):
+            return ""
         import meme_library as library
         from astrbot.api.message_components import Image
         from astrbot.core.message.message_event_result import MessageChain
@@ -9463,6 +9553,8 @@ class XiaopMemory(Star):
         Args:
             which(string): 本轮清单中的image_id、序号或明确描述。
         """
+        if not _co.uses(_sharing.for_event(self, event), _co.TOOLS["meme_check"]):
+            return ""
         import hashlib
         from contextlib import closing
 
@@ -9531,6 +9623,8 @@ class XiaopMemory(Star):
             caption(string): 这张图表达什么、适合什么场合。
             tags(string): 表达含义的标签，以空格分隔。
         """
+        if not _co.uses(_sharing.for_event(self, event), _co.TOOLS["save_meme"]):
+            return ""
         from contextlib import closing
 
         import image_pool
@@ -9606,6 +9700,8 @@ class XiaopMemory(Star):
             which(string): 当前图片清单中的image_id。
             album(string): 可选相册名。
         """
+        if not _co.uses(_sharing.for_event(self, event), _co.TOOLS["save_image"]):
+            return ""
         from . import media_understanding as media
 
         return await media.archive_image(event, which, album)
@@ -9617,7 +9713,7 @@ class XiaopMemory(Star):
             text(string): 你要说出口的话，一到两句，别太长。
         """
         try:
-            if not _co.uses(self.config, "voice"):
+            if not _co.uses(_sharing.for_event(self, event), "voice"):
                 return "语音功能已关闭。"
             from .reply import voice_choice
 
@@ -9679,7 +9775,7 @@ class XiaopMemory(Star):
             # 记进历史，并标成语音：以后她看历史就分得清哪句是声音、哪句是打字
             try:
                 hist = getattr(self, "history", None)
-                if hist is not None:
+                if _co.uses(_sharing.for_event(self, event), "history") and hist is not None:
                     sender = str(umo).rsplit(":", 1)[-1]
                     is_group = "group" in str(umo).lower()
                     key = ("group:" + sender) if is_group else sender
@@ -9735,6 +9831,8 @@ class XiaopMemory(Star):
                 sys.path.insert(0, _here)
             from abilities import Abilities
 
+            if not self._module_on("qq"):
+                return
             abilities = getattr(self, "_abilities", None)
             if abilities is None:
                 abilities = Abilities(self)
@@ -9761,6 +9859,8 @@ class XiaopMemory(Star):
                 sys.path.insert(0, _here)
             from abilities import Abilities
 
+            if not self._module_on("qq"):
+                return
             abilities = getattr(self, "_abilities", None)
             if abilities is None:
                 abilities = Abilities(self)
@@ -9876,6 +9976,8 @@ class XiaopMemory(Star):
         Returns:
             成功或失败的原因。
         """
+        if not _co.uses(_sharing.for_event(self, event), _co.TOOLS["persona_change"]):
+            return ""
         if not self._diary_allowed(event):
             return "改自己的事只在本人私聊里做。"
         try:
@@ -9915,6 +10017,8 @@ class XiaopMemory(Star):
         Returns:
             搜到的几条标题和摘要；没有就给空。
         """
+        if not _co.uses(_sharing.for_event(self, event), _co.TOOLS["look_up"]):
+            return ""
         body = str(query or "").strip()
         if not body:
             return "没说要查什么。"
@@ -9961,6 +10065,8 @@ class XiaopMemory(Star):
         Returns:
             Up to three private-chat passages within 1200 characters.
         """
+        if not _co.uses(_sharing.for_event(self, event), "memory"):
+            return ""
         if not event.is_private_chat() or str(event.get_sender_id()) != _owner_id():
             return "只能查询当前本人私聊的原文。"
         from .store.archive import conversation_context
@@ -10362,6 +10468,8 @@ class XiaopMemory(Star):
         # 桥接在能力实例上，不在主插件自身：主插件只有 _abilities。
         # 没初始化就按既有本地路径建一个，不假装有 self.ext。
         try:
+            if not self._module_on("qq"):
+                return
             abilities = getattr(self, "_abilities", None)
             if abilities is None:
                 from abilities import Abilities
@@ -10452,6 +10560,8 @@ class XiaopMemory(Star):
             prompt(string): 想画什么，写具体一点。
             reference(string): 可选。要他本轮发的某张图当参考时，填 image_id 或序号。
         """
+        if not _co.uses(_sharing.for_event(self, event), _co.TOOLS["draw_image"]):
+            return ""
         import asyncio as _asyncio
 
         from .abilities import draw as _draw

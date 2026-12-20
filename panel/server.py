@@ -1576,7 +1576,7 @@ def _runtime_status():
     except (OSError, sqlite3.Error, ValueError, TypeError):
         pass
     reply = {
-        "enabled": master_enabled and bool(cfg.get("reply_enabled")) and not _co.external(routing),
+        "enabled": master_enabled and bool(cfg.get("reply_enabled")) and _co.final_speaker(routing) == "star",
         "last_at": (
             datetime.datetime.fromtimestamp(last_at).strftime("%H:%M:%S")
             if last_at
@@ -2845,10 +2845,14 @@ SETTINGS_CATEGORIES = [
         "note": "完整模式由星芽完整负责；自由组合/插件共存的私聊、群聊最终说话者可以单独覆盖。外部对话限本人私聊，需对方经过 AstrBot 的标准对话流程。",
         "items": [
             _e("plugin", "coexist_mode", "工作模式", list(_co.MODES), "保存后约 2 秒生效。其他栏目的开关仍然有效。"),
-            _e("plugin", "final_speaker_private", "私聊最终说话者", list(_co.FINAL_OPTIONS), "完整模式固定星芽；自由组合/插件共存可覆盖。选 AstrBot Agent 后，星芽的共享规则仍会提供，但最终由 Agent 生成和发送。"),
+            _e("plugin", "final_speaker_private", "私聊最终说话者", list(_co.FINAL_OPTIONS), "关闭组织回复时交给 AstrBot。选择 Agent 后，可由星芽提供表达指导，仍由 Agent 生成和发送。"),
             _e("plugin", "final_speaker_group", "群聊最终说话者", list(_co.FINAL_OPTIONS), "自动跟随工作模式；选星芽后，群聊会按星芽的点名和理解后决定规则处理。"),
-            *[_b("plugin", "coexist_" + key, label, note)
-              for key, (_, label, note) in _co.OPTIONS.items()],
+            *[_b("plugin", "coexist_" + key, *_co.OPTIONS[key][1:])
+              for key in _co.OPTIONS if key != "learning"],
+            _e("plugin", "coexist_learning_mode", "相处学习", ["沿用旧设置", "开启", "关闭"],
+               "沿用时，提取记忆或旧版独立学习开启即可参与。仍需开启经验与对话学习。"),
+            _e("plugin", "coexist_sleep_mode", "作息与睡眠", ["跟随精力", "独立开启", "关闭"],
+               "控制睡眠静默和睡醒记录。仍遵守原有作息总开关。"),
             *[_s("plugin", "coexist_policy_" + key, _co.OPTIONS[key][1]) for key in _sharing.ROLES],
         ],
     },
@@ -3845,6 +3849,25 @@ def settings_get():
     if runtime["matched"]:
         ack = _read_json(os.path.join(PLUGIN_DATA, "settings_runtime.json"), {})
         runtime["sharing"] = ack.get("coexist_providers", {})
+    plugin = data.get("plugin", {})
+    warnings = {}
+    if not _co.mood_enabled({**plugin, "coexist_mode": "完整模式"}):
+        warnings["mood"] = "情绪总开关已关闭"
+    if not data.get("energy", {}).get("enabled", True):
+        warnings["energy"] = "精力总开关已关闭"
+        warnings["sleep_mode"] = "作息需要启用精力服务"
+    if not plugin.get("auto_extract", True):
+        warnings["record"] = "记忆自动提取已关闭"
+    if not data.get("reply", {}).get("group_reply_enabled"):
+        warnings["group"] = "群聊回复未开启"
+    if not all(data.get("proactive", {}).get(k) for k in ("enabled", "send_enabled")):
+        warnings["proactive"] = "主动消息或实际发送未开启"
+    if _tts_provider_label() in ("未配置", "读不到 AstrBot 配置"):
+        warnings["voice"] = "未检测到默认语音服务，请检查会话配置"
+    if not plugin.get("experience_enabled", True) or not plugin.get("dialogue_learning_enabled", True):
+        warnings["learning_mode"] = "需开启经验与对话学习"
+    runtime["combination"] = {"warnings": warnings, "enabled": bool(plugin.get("enabled", True)),
+                              "reply": bool(data.get("reply", {}).get("reply_enabled"))}
     return {"categories": out, "runtime": runtime}
 
 
@@ -4511,6 +4534,14 @@ def _prompt_profile(preview=None):
     from reply import shadow
 
     cfg = dict(preview or pp.config())
+    routing = _read_json(PLUGIN_CONF, {})
+    if _co.external(routing):
+        from web_runtime import settings_ack
+        if settings_ack(PLUGIN_CONF, PLUGIN_DATA).get("matched"):
+            view = _read_json(os.path.join(PLUGIN_DATA, "settings_runtime.json"), {}).get("coexist_providers")
+            if view:
+                routing = _sharing.apply_view(routing, view)
+    off = _co.disabled(routing)
     persona_len = len(pp.trim_persona(shadow.persona_text(), cfg["persona"]))
     rules_len = len(pp.rules_block(cfg["rules"], shadow.persona_text()[:1500]))
     from reply.speech_choice import INSTRUCTION
@@ -4521,7 +4552,7 @@ def _prompt_profile(preview=None):
     try:
         from reply.persona import mood_text
 
-        if cfg["affect"] != "off":
+        if "mood" not in off and cfg["affect"] != "off":
             mood = mood_text(limit=1 if cfg["affect"] == "basic" else 3)
     except Exception:
         mood = ""
@@ -4529,14 +4560,15 @@ def _prompt_profile(preview=None):
         mood = ""
     energy_hint = ""
     energy_mode = "normal"
-    try:
-        import energy as energy_mod
+    if "energy" not in off:
+        try:
+            import energy as energy_mod
 
-        state = energy_mod.read()
-        energy_hint = energy_mod.hint_text(state["value"])
-        energy_mode = state["mode"]
-    except Exception:
-        pass
+            state = energy_mod.read()
+            energy_hint = energy_mod.hint_text(state["value"])
+            energy_mode = state["mode"]
+        except Exception:
+            pass
     affect_len = len(mood)
     energy_len = len(
         pp.affect_block("", energy_hint, energy_mode, cfg.get("energy", "basic"))
@@ -4550,59 +4582,64 @@ def _prompt_profile(preview=None):
         "chars": 0,
         "tokens": 0,
     }
-    try:
-        import speech_pact
+    if "interaction" not in off:
+        try:
+            import speech_pact
 
-        unit = speech_pact.unit_for(store, datetime.datetime.now().timestamp())
-        if unit:
-            meaning_chars = (
-                len(unit.get("meaning_text", "")) + 3 if unit.get("meaning_text") else 0
-            )
-            wording_chars = (
-                len(unit.get("wording_constraints", "")) + 2
-                if unit.get("wording_constraints")
-                else 0
-            )
-            expression.update(
-                available=True,
-                meaning_chars=meaning_chars,
-                wording_chars=wording_chars,
-                chars=meaning_chars + wording_chars,
-            )
-            expression["tokens"] = round(expression["chars"] * 0.59)
-    except (OSError, ValueError, TypeError, sqlite3.Error):
-        pass
+            unit = speech_pact.unit_for(store, datetime.datetime.now().timestamp())
+            if unit:
+                meaning_chars = (
+                    len(unit.get("meaning_text", "")) + 3 if unit.get("meaning_text") else 0
+                )
+                wording_chars = (
+                    len(unit.get("wording_constraints", "")) + 2
+                    if unit.get("wording_constraints")
+                    else 0
+                )
+                expression.update(
+                    available=True,
+                    meaning_chars=meaning_chars,
+                    wording_chars=wording_chars,
+                    chars=meaning_chars + wording_chars,
+                )
+                expression["tokens"] = round(expression["chars"] * 0.59)
+        except (OSError, ValueError, TypeError, sqlite3.Error):
+            pass
     rules_len += expression["wording_chars"]
 
     # Memory preview remains a configuration estimate, not a fabricated request.
     memory_len = 0
-    try:
-        con = store._conn()
-        rows = con.execute(
-            "SELECT length(text) FROM memories WHERE status='active' "
-            + ("AND source!='style_correction' " if expression["available"] else "")
-            + "ORDER BY importance DESC, id DESC LIMIT ?",
-            (cfg["memory_top"],),
-        ).fetchall()
-        con.close()
-        memory_len = sum(int(r[0] or 0) + 3 for r in rows)
-    except Exception:
-        memory_len = cfg["memory_top"] * 50
+    if "memory" not in off:
+        try:
+            con = store._conn()
+            rows = con.execute(
+                "SELECT length(text) FROM memories WHERE status='active' "
+                + ("AND source!='style_correction' " if expression["available"] else "")
+                + "ORDER BY importance DESC, id DESC LIMIT ?",
+                (cfg["memory_top"],),
+            ).fetchall()
+            con.close()
+            memory_len = sum(int(r[0] or 0) + 3 for r in rows)
+        except Exception:
+            memory_len = cfg["memory_top"] * 50
 
     memory_len += expression["meaning_chars"]
 
     # 历史段：读真实对话记录里最近 N 轮
     history_len = 0
-    try:
-        hist = _read_json(os.path.join(PLUGIN_DATA, "history.json"), {})
-        rows = []
-        for turns in hist.values():
-            rows.extend(turns or [])
-        rows.sort(key=lambda x: float(x.get("at") or 0))
-        picked = rows[-cfg["history_turns"] * 2 :]
-        history_len = sum(len(str(r.get("text") or "")) + 4 for r in picked)
-    except Exception:
-        history_len = cfg["history_turns"] * 18
+    if "history" not in off and _co.final_speaker(routing) == "star":
+        try:
+            hist = _read_json(os.path.join(PLUGIN_DATA, "history.json"), {})
+            rows = []
+            for turns in hist.values():
+                rows.extend(turns or [])
+            rows.sort(key=lambda x: float(x.get("at") or 0))
+            picked = rows[-cfg["history_turns"] * 2 :]
+            history_len = sum(len(str(r.get("text") or "")) + 4 for r in picked)
+        except Exception:
+            history_len = cfg["history_turns"] * 18
+    if "compose" in off:
+        persona_len = rules_len = 0
     parts = {
         "persona": persona_len,
         "affect": affect_len,
@@ -4616,6 +4653,7 @@ def _prompt_profile(preview=None):
     return {
         "config": cfg,
         "sample_kind": "configuration_preview_estimate",
+        "shared_reply": _co.final_speaker(routing) == "agent",
         "expression": expression,
         "judge_usage": __import__("judge_usage").today(),
         "last_request": last,
