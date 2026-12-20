@@ -122,6 +122,7 @@ class History:
                 "umo",
                 # 这条是语音消息（她说话时用了声音，不是打字）
                 "voice",
+                "voice_scope",
                 # 主动消息附带的原始话题来源，供下一轮接住自己的话题
                 "proactive_context",
             ):

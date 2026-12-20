@@ -1133,6 +1133,135 @@ class Replays(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(vc.material([unit], False))
         self.assertFalse(vc.material([], True))
 
+    def test_more_voice_is_not_a_turn_request(self):
+        from test_novira.reply import voice_choice as vc
+
+        ctx = vc.prepare("more", [], 100)
+        # Failure falls back to the existing unforced tool path, never a preference-based vote.
+        for bad in [{}, {"delivery": "auto"}]:
+            self.assertEqual(vc.resolve(ctx, bad, "刚到家"), ("auto", "more", ""))
+            self.assertNotIn(vc.PREFERENCES["more"], vc.unit(ctx, "auto", "more")["text"])
+        bad = {"delivery": "request", "request_quote": "听听"}
+        self.assertEqual(vc.resolve(ctx, bad, "刚到家"), ("text", "more", ""))
+        # Either medium may be chosen in consecutive turns, even without a time gap.
+        for mode in ["voice", "voice", "text", "text", "voice"]:
+            decision = {"delivery": mode, "voice_pref": "keep"}
+            self.assertEqual(vc.resolve(ctx, decision, "到啦"), (mode, "more", ""))
+            self.assertNotIn(vc.PREFERENCES["more"], vc.unit(ctx, mode, "more")["text"])
+        quote = "这条念给我听"
+        request = {"delivery": "request", "request_quote": quote}
+        self.assertEqual(vc.resolve(ctx, request, quote), ("voice", "more", ""))
+        self.assertEqual(vc.resolve(ctx, {"delivery": "text"}, "我在开会")[0], "text")
+        self.assertEqual(vc.resolve(vc.prepare("less", [], 100), {}, "嗨")[0], "auto")
+
+    def test_voice_state_uses_only_known_private_deliveries(self):
+        from test_novira.reply import voice_choice as vc
+
+        a = dict(role="assistant", platform="aiocqhttp", session_kind="private", voice=True, at=100)
+        turns = [a, dict(a, voice=False, at=110),
+                 dict(a, role="user"), dict(a, session_kind="group"), dict(a, platform="web"),
+                 dict(a, at=999), dict(a, at="nan"), dict(a, voice=None)]
+        ctx = vc.prepare("more", turns, 220, owner="12", platform="aiocqhttp")
+        self.assertEqual(ctx["recent_modes"], "声字")
+        prompt = vc.instruction(ctx, {"joy": 0.3, "affection": 0.43})
+        self.assertIn("喜0.30 爱0.43", prompt)
+        self.assertIn("声字", prompt)
+        self.assertNotIn("当前情绪", vc.instruction(ctx, {}))
+        self.assertNotIn("倾向voice", prompt)
+        # Normalize the one declared fact. Changing a soft preference adds no decision rule.
+        plain = vc.instruction(dict(ctx, pref="more"))
+        for key in ("reset", "less"):
+            self.assertEqual(plain.replace(vc.PREFERENCES["more"], vc.PREFERENCES[key]),
+                             vc.instruction(dict(ctx, pref=key)))
+        self.assertEqual(vc.instruction(None, {"joy": 1}), "")
+
+    async def test_voice_choice_shares_one_metered_understanding_pass(self):
+        import asyncio
+        import hashlib
+        import re
+        from test_novira import identity_who, judge_usage, turn_understanding
+        from test_novira.reply import voice_choice as vc
+
+        tree = ast.parse((ROOT / "main.py").read_text("utf8"))
+        fn = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)
+                  and n.name == "_appraise_affect")
+        ns = dict(__package__="test_novira", asyncio=asyncio, re=re, hashlib=hashlib,
+                  json=json, logger=Mock())
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "main.py", "exec"), ns)
+        provider = Obj()
+        bot = Obj(_emotion_active=lambda: True, affect=None, _obs=Mock(),
+                  context=Obj(get_using_provider=lambda: provider),
+                  immediate_affect=Obj(apply_appraisal=Mock()), _boost_if_interested=Mock())
+        calls = []
+
+        async def chat(**kw):
+            calls.append(kw["prompt"])
+            data = dict(understanding="朋友刚回来", delivery_focus="和朋友打招呼",
+                        delivery="text", voice_pref="keep", tools=[], exchange="settled")
+            usage = dict(prompt_tokens=500, completion_tokens=60, total_tokens=560)
+            return Obj(completion_text=json.dumps(data), raw_completion={"usage": usage})
+
+        provider.text_chat = chat
+        with (patch.object(identity_who, "persona_prompt", return_value="我是小月，慢热"),
+              patch.object(identity_who, "owner_label", return_value="好朋友"),
+              patch.object(judge_usage, "LOG", self.store.db_path.with_suffix(".jsonl"))):
+            for active, voice in [(True, True), (False, True), (True, False)]:
+                bot._current_dims = Mock(return_value=dict(joy=0.35, affection=0.5))
+                st = dict(owner_private=True, facts=["此刻精力：61/100。"])
+                if voice:
+                    st["voice_context"] = vc.prepare("more", [], 220)
+                result = await ns["_appraise_affect"](
+                    bot, "回来了", {"label": "好朋友"}, allow_emotion=active,
+                    understanding_context=turn_understanding.render(st), understanding_state=st)
+                self.assertTrue(result)
+                self.assertIn("小月，慢热", calls[-1])
+                self.assertIn("61/100", calls[-1])
+                self.assertEqual("喜0.35" in calls[-1], active and voice)
+                self.assertEqual(bot._current_dims.called, active and voice)
+                self.assertEqual("delivery_focus" in calls[-1], voice)
+                self.assertEqual("voice_decision" in st, voice)
+                if voice:
+                    self.assertEqual(st["voice_decision"], ("text", "more", ""))
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(judge_usage.today()["known_tokens"], 3 * 560)
+
+    def test_voice_single_request_needs_current_evidence(self):
+        from test_novira.reply import voice_choice as vc
+
+        ctx = vc.prepare("off", [], 100)
+        quote = "这次破例用语音喊我一下"
+        for flag in (True, "voice", quote):
+            decision = dict(delivery="voice", request=flag, request_quote=quote, voice_pref="keep")
+            self.assertEqual(vc.resolve(ctx, decision, quote), ("voice", "off", ""))
+            self.assertEqual(vc.resolve(ctx, decision, "平时还是打字"), ("text", "off", ""))
+            self.assertEqual(vc.resolve(ctx, dict(decision, request=False), quote)[0], "text")
+            self.assertEqual(vc.resolve(ctx, dict(decision, delivery="text"), quote)[0], "text")
+        self.assertEqual(vc.resolve(ctx, dict(delivery="voice"), "回来啦")[0], "text")
+
+    def test_voice_history_roundtrip_by_persona_and_session(self):
+        from test_novira.reply import voice_choice as vc
+        from test_novira.reply.history import History
+
+        path = Path(self.store.db_path).parent / "voice-turns.json"
+        history = History(path)
+        scope = vc.scope_for("bot1", "12", "moon")
+        other = vc.scope_for("bot1", "12", "sun")
+        meta = dict(session_kind="private", platform="qq", voice_scope=scope)
+        history.append("12", "user", "想多听语音", 10, dict(meta, sender_id="12"))
+        history.append("12", "assistant", "a", 20, dict(meta, voice=True))
+        history.append("12", "assistant", "b", 30, dict(meta, voice=False))
+        history.append("12", "assistant", "c", 40, dict(meta, voice_scope=other, voice=True))
+        history.append("12", "assistant", "d", 50, {"voice": True, "platform": "qq"})
+        history.save()
+        turns = History(path).turns("12")
+        state = vc.prepare("", turns, 90, owner="12", platform="qq", scope=scope)
+        self.assertEqual((state["recent_modes"], state["last"]), ("声字", 20))
+        self.assertEqual(state["previous"], ["想多听语音"])
+        second = vc.prepare("", turns, 90, owner="12", platform="qq", scope=other)
+        self.assertEqual((second["recent_modes"], second["previous"]), ("声", []))
+        alternate = vc.scope_for("bot2", "12", "moon")
+        self.assertFalse(vc.prepare("", turns, 90, scope=alternate)["recent_modes"])
+
     async def test_voice_confirmed_once_or_intact_text(self):
         from test_novira.reply import voice_choice as vc
 

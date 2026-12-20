@@ -2303,6 +2303,7 @@ class XiaopMemory(Star):
                         + str(preference_unit.get("text") or "")
                     )
             voice_context = (understanding_state or {}).get("voice_context")
+            voice_mood = await asyncio.to_thread(self._current_dims) if active and voice_context else {}
             from .reply import voice_choice
 
             closing_instruction = ""
@@ -2338,8 +2339,8 @@ class XiaopMemory(Star):
                     "feelings_asked仅本人此刻明确问你的内心感受或想法才为true，feelings_question逐字引用发问片段，否则false和空串。"
                     "区分否定、假设、引述、询问意见或是否理解、讨论说法与真正问感受。"
                     + closing_instruction
+                    + voice_choice.instruction(voice_context, voice_mood)
                     + (routing.PROMPT if route and route["prefs"]["tools"] else "")
-                    + voice_choice.instruction(voice_context)
                     + "按语义选材，不按称呼、词语或问号触发。recall_origin回忆群内谈话填group，否则any。"
                     "recall_query（≤160字）：要核对或主动联想的具体旧事、本人偏好、经历、关系或约定，含相近主题词及已知年月日。"
                     "按前文补全对象，区分同类事件、计划、进展、结果和纠正，不带无关话题或猜测答案。现场够用就填空串；亲昵地问个人事实也要查。"
@@ -8070,8 +8071,9 @@ class XiaopMemory(Star):
                             )
                         _voice_context = voice_choice.prepare(
                             _saved, _understanding_turns, _turn_started_at,
-                            owner=session_key, platform=event.get_platform_name(),
+                            owner=session_key, platform=event.get_platform_name(), scope=_voice_scope,
                         )
+                        event._nebula_voice_scope = _voice_scope
                         _understanding["voice_context"] = _voice_context
                 except Exception as exc:
                     logger.warning("Voice context unavailable: %s", type(exc).__name__)
@@ -8990,10 +8992,16 @@ class XiaopMemory(Star):
                 at = time.time()
             event_meta["sender_id"] = str(event.get_sender_id())
             event_meta["original_text"] = str(event.message_str or "")
+            if _voice_context:
+                event_meta["voice_scope"] = _voice_scope
             if not getattr(event, "_xiaop_batch_events", ()):
                 history.append(session_key, "user", text, at, meta=event_meta)
             if sent_parts:
-                history.append(session_key, "assistant", result["text"], time.time())
+                history.append(
+                    session_key, "assistant", result["text"], time.time(),
+                    meta={"voice": False, "voice_scope": _voice_scope, "platform": event_meta.get("platform"),
+                          "session_kind": "private"} if _voice_context else None,
+                )
             history.save()
 
             # Preserve complete originals for the shared dialogue reader.
@@ -9707,7 +9715,9 @@ class XiaopMemory(Star):
                         "assistant",
                         body,
                         time.time(),
-                        meta={"voice": True, "platform": "qq"},
+                        meta={"voice": True, "platform": event.get_platform_name(),
+                              "voice_scope": getattr(event, "_nebula_voice_scope", ""),
+                              "session_kind": "private"},
                     )
                     hist.save()
                     from .store.archive import record as archive_voice

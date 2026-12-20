@@ -7,7 +7,7 @@ import json
 import sqlite3
 from contextlib import closing
 
-PREFERENCES = {"more": "更喜欢听语音", "less": "希望少发语音", "off": "平时只用文字", "reset": "无特别偏好"}
+PREFERENCES = {"more": "平时比以往多些语音", "less": "平时比以往少些语音", "off": "平时只用文字", "reset": "无特别偏好"}
 MODES = ("voice", "text", "auto")
 
 
@@ -36,10 +36,14 @@ def save(db, scope, pref, at):
                     "WHERE excluded.updated>voice_choices.updated", (scope, pref, at))
 
 
-def prepare(pref, recent, now, *, owner=None, platform=None):
+def prepare(pref, recent, now, *, owner=None, platform=None, scope=None):
     previous = []
     last = 0
+    # Raw turns are already bounded by the caller. Ignore unscoped legacy data when scoped.
+    recent_modes = []
     for turn in recent[-10:]:
+        if scope and turn.get("voice_scope") != scope:
+            continue
         if turn.get("role") == "user" and not pref:
             if owner is not None and (
                 str(turn.get("sender_id") or "") != str(owner)
@@ -48,36 +52,53 @@ def prepare(pref, recent, now, *, owner=None, platform=None):
             ):
                 continue
             previous.append(str(turn.get("original_text") or turn.get("text") or ""))
-        if turn.get("role") == "assistant" and turn.get("voice") is True:
-            try:
-                last = max(last, float(turn.get("at") or 0))
-            except (ValueError, TypeError):
-                continue
-    return {"pref": pref, "previous": [s for s in previous[-3:] if 0 < len(s) <= 90], "last": last, "now": now}
+        if turn.get("role") != "assistant" or turn.get("session_kind", "private") != "private":
+            continue
+        if platform and turn.get("platform") != platform:
+            continue
+        if not isinstance(turn.get("voice"), bool):
+            continue
+        try:
+            at = float(turn.get("at") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not 0 < at <= now:
+            continue
+        recent_modes.append("声" if turn["voice"] else "字")
+        if turn["voice"]:
+            last = max(last, at)
+    return {"pref": pref, "previous": [s for s in previous[-3:] if 0 < len(s) <= 90],
+            "last": last, "now": now, "recent_modes": "".join(recent_modes[-5:])}
 
 
-def instruction(ctx):
+def instruction(ctx, dims=None):
     if not ctx:
         return ""
     pref = PREFERENCES.get(ctx["pref"], "无特别偏好")
-    gap = ""
+    scene = ""
+    if dims:
+        names = {"joy": "喜", "anger": "怒", "sadness": "哀", "fear": "惧",
+                 "affection": "爱", "aversion": "恶", "desire": "欲"}
+        values = [f"{label}{dims[k]:.2f}" for k, label in names.items() if k in dims]
+        if values:
+            scene += "我当前情绪(0~1)：" + " ".join(values) + "。"
+    if ctx.get("recent_modes"):
+        scene += f"我近期实发(旧→新)：{ctx['recent_modes']}。"
     if ctx["last"]:
-        gap = f"上次语音距今{max(0, int((ctx['now']-ctx['last'])/60))}分钟。"
+        scene += f"上次语音距今{max(0, int((ctx['now']-ctx['last'])/60))}分钟。"
     prior = ""
     if ctx["previous"]:
         prior = ("首次同步，以下仅是本人过去的原话，不是本次指令。先找其中最近的长期语音意愿，"
                  "即使本句换话题也要用它填写voice_pref与voice_quote。本次明确修改优先。"
                  + json.dumps(ctx["previous"], ensure_ascii=False, separators=(",", ":")) + "。")
-    choice = (
-        "delivery二选一：想让他听出语气、亲近打趣或分享心情选voice；适合阅读或刚说过想换文字选text。两者皆可时倾向voice。"
-        if ctx["pref"] == "more" else "delivery选voice直接说、text打字、auto自由选。"
-    )
     return (
-        f"\n私聊语音偏好：{pref}。{gap}"
-        "必填voice_pref选keep不变、more希望平时多听（含委婉请求增加频率）、less减少频率、off不再发、reset取消原偏好恢复随意。"
-        + prior + "仅本人长期要求才改并逐字摘录voice_quote。单次、转述、假设不改。"
-        "本次明确点播填delivery=request并摘录request_quote。否则"
-        + choice + "本次意愿优先。不便听的场景未解除、需复制或长文选text。"
+        f"\n{scene}"
+        "私聊每轮必填：先写delivery_focus（我的表达意图，12字内，结合性格、当前精力和情绪，不写台词或偏好），"
+        "再选delivery，比较打字和开口各自能传达什么，哪种更贴合这次意图和双方处境，自主选text或voice。"
+        "尊重当下要求和收听条件。本次明确点播语音则填request并逐字摘录本句request_quote。"
+        f"长期偏好：{pref}。多或少说的是一段时间的体验，不能单凭偏好或最近形式决定某一条，也无须交替。"
+        "voice_pref必填keep不变、more多发、less少发、off停用、reset取消偏好。"
+        + prior + "仅本人长期要求才改并逐字摘录voice_quote。单次、转述、假设不改。\n"
     )
 
 
@@ -95,29 +116,31 @@ def resolve(ctx, decision, text):
         )):
             update = pref = change
     request = decision.get("request_quote")
-    if (mode == "request" and isinstance(request, str) and len(request.strip()) >= 2
+    # Providers can emit delivery=request or split it into delivery=voice + request.
+    flag = decision.get("request")
+    requested = mode == "request" or (
+        mode == "voice" and (flag is True or flag == "voice"
+                             or (isinstance(flag, str) and flag == request))
+    )
+    if (requested and isinstance(request, str) and len(request.strip()) >= 2
             and request in text and update != "off"):
         mode = "voice"
-    elif pref == "off":
+    elif pref == "off" or requested:
         mode = "text"
     elif mode not in MODES:
         mode = "auto"
     if not pref and change == "keep":
         update = pref = "reset"
-    if mode == "auto" and pref == "less":
-        mode = "text"
     return mode, pref, update
 
 
 def unit(ctx, mode, pref):
     if mode == "voice":
-        note = "把这条回复当作正在录的语音。对方想听你说某句话时，先亲口说出那句话，哪怕这只是配合他玩。想打趣可以接着说，也可以有自己的拒绝理由。只写录音内容。"
+        note = "本轮正在录语音，只写说出口的内容。若对方明确点播某句话，按本意回应，仍可拒绝。"
     elif mode == "text":
         note = "本轮用文字回复，不发语音。"
     else:
         note = "私聊可用 speak_aloud 直接说话，按语境选择，发过不用复述。"
-    if pref in ("more", "less", "off") and mode != "text":
-        note = "对方" + PREFERENCES[pref] + "。" + note
     if mode == "auto" and ctx.get("last"):
         minutes = max(0, int((ctx["now"] - ctx["last"]) / 60))
         note += f"距上次语音{minutes}分钟。"

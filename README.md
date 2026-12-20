@@ -12,7 +12,7 @@
 
 支持 AstrBot 4.29.x / 4.30.x，通过 aiocqhttp（QQ）接入。
 
-当前版本：**v1.10.2**
+当前版本：**v1.10.3**
 
 ## 插件市场简介
 
@@ -39,7 +39,11 @@
 
 使用说明、安装步骤和更新日志见仓库 README 与 CHANGELOG；问题可以通过 GitHub Issues 或 QQ 群 1087886032 反馈。
 
-## 这次更新（v1.10.1）
+## 这次更新（v1.10.3）
+
+私聊里，角色会结合性格、当前情绪、精力、最近的交流和你的偏好，自己决定打字还是发语音。你可以告诉她“平时多发点语音”，也可以临时说“这会儿不方便听”。这些判断和当轮理解一起完成，不增加模型调用次数。
+
+## 理解页面加载修复（v1.10.1）
 
 修复了 AstrBot 内嵌窗口中理解页面一直显示“正在读取记录”的问题。浏览器限制本地存储时，动效开关仍可使用，选择仅在当前页面生效。读取失败或超时后，可以点击右上角的“刷新”重试。
 
@@ -66,7 +70,7 @@
 ~~~sh
 python -B tests/test_scenes.py
 python -B tools/cloud_preflight.py
-python -B tools/cloud_preflight.py ../novira_v1.10.1.zip
+python -B tools/cloud_preflight.py ../novira_v1.10.3.zip
 ~~~
 
 面板回归测试可在装有 Node.js、Playwright 和 Chromium 的开发环境运行 `node tests/mind_browser.cjs`。测试使用模拟数据，覆盖内嵌和独立访问。
@@ -285,6 +289,11 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 作者：李予一
 
 ## 更新日志
+
+### v1.10.3（2026-12-20）
+
+- 私聊里说“平时多发点语音”，角色会记住这个偏好。每一轮怎么回，仍由她结合自己的性格、情绪、精力和对话情境来选。
+- 分清长期偏好和这一次的要求。单次点播、临时不方便听，都保留原来的长期设置。
 
 ### v1.10.1（2026-12-20）
 
