@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import automatic
+
 import asyncio
 import json
 import inspect
@@ -435,6 +437,8 @@ class QzoneBridge:
         done: list[dict[str, Any]] = []
         for item in picks:
             try:
+                if not automatic.allowed("like"):
+                    break
                 await client.like(
                     unikey=str(item["unikey"]),
                     curkey=str(item["curkey"]),
@@ -444,8 +448,10 @@ class QzoneBridge:
                     host_uin=int(item.get("uin") or 0),
                 )
             except Exception as exc:
+                automatic.note("like", "failed")
                 logger.warning(f"[novira] 点赞没点上: {exc!r}")
                 continue
+            automatic.note("like", "accepted")
             done.append({**item, "liked": True})
             seen_set.add(str(item["fid"]))
             key = f"qzone:liked:{time.strftime('%Y-%m-%d')}"
@@ -512,17 +518,23 @@ class QzoneBridge:
         picks = random.sample(pool, min(max(1, int(limit)), len(pool)))
         done: list[dict[str, Any]] = []
         for item in picks:
+            if not automatic.allowed("comment"):
+                break
             line = await self._comment_line(item)
             if not line:
                 continue
             try:
                 client = QzoneClient(auth)
+                if not automatic.allowed("comment"):
+                    break
                 await client.comment(
                     str(item["topic_id"]), line, host_uin=int(item.get("uin") or 0)
                 )
             except Exception as exc:
+                automatic.note("comment", "failed")
                 logger.warning(f"[novira] 评论没发出去: {exc!r}")
                 continue
+            automatic.note("comment", "accepted")
             done.append({**item, "comment": line})
             seen_set.add(str(item["topic_id"]))
             key = f"qzone:replied:{time.strftime('%Y-%m-%d')}"
@@ -616,6 +628,8 @@ class QzoneBridge:
     ) -> dict[str, Any]:
         auth = await self.auth()
         client = QzoneClient(auth)
+        if not automatic.allowed("post"):
+            return {"ok": False, "deferred": True}
         result = await client.publish(content, images=images)
         if not isinstance(result, dict) or result.get("ok") is not True:
             return {"ok": False, "text": "发布未确认成功"}

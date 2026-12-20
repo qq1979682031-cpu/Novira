@@ -572,6 +572,17 @@ async def tick(store, now_ts):
     if now_ts - max(_last_at(db_path), _last_try()) < gap:
         return None
 
+    if __package__:
+        from . import coordination
+    else:
+        import coordination
+
+    def may_continue():
+        if coordination.body(True, time.time()) not in ("asleep", "unknown") and life.scope() == who:
+            return True
+        coordination.log("study", "deferred", "changed")
+        return False
+
     log = {"at": float(now_ts), "energy": energy_value, "tries": []}
     try:
         import interests as _interests
@@ -635,6 +646,8 @@ async def tick(store, now_ts):
         log["tries"].append({"topic": _forced, "why": "他让我去看的，拖太久了"})
         plan = {"want": True, "query": _forced, "why": "他点名让我去看的，不能再拖"}
     else:
+        if not may_continue():
+            return None
         plan = await asyncio.to_thread(
             _ask_plan,
             store,
@@ -692,6 +705,8 @@ async def tick(store, now_ts):
         _log(log)
         return None
 
+    if not may_continue():
+        return None
     items = await websearch.search(str(topic), count=4)
     if not items:
         log["tries"].append({"topic": topic, "why": "no_result"})
@@ -724,6 +739,8 @@ async def tick(store, now_ts):
 
     items = _fresh[:3]
 
+    if not may_continue():
+        return None
     said = await asyncio.to_thread(_say_in_own_words, topic, items)
     line = str(said.get("say") or "").strip()
     if not line:
@@ -733,6 +750,8 @@ async def tick(store, now_ts):
         return None
 
     url = str(items[0].get("url") or "")[:300]
+    if not may_continue():
+        return None
     if not await asyncio.to_thread(life.record, db_path, DDL, who, now_ts, topic, line, url, "study"):
         _mark_try(now_ts,"duplicate_or_changed")
         return None
@@ -751,6 +770,7 @@ async def tick(store, now_ts):
         0.4 if said.get("keep") else -0.6,
         float(now_ts),
     )
+    coordination.log("study", "done")
     _mark_try(now_ts, "ok")
     log["tries"].append(
         {

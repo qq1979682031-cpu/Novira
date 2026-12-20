@@ -31,6 +31,16 @@ def register(app) -> None:
     from fastapi import HTTPException
     import understanding_route as routing
 
+    @app.get("/api/mind/activity")
+    def mind_activity():
+        import coordination
+        import identity_who
+        from fastapi.responses import JSONResponse
+        data = coordination.snapshot(routing.scope(), identity_who.owner_id(), paths.MEMORY_DB, time.time())
+        return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
+
+    @app.get("/mind-state")
+    @app.get("/mind-actions")
     @app.get("/mind")
     @app.get("/mind-tools")
     @app.get("/mind-history")

@@ -221,7 +221,7 @@ DIGEST = """你刚自己查了「%s」，看到这些：
 只输出 JSON：{"say":"……"}"""
 
 
-async def maybe_run(store, now: float | None = None) -> dict | None:
+async def maybe_run(store, now: float | None = None, *, guard=None) -> dict | None:
     """她自己决定要不要看点东西。返回做了什么，没做返回 None。"""
     cfg = config()
     if not cfg.get("enabled", True):
@@ -252,6 +252,8 @@ async def maybe_run(store, now: float | None = None) -> dict | None:
     from identity_who import persona_prompt
 
     listing += life.next_reading(db, topics[:6], moment)
+    if guard and not guard.allowed("study"):
+        return None
     decision = (
         await asyncio.to_thread(
             _llm, persona_prompt() + "\n\n" + ASK % (state_line + "\n\n" + listing)
@@ -262,6 +264,8 @@ async def maybe_run(store, now: float | None = None) -> dict | None:
         _mark(marker, count, moment)
         return {"did": "skip"}
 
+    if guard and not guard.allowed("study"):
+        return None
     topic = str(decision.get("topic") or topics[0]).strip()[:40]
     try:
         import websearch
@@ -306,7 +310,11 @@ async def maybe_run(store, now: float | None = None) -> dict | None:
         )
         for i in fresh[:3]
     )
+    if guard and not guard.allowed("study"):
+        return None
     said = await asyncio.to_thread(_llm, DIGEST % (topic, snippet)) or {}
+    if guard and not guard.allowed("study"):
+        return None
     line = (
         str(said.get("say") or "").strip()
         or str(fresh[0].get("title") or "").strip()[:40]

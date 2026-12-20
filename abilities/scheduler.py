@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from . import automatic
+
 import asyncio
 import json
 import re
@@ -201,7 +203,15 @@ async def _signature_decision(
     return {"action": "update", "reason": reason, "text": text}
 
 
-async def run_once(abilities: Any, *, now: float | None = None) -> dict[str, Any]:
+async def run_once(abilities: Any, *, now: float | None = None, guard=None) -> dict[str, Any]:
+    token = automatic.current.set(guard)
+    try:
+        return await _tick(abilities, now)
+    finally:
+        automatic.current.reset(token)
+
+
+async def _tick(abilities, now):
     """跑一轮。返回这一步做了什么，失败也记录。"""
     now = now if now is not None else time.time()
     cfg = abilities.config
@@ -215,12 +225,20 @@ async def run_once(abilities: Any, *, now: float | None = None) -> dict[str, Any
     # 1) 空间说说（它自己管当天配额和时段）
     if extra.get("qzone_auto_post"):
         try:
-            if now - last_run("qzone_daily") >= gap:
+            if now - last_run("qzone_daily") >= gap and automatic.allowed("post"):
                 data = await abilities.ext.qzone_daily.tick()
                 result["qzone_daily"] = data
-                mark_run("qzone_daily", {"result": str(data)[:200]})
+                if not data.get("deferred"):
+                    mark_run("qzone_daily", {"result": str(data)[:200]})
+                    if data.get("ok"):
+                        automatic.note("post", "pending" if data.get("pending") else "accepted")
+                    elif data.get("attempted"):
+                        automatic.note("post", "unconfirmed")
+                    else:
+                        automatic.note("post", "skipped", "conditions")
                 # 不 return：历史判断任务不能因为今天发过说说就被跳过
         except Exception as exc:
+            automatic.note("post", "failed")
             result["qzone_error"] = f"{type(exc).__name__}: {exc}"[:200]
 
     # 2a) 历史判断任务：不依赖新抓取，按自己的节奏消费
@@ -281,7 +299,7 @@ async def run_once(abilities: Any, *, now: float | None = None) -> dict[str, Any
     # 好友动态流在 browse_timeline / timeline，两者语义不同，不能混用。
     if extra.get("qzone_read_others"):
         try:
-            if now - last_run("qzone_feed") >= 6 * 3600:
+            if now - last_run("qzone_feed") >= 6 * 3600 and automatic.allowed("feed"):
                 items = []
                 try:
                     items = (
@@ -377,6 +395,8 @@ async def run_once(abilities: Any, *, now: float | None = None) -> dict[str, Any
                             result["qzone_judge_error"] = type(exc).__name__
                     except Exception as exc:
                         result["qzone_save_error"] = type(exc).__name__
+                status = getattr(abilities.ext.qzone, "last_browse_status", "")
+                automatic.note("feed", {"ok": "done", "failed": "failed"}.get(status, "skipped"))
                 mark_run("qzone_feed", {"count": len(items)})
                 _log(result)
                 return result
@@ -391,9 +411,14 @@ async def run_once(abilities: Any, *, now: float | None = None) -> dict[str, Any
                 1, min(168, Cfg(cfg).int("qq_extra.signature_interval_hours", 6))
             )
             if now - last_run("signature") >= interval_hours * 3600:
-                mark_run("signature")
+                if not automatic.allowed("signature"):
+                    return result
                 decision = await _signature_decision(abilities, _affect_now(), now)
+                if not automatic.allowed("signature"):
+                    return result
                 if decision["action"] == "keep":
+                    mark_run("signature")
+                    automatic.note("signature", "skipped", "unchanged")
                     result["signature"] = {
                         "ok": False,
                         "action": "keep",
@@ -402,6 +427,10 @@ async def run_once(abilities: Any, *, now: float | None = None) -> dict[str, Any
                 else:
                     text = decision["text"]
                     ok, note = await abilities.ext.set_signature(text)
+                    if not ok and not automatic.allowed("signature"):
+                        return result
+                    mark_run("signature")
+                    automatic.note("signature", "accepted" if ok else "unconfirmed")
                     result["signature"] = {
                         "ok": ok,
                         "action": "update",
@@ -419,6 +448,8 @@ async def run_once(abilities: Any, *, now: float | None = None) -> dict[str, Any
                 _log(result)
                 return result
         except Exception as exc:
+            mark_run("signature")
+            automatic.note("signature", "failed")
             result["signature_error"] = f"{type(exc).__name__}: {exc}"[:200]
             _log(result)
 

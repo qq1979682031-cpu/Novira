@@ -1284,7 +1284,8 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         tree = ast.parse((ROOT / "main.py").read_text("utf8"))
         methods = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
                    and n.name in ("schedule_followup", "_followup_target")]
-        ns = dict(__package__="test_novira", re=re, time=time, logger=Mock())
+        from test_novira import coordination
+        ns = dict(__package__="test_novira", re=re, time=time, logger=Mock(), _coord=coordination)
         exec(compile(ast.Module(body=methods, type_ignores=[]), "main.py", "exec"), ns)
         obj = Obj(config={"owner_id": "12"}, _bool=Mock(return_value=True),
                   _followup_policy=Mock(return_value=(True, "")),
@@ -1412,6 +1413,259 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([s async for s in wrapped.handler("ok")], ["ok"])
         self.assertEqual(r["calls"], ["look_up"])
         self.assertFalse(r["results"])
+
+
+
+class ActivityScenes(unittest.IsolatedAsyncioTestCase):
+    """Replay sleep, delivery and competing timers using no host, accounts or network."""
+
+    @classmethod
+    def setUpClass(cls):
+        tree = ast.parse((ROOT / "main.py").read_text("utf8"))
+        cls.methods = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                       and n.name in ("_contact_allowed", "_deliver_contact", "_sleep_greeting_tick")]
+
+    def setUp(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        from test_novira import coordination as c, sleep_cycle as sl
+        self.c, self.sl = c, sl
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.db = self.home / "memory.db"
+        self.at = datetime(2026, 12, 20, 11).timestamp()
+        self.now = self.at
+        self.energy = Obj(_last_wake_ts=lambda t: self.at)
+        self.files = Obj(PLUGIN_DATA_DIR=self.home)
+        for p in (patch.dict(sys.modules, {"energy": Obj(model=self.energy), "paths": self.files,
+                    "proactive.config": Obj(load_live_config=lambda: dict(enabled=True, send_enabled=True))}),
+                  patch.object(c.route, "database", return_value=self.home / "turns.db"),
+                  patch.object(c.contact, "_file", return_value=self.home / "contact.json"),
+                  patch.object(sl, "_now_mode", return_value="clear"),
+                  patch.object(sl, "settings", return_value={"wake_greeting_jitter_minutes": 0}),
+                  patch.object(c, "time", Obj(time=lambda: self.now))):
+            p.start()
+            self.addCleanup(p.stop)
+        self.key = c.route.scope()
+        self.umo = "bot:FriendMessage:12"
+        (self.home / "last_umo.json").write_text(json.dumps(dict(umo=self.umo, at=self.at)), "utf8")
+        ns = dict(__package__="test_novira", _coord=c, time=c.time, logger=Mock(),
+                  _sharing=Obj(resolve=lambda p: {}), _co=Obj(uses=lambda *args: True),
+                  MessageChain=Mock(), asyncio=asyncio, os=os, json=json)
+        exec(compile(ast.Module(body=self.methods, type_ignores=[]), "main.py", "exec"), ns)
+        self.plugin = Obj(store=Obj(db_path=self.db), config={"owner_id": "12"},
+                          _bool=lambda *args: True, _energy_layer_enabled=lambda: True,
+                          _note_own_line=Mock(), _sleep_greeting_line=AsyncMock(return_value="早"),
+                          context=Obj(send_message=AsyncMock(return_value=True)))
+        p = self.plugin
+        p._last_owner_input = lambda: getattr(p, "_incoming_at", 0)
+        for m in self.methods:
+            setattr(p, m.name, ns[m.name].__get__(p))
+        self.send = p.context.send_message
+
+    def state(self):
+        self.c.heartbeat(self.plugin, True)
+        return self.c.snapshot(self.key, "12", self.db, self.now)
+
+    def wake(self):
+        self.sl._add(self.db, self.at - 8 * 3600, self.sl.SLEEP, "observed")
+        self.sl._add(self.db, self.at, self.sl.WAKE, "observed")
+
+    async def test_1100_poke_then_1714_user_wakes(self):
+        from test_novira import turn_understanding
+        self.wake()
+        self.sl._add(self.db, self.at, self.sl.POKE)
+        self.c.contact.marked("12", "poke", self.now)
+        self.now += 374 * 60
+        self.c.contact.understand("12", "我醒了", dict(contact_state="back", contact_quote="我醒了"), self.now)
+        facts = turn_understanding.capture(self.db, self.now, owner_private=True)
+        self.assertIn("6 小时 14 分", "".join(facts["facts"]))
+        self.assertEqual(facts["sleep_minutes"], 480)
+        self.assertFalse(await self.plugin._sleep_greeting_tick({}))
+        self.plugin._sleep_greeting_line.assert_not_awaited()
+        self.send.assert_not_awaited()
+        self.assertEqual(self.state()["wake"], "opened")
+
+    def test_baseline_late_boot_and_day_rollover(self):
+        sl = self.sl
+        self.assertEqual(self.state()["actions"], [])
+        self.assertFalse(self.db.exists())
+        sl.observe(self.db, self.at)
+        self.assertFalse(sl.want_wake_greeting(self.db, self.at, "12"))
+        sl._add(self.db, self.at + 7200, sl.WAKE, "observed")
+        self.assertEqual(sl.wake_status(self.db, self.at + 7201, "12"), "expired")
+        self.at += 86400
+        self.wake()
+        self.assertTrue(sl.want_wake_greeting(self.db, self.at, "12"))
+        self.assertFalse(sl.want_wake_greeting(self.db, self.at + 1800, "12"))
+        self.assertFalse(sl.want_wake_greeting(self.db, self.at + 86400, "12"))
+
+    def test_only_owner_private_conversation_closes_wake(self):
+        self.wake()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TABLE chat_archive(at,session_id,session_kind,role)")
+            for session, kind in (("12", "group"), ("77", "private")):
+                db.execute("INSERT INTO chat_archive VALUES(?,?,?,'user')", (self.now, session, kind))
+            db.commit()
+            self.assertEqual(self.state()["wake"], "ready")
+            db.execute("INSERT INTO chat_archive VALUES(?,'12','private','assistant')", (self.now,))
+        self.assertEqual(self.state()["wake"], "talked")
+        self.assertFalse(self.plugin._contact_allowed("wake"))
+
+    async def test_jitter_reserves_opening_and_receipt_survives_restart(self):
+        self.wake()
+        p = self.plugin
+        with patch.object(self.sl, "_daily_offset", return_value=-7):
+            for reason in ("wake", "poke", "ordinary", "follow", "miss"):
+                self.assertFalse(p._contact_allowed(reason))
+            self.now += 420
+            self.assertTrue(await p._sleep_greeting_tick({}))
+        del p._wake_asked_at
+        self.assertFalse(await p._sleep_greeting_tick({}))
+        self.assertEqual(self.state()["wake"], "greeted")
+        self.send.assert_awaited_once()
+
+    async def test_silence_is_not_a_receipt_or_an_invitation_to_poke(self):
+        self.wake()
+        self.plugin._sleep_greeting_line.return_value = "不说了"
+        self.assertFalse(await self.plugin._sleep_greeting_tick({}))
+        del self.plugin._wake_asked_at
+        self.assertEqual(self.state()["wake"], "declined")
+        self.assertFalse(self.plugin._contact_allowed("poke"))
+        self.assertNotIn("last_out", self.c.contact.read("12"))
+        self.send.assert_not_awaited()
+
+    async def test_incoming_during_composition_and_sleep_transition(self):
+        self.wake()
+        p = self.plugin
+        async def incoming(*args):
+            self.now += 2
+            with self.c.dialogue(p, True):
+                self.assertTrue(self.state()["active"])
+                self.assertFalse(p._contact_allowed("ordinary"))
+            return "早"
+        p._sleep_greeting_line.side_effect = incoming
+        self.assertFalse(await p._sleep_greeting_tick({}))
+        self.assertFalse(self.state()["active"])
+        self.sl._now_mode.return_value = "asleep"
+        self.assertFalse(await p._deliver_contact(self.umo, [], "ordinary", self.now))
+        self.send.assert_not_awaited()
+        due = {"owner": "12"}
+        with patch.dict(sys.modules, {"busy_state": Obj(due_call=lambda: due)}):
+            self.assertTrue(await p._deliver_contact(self.umo, [], "reminder", due))
+            self.assertFalse(await p._deliver_contact("bot:GroupMessage:12", [], "reminder", due))
+        self.send.assert_awaited_once()
+
+    async def test_failed_transport_no_fake_greeting_and_disabled_layer(self):
+        self.wake()
+        self.send.return_value = False
+        p = self.plugin
+        self.assertFalse(await p._sleep_greeting_tick({}))
+        self.assertEqual(self.state()["wake"], "ready")
+        self.assertEqual(self.state()["actions"][0]["outcome"], "unconfirmed")
+        self.assertNotIn("last_out", self.c.contact.read("12"))
+        p._energy_layer_enabled = lambda: False
+        self.sl._now_mode.return_value = "asleep"
+        self.assertTrue(p._contact_allowed("ordinary"))
+        self.assertFalse(p._contact_allowed("wake"))
+
+    async def test_signature_before_and_after_generation(self):
+        from unittest.mock import AsyncMock
+        from test_novira.abilities import scheduler, automatic
+        update = AsyncMock(return_value=(True, "ok"))
+        runtime = Obj(store=Obj(kv_get=AsyncMock(return_value=[]), kv_set=AsyncMock()))
+        service = Obj(config={"enabled": True, "qq_extra": {"signature_auto_update": True}},
+                      ext=Obj(set_signature=update), runtime=runtime)
+        async def run():
+            return await scheduler.run_once(service, guard=self.c.Automatic(self.plugin), now=self.now)
+        with patch.object(scheduler, "last_run", return_value=0), patch.object(scheduler, "_log"), \
+                patch.object(scheduler, "_affect_now", return_value={}), \
+                patch.object(scheduler, "_signature_decision", new_callable=AsyncMock) as decide, \
+                patch.object(scheduler, "mark_run") as mark:
+            self.sl._now_mode.return_value = "asleep"
+            await run()
+            decide.assert_not_awaited()
+            self.assertTrue(automatic.allowed("signature"))
+            self.sl._now_mode.return_value = "normal"
+            async def crossed(*a):
+                self.sl._now_mode.return_value = "asleep"
+                return {"action":"update", "text":"x", "reason":"x"}
+            decide.side_effect = crossed
+            await run()
+            decide.assert_awaited_once()
+            update.assert_not_awaited()
+            mark.assert_not_called()
+            self.sl._now_mode.return_value = "normal"
+            decide.side_effect = None
+            decide.return_value = {"action":"update", "text":"x", "reason":"x"}
+            await run()
+            update.assert_awaited_once()
+            mark.assert_called_once_with("signature")
+
+    async def test_no_public_post_if_interrupted_during_composition(self):
+        from unittest.mock import AsyncMock
+        from test_novira.abilities import automatic, qzone_daily
+        bridge = Obj(publish=AsyncMock(return_value={"ok": True}))
+        async def compose(*args):
+            self.now += 3
+            with self.c.dialogue(self.plugin, True):
+                pass
+            return "test"
+        daily = Obj(_bridge=lambda: bridge, load_recent=AsyncMock(), load_names=AsyncMock(),
+                    materials=AsyncMock(return_value=["test"]), compose=compose, safe=lambda text: True,
+                    config=Obj(bool=lambda *a: False), _state=AsyncMock(return_value={}), store=Obj(kv_set=AsyncMock()),
+                    _state_key=lambda day: day, _remember_material=AsyncMock())
+        token = automatic.current.set(self.c.Automatic(self.plugin))
+        try:
+            result = await qzone_daily.QzoneDaily.post_now(daily)
+            self.assertTrue(result["deferred"])
+            bridge.publish.assert_not_awaited()
+            daily.store.kv_set.assert_not_awaited()
+        finally:
+            automatic.current.reset(token)
+        result = await qzone_daily.QzoneDaily.post_now(daily, reason="manual")
+        self.assertTrue(result["ok"])
+        bridge.publish.assert_awaited_once()
+
+    def test_boot_after_missed_transition_is_not_a_measured_sleep(self):
+        from test_novira import turn_understanding as facts
+        self.sl._add(self.db, self.at - 8 * 3600, self.sl.SLEEP, "observed")
+        self.now += 6 * 3600
+        self.assertIsNone(self.sl.observe(self.db, self.now))
+        self.assertEqual(self.state()["wake"], "no_wake")
+        self.assertNotIn("sleep", facts.capture(self.db, self.now, owner_private=True)["sources"])
+        self.assertFalse(self.plugin._contact_allowed("wake"))
+
+    async def test_generation_expires_and_quiet_respected(self):
+        self.wake()
+        self.now += 1799
+        async def delayed(*args):
+            self.now += 2
+            return "hello"
+        self.plugin._sleep_greeting_line.side_effect = delayed
+        self.assertFalse(await self.plugin._sleep_greeting_tick({}))
+        self.send.assert_not_awaited()
+        self.c.contact.understand("12", "安静", dict(contact_state="quiet", contact_quote="安静"), self.now)
+        self.assertFalse(self.plugin._contact_allowed("ordinary"))
+        self.assertEqual(self.state()["block"], "quiet")
+
+    def test_history_is_bounded_scoped_and_optional(self):
+        for i in range(126):
+            self.c.log("reply", "sent", key=self.key, now=self.at + i)
+        for i in range(3):
+            self.c.log("post", "deferred", "asleep", key=self.key, now=self.at + 150 + i)
+        data = self.state()["actions"]
+        self.assertEqual(len(data), 120)
+        self.assertEqual(data[1]["action"], "reply")
+        self.assertEqual(set(data[0]), {"action", "at", "outcome", "cause"})
+        self.c.log("wake", "accepted", key="other")
+        self.c.route.configure(self.key, {}, clear=True)
+        self.assertEqual(self.state()["actions"], [])
+        self.c.route.configure(self.key, {"record":False})
+        self.c.log("reply", "sent")
+        self.assertEqual(self.state()["actions"], [])
+        self.assertEqual(len(self.c.snapshot("other", "12", self.db, self.now)["actions"]), 1)
 
 
 

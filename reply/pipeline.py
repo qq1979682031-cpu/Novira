@@ -1498,7 +1498,10 @@ async def reply(
         _free = plugin_module("free_time")
 
         if kind=="private" and (understanding or {}).get("owner_private") is True:
-            await asyncio.to_thread(_free.touch,store,render_now)
+            coord = plugin_module("coordination")
+            if coord.body(cfg.get("_novira_energy", True), time.time()) not in ("asleep", "unknown"):
+                if await asyncio.to_thread(_free.touch, store, render_now):
+                    coord.log("revisit", "done")
     except Exception as exc:  # noqa: BLE001
         _skip("free_time", exc)
 

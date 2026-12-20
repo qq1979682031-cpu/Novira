@@ -52,13 +52,16 @@ def database():
     return paths.PLUGIN_DATA_DIR / "understanding_turns.db"
 
 
-def _open():
+def _open(timeout=1.5):
     path = database()
     path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path, timeout=1.5)
+    db = sqlite3.connect(path, timeout=timeout)
     db.execute("CREATE TABLE IF NOT EXISTS settings (scope TEXT PRIMARY KEY, data TEXT, epoch INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS turns (scope TEXT, at REAL, data TEXT)")
     db.execute("CREATE INDEX IF NOT EXISTS by_time ON turns(scope,at)")
+    db.execute("CREATE TABLE IF NOT EXISTS actions (scope TEXT, at REAL, action TEXT, outcome TEXT, cause TEXT)")
+    db.execute("CREATE INDEX IF NOT EXISTS action_time ON actions(scope,at)")
+    db.execute("CREATE TABLE IF NOT EXISTS activity (scope TEXT PRIMARY KEY, at REAL, active INTEGER, energy INTEGER, proactive INTEGER)")
     return db
 
 
@@ -79,6 +82,7 @@ def configure(key, changes, clear=False):
         if clear or not values["record"]:
             epoch += 1
             db.execute("DELETE FROM turns WHERE scope=?", (key,))
+            db.execute("DELETE FROM actions WHERE scope=?", (key,))
         db.execute("INSERT OR REPLACE INTO settings VALUES(?,?,?)",
                    (key, json.dumps(values), epoch))
         return values

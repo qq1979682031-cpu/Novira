@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import automatic
+
 import json
 import random
 import re
@@ -173,7 +175,11 @@ class QzoneDaily:
         materials = await self.materials()
         if not materials:
             return {"ok": False, "reason": "没有可用素材，本轮不发"}
+        if reason == "auto" and not automatic.allowed("post"):
+            return {"ok": False, "deferred": True}
         text = await self.compose(materials)
+        if reason == "auto" and not automatic.allowed("post"):
+            return {"ok": False, "deferred": True}
         if not text:
             return {"ok": False, "reason": "本轮未选出要发布的说说"}
         if not self.safe(text):
@@ -187,12 +193,14 @@ class QzoneDaily:
                     {"text": text, "at": int(time.time())},
                 )
             except Exception:
-                pass
+                return {"ok": False, "attempted": True}
             return {"ok": True, "pending": True, "text": text}
 
         result = await bridge.publish(text)
+        if result.get("deferred"):
+            return result
         if not result.get("ok"):
-            return {"ok": False, "reason": str(result.get("text") or "发布失败")}
+            return {"ok": False, "attempted": True, "reason": str(result.get("text") or "发布失败")}
 
         day = time.strftime("%Y-%m-%d")
         state = await self._state(day)

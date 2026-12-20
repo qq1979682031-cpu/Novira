@@ -18,6 +18,7 @@ import sqlite3
 import time
 import uuid
 from . import coexistence as _co
+from . import coordination as _coord
 from . import sharing as _sharing
 
 
@@ -2896,6 +2897,8 @@ class XiaopMemory(Star):
                             result = await asyncio.to_thread(
                                 diary_auto.run_for_day, now.date(), now=now
                             )
+                            outcome = (result or {}).get("status")
+                            _coord.log("diary", {"complete": "done", "failed": "failed"}.get(outcome, "skipped"))
                             logger.info(
                                 "[novira] diary auto: %s",
                                 (result or {}).get("status", "done"),
@@ -2911,6 +2914,7 @@ class XiaopMemory(Star):
 
     async def _proactive_loop(self):
         """Run periodic contact decisions using the active delivery settings."""
+        _coord.heartbeat(self)
         await asyncio.sleep(45)
         while True:
             try:
@@ -3052,6 +3056,7 @@ class XiaopMemory(Star):
                 at=time.time() + delay,
             )
             event._novira_followup_queued = str(item.get("id") or "")
+            _coord.log("transfer", "scheduled")
             logger.info("[xiaop_memory] 核心排程跟进(%s)：%s", kind, text[:40])
             if kind == "group":
                 return (
@@ -3087,6 +3092,7 @@ class XiaopMemory(Star):
                                 "[xiaop_memory] private followup send failed: %s",
                                 type(exc).__name__,
                             )
+                        _coord.log("transfer", "accepted" if ok else "unconfirmed")
                         _fu.finish(
                             str(item.get("id") or ""),
                             ok,
@@ -3467,12 +3473,6 @@ class XiaopMemory(Star):
             return False
         db = str(getattr(self.store, "db_path", "") or "")
         now = time.time()
-        _ev = _sl.observe(db, now)
-        if _ev:
-            await self._remember_sleep_event(
-                str(_ev.get("kind") or ""), float(_ev.get("at") or now)
-            )
-
         umo = ""
         try:
             import paths as _p
@@ -3487,31 +3487,25 @@ class XiaopMemory(Star):
         if not umo:
             return False
 
-        # 「醒来那句」不受静音限制：静音是"别再追问他"，不是"醒了也不许说话"。
-        # 之前说晚安后静音 8 小时，正好把她 14:00 的醒来那句一起憋住了。
-        if _sl.settings().get("wake_greeting_enabled", True) and _sl.want_wake_greeting(
-            db, now
-        ):
-            # 30 分钟内问过一次、她说"不说了"，就别连着追问
-            try:
-                _asked = float(getattr(self, "_wake_asked_at", 0) or 0)
-            except (TypeError, ValueError):
-                _asked = 0.0
-            if _asked and now - _asked < 1800:
-                return False
+        owner = str(self.config.get("owner_id") or _owner_id())
+        if not owner or ":FriendMessage:" not in umo or umo.rsplit(":", 1)[-1] != owner:
+            return False
+        state = _coord.wake(db, owner, now, self._last_owner_input())
+        if state == "ready":
             if not self._contact_allowed("wake"):
                 return False
-            text = await self._sleep_greeting_line("wake", now)
-            if (
-                not text
-                or text.strip("。！啊呀 ").strip() == "不说了"
-                or "不说了" in text[:6]
-            ):
-                self._wake_asked_at = now
-                logger.info("[novira] 她说这会儿不必开口，醒来那句不发")
+            if now - getattr(self, "_wake_asked_at", 0) < 1800:
                 return False
+            self._wake_asked_at = now
+            text = await self._sleep_greeting_line("wake", now)
             if not text:
-                text = "你，我醒啦。"
+                _coord.log("wake", "failed", "empty")
+                return False
+            if "不说了" in text[:6]:
+                if self._contact_allowed("wake", now):
+                    _sl._add(db, time.time(), "wake_declined")
+                    _coord.log("wake", "skipped", "declined")
+                return False
             ok = False
             try:
                 ok = bool(
@@ -3522,7 +3516,7 @@ class XiaopMemory(Star):
                     f"[novira] wake greeting send failed: {type(exc).__name__}"
                 )
             if ok:
-                _sl.mark_greeting(db, now, _sl.WAKE_MSG)
+                _sl.mark_greeting(db, time.time(), _sl.WAKE_MSG)
                 self._note_own_line(umo, text)
                 logger.info(f"[novira] 醒来那句发了：{text}")
             return bool(ok)
@@ -3538,6 +3532,7 @@ class XiaopMemory(Star):
                 return False
             text = await self._sleep_greeting_line("sleep", now)
             if not text or "不说了" in text[:6]:
+                _coord.log("sleep", "skipped" if text else "failed", "declined" if text else "empty")
                 return False
             ok = False
             try:
@@ -3549,7 +3544,7 @@ class XiaopMemory(Star):
                     f"[novira] sleep greeting send failed: {type(exc).__name__}"
                 )
             if ok:
-                _sl.mark_greeting(db, now, _sl.SLEEP_MSG)
+                _sl.mark_greeting(db, time.time(), _sl.SLEEP_MSG)
                 self._note_own_line(umo, text)
                 logger.info(f"[novira] 睡前那句发了：{text}")
             return bool(ok)
@@ -3576,16 +3571,12 @@ class XiaopMemory(Star):
         latest=self._last_owner_input()
         return max(0.0,now-latest) if latest else 0.0
 
-    def _contact_allowed(self,reason,started=None):
-        from . import contact_context, sleep_cycle
-        now=time.time()
-        owner=str(self.config.get("owner_id") or _owner_id())
-        if getattr(self, "_contact_pending", 0):
-            return False
-        return contact_context.permits(owner,reason,now,self._last_owner_input(),
-            sleep_cycle._now_mode(now)=="asleep",
-            max(60,float(sleep_cycle.settings().get("poke_min_gap_minutes") or 60)*60),
-            started=started)
+    def _contact_allowed(self, reason, started=None):
+        owner = str(self.config.get("owner_id") or _owner_id())
+        block = _coord.contact_block(self, owner, reason, time.time(), started)
+        if block:
+            _coord.log(reason, "deferred", block)
+        return not block
 
     async def _deliver_contact(self,umo,chain,reason,started):
         from . import contact_context
@@ -3600,6 +3591,11 @@ class XiaopMemory(Star):
                 not owner or str(umo).rsplit(":",1)[-1]!=owner or ":GroupMessage:" in str(umo)
             ):
                 return False
+            from proactive.config import load_live_config
+            live = load_live_config()
+            if not live.get("enabled") or not live.get("send_enabled"):
+                _coord.log(reason, "deferred", "changed")
+                return False
             if reason=="reminder":
                 import busy_state
                 if (getattr(self, "_contact_pending", 0)
@@ -3613,7 +3609,12 @@ class XiaopMemory(Star):
                 import busy_state
                 if not busy_state.is_busy():
                     return False
-            accepted=await self.context.send_message(umo,chain)
+            try:
+                accepted = await self.context.send_message(umo, chain)
+            except Exception:
+                _coord.log(reason, "failed", "transport")
+                raise
+            _coord.log(reason, "accepted" if accepted else "unconfirmed")
             if accepted:
                 try:
                     contact_context.marked(owner,reason,time.time())
@@ -3622,72 +3623,17 @@ class XiaopMemory(Star):
             return accepted
 
     async def _remember_sleep_event(self, kind: str, at: float) -> None:
-        """睡下/醒来记成她自己的事——以后她能自己想起来，不是被提示。
-
-        中途被吵醒又睡下，也要分得清：是接着补觉，还是新的一觉。
-        """
+        """Record the observed transition without guessing what caused it."""
+        _coord.log("rest" if kind == "sleep" else "rise", "done", now=at)
+        if not _co.uses(_sharing.resolve(self), "memory"):
+            return
         try:
             stamp = time.strftime("%m-%d %H:%M", time.localtime(at))
-            prev = None
-            try:
-                import sqlite3 as _sq
-
-                con = _sq.connect("file:%s?mode=ro" % str(self.store.db_path), uri=True)
-                con.row_factory = _sq.Row
-                row = con.execute(
-                    "SELECT kind, at FROM sleep_log "
-                    "WHERE kind IN ('sleep','wake') AND at < ? "
-                    "ORDER BY at DESC, id DESC LIMIT 1",
-                    (float(at),),
-                ).fetchone()
-                con.close()
-                prev = dict(row) if row else None
-            except Exception:
-                prev = None
-
-            prev_kind = str((prev or {}).get("kind") or "")
-            prev_at = float((prev or {}).get("at") or 0)
-            soon_minutes = (float(at) - prev_at) / 60.0 if prev_at else 9999
-
-            _me = "她"
-            _who = "他"
-            try:
-                _idmod = __import__("identity_who")
-                _me = _idmod.self_name() or _me
-                _who = _idmod.owner_label() or _who
-                if _who in ("你", "我", "他", "她"):
-                    _who = "对方"
-            except Exception:
-                pass
-            if kind == "sleep":
-                if prev_kind == "wake" and soon_minutes <= 12 * 60:
-                    text = "%s %s 又睡下了（中间醒过一次，接着补觉）。" % (_me, stamp)
-                else:
-                    text = "%s %s 睡下了；这一觉睡到什么时候，按这条记。" % (_me, stamp)
-            elif kind == "wake":
-                woken = False
-                try:
-                    import sqlite3 as _sq2
-
-                    con2 = _sq2.connect(
-                        "file:%s?mode=ro" % str(self.store.db_path), uri=True
-                    )
-                    row2 = con2.execute(
-                        "SELECT at FROM chat_archive WHERE role='user' "
-                        "AND at <= ? AND at >= ? ORDER BY at DESC LIMIT 1",
-                        (float(at), float(at) - 600),
-                    ).fetchone()
-                    con2.close()
-                    woken = bool(row2)
-                except Exception:
-                    woken = False
-                text = (
-                    "%s %s 被%s吵醒了。" % (_me, stamp, _who)
-                    if woken
-                    else "%s %s 醒了。" % (_me, stamp)
-                )
-            else:
+            from . import identity_who
+            name = identity_who.self_name() or "她"
+            if kind not in ("wake", "sleep"):
                 return
+            text = f"{name} {stamp} " + ("醒了。" if kind == "wake" else "睡下了。")
             await asyncio.to_thread(
                 self.store.add,
                 text,
@@ -4025,9 +3971,9 @@ class XiaopMemory(Star):
         except Exception:
             return False
         _rhythm = _sl.settings()
-        if not self._contact_allowed("poke") or not _rhythm.get("poke_enabled", True):
+        if not _rhythm.get("poke_enabled", True) or gap < float(_rhythm.get("poke_after_hours") or 8) * 3600:
             return False
-        if gap < float(_rhythm.get("poke_after_hours") or 8) * 3600:
+        if not self._contact_allowed("poke"):
             return False
         try:
             last = _sl._last(db, _sl.POKE)
@@ -4039,16 +3985,6 @@ class XiaopMemory(Star):
             < float(_rhythm.get("poke_min_gap_minutes") or 60) * 60
         ):
             return False
-
-        # 她得是醒着的；睡着的时候不主动戳人
-        try:
-            from energy import model as _energy
-
-            value = float(_energy.read(now).get("value") or 0.0)
-            if _energy.state_mode(value, now) == "asleep":
-                return False
-        except Exception:
-            pass
 
         umo = ""
         try:
@@ -4102,6 +4038,8 @@ class XiaopMemory(Star):
             "也可以只是轻轻问一声。不要解释，不要加引号，不要提设定。只输出这句话。"
             "说自己的时候用「我」，不要用小名（你、你、你这些）指代自己。"
         ) % (stamp, week, hours)
+        if self._energy_layer_enabled():
+            prompt += "\n" + _sl.text_for_prompt(db, now)
         from . import contact_context
         owner=str(self.config.get("owner_id") or _owner_id())
         prompt+="\n"+contact_context.describe(owner,now)
@@ -4110,8 +4048,9 @@ class XiaopMemory(Star):
                 [(t.get("role"),str(t.get("text",""))[:140]) for t in self.history.turns(owner,4)],ensure_ascii=False)
 
         try:
-            resp = await provider.text_chat(
-                prompt=prompt,
+            from .judge_usage import measured_chat
+            resp = await measured_chat(
+                provider, "久未联系", prompt=prompt,
                 contexts=[],
                 system_prompt=persona or "你就是你自己，用平时说话的方式。",
             )
@@ -4178,73 +4117,9 @@ class XiaopMemory(Star):
         from . import turn_understanding as _turn_understanding
 
         _greeting_facts = _turn_understanding.capture(db, now, owner_private=True)
-        last_wake = ""
-        last_sleep = ""
-        try:
-            _sleep_events = _greeting_facts["sources"].get("sleep", [])
-            w = next((x for x in _sleep_events if x["kind"] == "wake"), None)
-            s = next((x for x in _sleep_events if x["kind"] == "sleep"), None)
-            if w:
-                last_wake = _clock(float(w["at"]))
-            if s:
-                last_sleep = _clock(float(s["at"]))
-        except Exception:
-            pass
-
         if kind == "wake":
-            # 把现场给她：醒多久、之后聊过没有、今天说过没有。说不说由她定。
-            _talked = 0
-            _mins = 0
-            try:
-                from . import sleep_cycle as _sl3
-
-                w0 = _sl3._last(db, _sl3.WAKE)
-                if w0 and str(w0.get("note")) != "baseline":
-                    _wake_at = float(w0["at"])
-                    _mins = max(0, int((now - _wake_at) / 60))
-                    import sqlite3 as _sq
-
-                    con = _sq.connect("file:%s?mode=ro" % db, uri=True)
-                    row = con.execute(
-                        "SELECT COUNT(*) FROM chat_archive WHERE at >= ? AND at <= ?",
-                        (_wake_at, now),
-                    ).fetchone()
-                    con.close()
-                    _talked = int(row[0] or 0) if row else 0
-            except Exception:
-                _talked = 0
-            _said_today = False
-            try:
-                from . import sleep_cycle as _sl4
-
-                _msg = _sl4._last(db, _sl4.WAKE_MSG)
-                if _msg:
-                    import datetime as _dt
-
-                    _said_today = _dt.date.fromtimestamp(
-                        float(_msg["at"])
-                    ) == _dt.date.fromtimestamp(now)
-            except Exception:
-                _said_today = False
-
-            situation = (
-                "现在是 %s。你刚睡醒%s，精力 %s。\n"
-                "醒来之后的 %d 分钟里，你俩已经说过 %d 句。\n"
-                "今天你已经说过「我醒了」这句：%s。"
-                % (
-                    _clock(now),
-                    ("（%s 睡下的）" % last_sleep) if last_sleep else "",
-                    energy_txt,
-                    _mins,
-                    _talked,
-                    "说过" if _said_today else "还没说",
-                )
-            )
-            want = (
-                "你现在刚醒。要不要跟他说一句、说什么，你自己看："
-                "你们都聊起来了，可能就不必再说「我醒了」；"
-                "他还没出声，你也许想让他知道你在。"
-            )
+            situation = "现在是 %s，你的精力 %s。下方是你自己的作息记录。" % (_clock(now), energy_txt)
+            want = "根据实际醒来时间、相处和对方的情况，自己决定要不要联系他。"
         else:
             sleep_at = ""
             try:
@@ -4264,7 +4139,7 @@ class XiaopMemory(Star):
         prompt = (
             "%s\n%s\n"
             "直接写你要发给他的那句话。要求：1~2 句，30 字以内；"
-            "像真的刚睡醒 / 快睡着的人说话，可以有起床气、迷糊、撒娇，也可以很平常；"
+            "按你平常的口吻来，分清对方和你自己的状态。"
             "不要解释，不要加引号，不要提设定或提示词。"
             "说自己的时候用「我」，不要用小名（你、你、你这些）指代自己。\n"
             "如果你觉得这会儿不必开口，就只输出两个字：不说了"
@@ -4273,8 +4148,9 @@ class XiaopMemory(Star):
         prompt += "\n" + _greeting_understanding + "\n" + contact_context.describe(str(self.config.get("owner_id") or _owner_id()),now)
 
         try:
-            resp = await provider.text_chat(
-                prompt=prompt,
+            from .judge_usage import measured_chat
+            resp = await measured_chat(
+                provider, "作息问候", prompt=prompt,
                 contexts=[],
                 system_prompt=persona or "你就是你自己，用平时说话的方式。",
             )
@@ -4313,9 +4189,12 @@ class XiaopMemory(Star):
             return {}
 
     async def _proactive_tick(self):
-        if not _co.uses(_sharing.resolve(self), "proactive"):
-            return
-        if not self._bool("enabled", True):
+        if self._bool("enabled", True) and self._energy_layer_enabled():
+            event = _coord.cycle.observe(self.store.db_path, time.time())
+            if event:
+                await self._remember_sleep_event(event["kind"], float(event["at"]))
+        if not self._bool("enabled", True) or not _co.uses(_sharing.resolve(self), "proactive"):
+            _coord.heartbeat(self, False)
             return
         try:
             import sys
@@ -4329,6 +4208,7 @@ class XiaopMemory(Star):
             logger.warning(f"[novira] proactive module unavailable: {exc}")
             return
         config = load_live_config()
+        _coord.heartbeat(self, config.get("enabled") and config.get("send_enabled"))
         if not config.get("enabled") or not config.get("send_enabled"):
             return
 
@@ -4340,11 +4220,7 @@ class XiaopMemory(Star):
             pass
 
         contact_started=time.time()
-        from . import sleep_cycle as _sl_contact
-        event=_sl_contact.observe(self.store.db_path,contact_started)
-        if event:
-            await self._remember_sleep_event(event["kind"],float(event.get("at") or contact_started))
-        if _sl_contact._now_mode(contact_started)=="asleep":
+        if _coord.body(self._energy_layer_enabled(), contact_started) in ("asleep", "unknown"):
             return
         # 他这会儿在忙：不主动找话（醒来/睡前那两句仍由下面的优先级决定）
         try:
@@ -4375,7 +4251,7 @@ class XiaopMemory(Star):
 
         # 醒来一句、睡前一句：这两句优先级最高，说完就返回，别跟主动找话抢
         try:
-            if await self._sleep_greeting_tick(config):
+            if self._energy_layer_enabled() and await self._sleep_greeting_tick(config):
                 return
             if await self._poke_tick(config):
                 return
@@ -4757,7 +4633,10 @@ class XiaopMemory(Star):
                     try:
                         import idle_study as _idle
 
-                        _did = await _idle.maybe_run(self.store, time.time())
+                        guard = _coord.Automatic(self)
+                        _did = await _idle.maybe_run(self.store, time.time(), guard=guard)
+                        if _did:
+                            guard.note("study", "done" if _did.get("did") == "look" else "skipped")
                         if _did:
                             logger.info(
                                 "[novira] 她自己待着的时候：%s %s"
@@ -5711,7 +5590,7 @@ class XiaopMemory(Star):
             hook_now = shared["at"]
         else:
             _hook_facts = _turn_understanding.capture(
-                self.store.db_path, hook_now, owner_private=True
+                self.store.db_path, hook_now, owner_private=True, sleep_enabled=self._energy_layer_enabled()
             )
             _hook_recent = (getattr(self, "history", None) or History()).turns(
                 str(event.get_sender_id()), 10
@@ -6934,7 +6813,7 @@ class XiaopMemory(Star):
                 abilities = Abilities(self)
                 self._abilities = abilities
                 if abilities.enabled:
-                    await run_once(abilities)
+                    await run_once(abilities, guard=_coord.Automatic(self))
             except Exception as exc:
                 logger.warning(
                     f"[novira] abilities tick failed: {type(exc).__name__}"
@@ -7600,7 +7479,9 @@ class XiaopMemory(Star):
             queue.max_seconds = 15.0
         key = (str(getattr(event, "unified_msg_origin", "") or ""), sender)
         try:
-            handled = await queue.submit(key, event, self._reply_batch)
+            owner = str(self.config.get("owner_id") or _owner_id())
+            with _coord.dialogue(self, owner and sender == owner):
+                handled = await queue.submit(key, event, self._reply_batch)
             if handled:
                 event.stop_event()
         except Exception as exc:  # noqa: BLE001 - Isolate the public queue boundary.
@@ -7833,15 +7714,17 @@ class XiaopMemory(Star):
                 try:
                     from . import sleep_cycle as _sl
 
-                    _ev2 = _sl.observe(self.store.db_path, time.time())
+                    _has_energy = self._energy_layer_enabled()
+                    _ev2 = _sl.observe(self.store.db_path, time.time()) if _has_energy else None
                     if _ev2:
                         await self._remember_sleep_event(
                             str(_ev2.get("kind") or ""),
                             float(_ev2.get("at") or time.time()),
                         )
-                    if _sl.settings().get("sleep_silence_enabled", True):
+                    if _has_energy and _sl.settings().get("sleep_silence_enabled", True):
                         _plan = _sl.silence_plan(self.store.db_path, time.time())
                         if _plan.get("silent"):
+                            _coord.log("reply", "skipped", "asleep")
                             _sl.note_silent(
                                 self.store.db_path,
                                 time.time(),
@@ -8132,7 +8015,7 @@ class XiaopMemory(Star):
                 self.store.db_path,
                 _turn_started_at,
                 owner_private=is_owner_private,
-                energy_text=_energy_fact,
+                energy_text=_energy_fact, sleep_enabled=self._energy_layer_enabled(),
             )
             if _energy_fact:
                 _understanding["energy"] = {
@@ -8839,7 +8722,7 @@ class XiaopMemory(Star):
             except Exception:
                 pass
             if _co.custom(self.config):
-                cfg = dict(cfg, _novira_energy=_co.uses(self.config, "energy"))
+                cfg = dict(cfg, _novira_energy=self._energy_layer_enabled())
             result = await pipeline.reply(
                 self.store,
                 provider,
@@ -9279,6 +9162,10 @@ class XiaopMemory(Star):
         finally:
             if _route is not None:
                 try:
+                    if _route.get("private"):
+                        voice = (_media_state.get("receipts") or {}).get("voice") is True
+                        _coord.log("reply", _route.get("status", "interrupted"),
+                                   "voice" if voice else "", key=_route["key"], epoch=_route["epoch"])
                     await asyncio.to_thread(_routing.persist, _understanding, _media_state)
                 except Exception as exc:
                     logger.warning("Understanding record unavailable: %s", type(exc).__name__)

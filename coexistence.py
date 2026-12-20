@@ -298,11 +298,13 @@ async def prepare(plugin, event, req, owner, selected=None):
         except Exception:
             LOG.exception("Native user history unavailable")
     energy_text = ""
+    sleep_enabled = False
     if uses(cfg, "energy"):
         try:
             from . import energy
 
             if energy.config()["enabled"]:
+                sleep_enabled = True
                 value = energy.consume()["value"]
                 if profile["energy"] != "off":
                     energy_text = energy.describe(value)
@@ -317,7 +319,8 @@ async def prepare(plugin, event, req, owner, selected=None):
             from . import turn_understanding
 
             facts = turn_understanding.capture(
-                plugin.store.db_path, now, owner_private=True, energy_text=energy_text
+                plugin.store.db_path, now, owner_private=True, energy_text=energy_text,
+                sleep_enabled=sleep_enabled
             )
             state["facts"] = facts
             task = None

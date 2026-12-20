@@ -196,7 +196,10 @@ def observe(db: str, now: float | None = None) -> dict | None:
     if not db:
         return None
     now = float(now or time.time())
-    asleep = _now_mode(now) == "asleep"
+    mode = _now_mode(now)
+    if not mode:
+        return None
+    asleep = mode == "asleep"
     last = _last_state(db)
     if last is None:
         # 基线：只记当前状态，不发消息
@@ -206,6 +209,10 @@ def observe(db: str, now: float | None = None) -> dict | None:
     if was_asleep == asleep:
         return None
     kind = SLEEP if asleep else WAKE
+    if not asleep and _late_observation(now):
+        # The process missed the transition. Do not invent a wake time or sleep duration.
+        _add(db, now, WAKE, "baseline")
+        return None
     _add(db, now, kind, "observed")
     return {"kind": kind, "at": now}
 
@@ -255,58 +262,63 @@ def _daily_offset(kind: str, now: float, span) -> int:
     return (int(digest[:8], 16) % (span * 2 + 1)) - span
 
 
-def already_talking_since_wake(db: str, now: float) -> bool:
-    """醒来之后有没有已经交流过：他发过消息，或她回过话。"""
+# One opening per observed wake. A restart or a new user message cannot reopen it.
+WAKE_WINDOW = 30 * 60
+
+
+def _late_observation(now):
     try:
-        event = _last(db, WAKE)
-        if not event or str(event.get("note")) == "baseline":
-            return False
-        wake_at = float(event.get("at") or 0)
-        if wake_at <= 0:
-            return False
-        with closing(_con(db)) as con:
+        from energy import model
+        scheduled = model._last_wake_ts(now)
+    except (ImportError, ValueError, AttributeError):
+        return False
+    return scheduled is not None and now - scheduled >= WAKE_WINDOW
+
+
+def wake_status(db, now, owner="", *, last_input=0, last_out=0):
+    from pathlib import Path
+    if not db or not Path(db).is_file():
+        return "unknown"
+    try:
+        with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro",
+                                     uri=True, timeout=0.1)) as con:
+            event = con.execute(
+                "SELECT at,kind,note FROM sleep_log WHERE kind IN (?,?) AND at<=? "
+                "ORDER BY at DESC,id DESC LIMIT 1", (SLEEP, WAKE, now)).fetchone()
+            if not event or event[1] != WAKE or event[2] == "baseline":
+                return "no_wake"
+            at = event[0]
             row = con.execute(
-                "SELECT MAX(at) FROM chat_archive WHERE at >= ? AND at <= ?",
-                (wake_at, float(now)),
-            ).fetchone()
-            spoke = bool(row and row[0])
-            if spoke:
-                return True
-            # 她主动问过、或已经发过醒来那句：也算"说过了"
-            row2 = con.execute(
-                "SELECT MAX(at) FROM sleep_log WHERE at >= ? AND at <= ? "
-                "AND kind IN (?,?)",
-                (wake_at, float(now), POKE, WAKE_MSG),
-            ).fetchone()
-            return bool(row2 and row2[0])
+                "SELECT kind FROM sleep_log WHERE at BETWEEN ? AND ? "
+                "AND kind IN (?,?,?) ORDER BY at LIMIT 1",
+                (at, now, WAKE_MSG, POKE, "wake_declined")).fetchone()
+            if row:
+                return {WAKE_MSG: "greeted", POKE: "opened", "wake_declined": "declined"}[row[0]]
+            if max(last_input, last_out) >= at:
+                return "talked"
+            if owner and con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_archive'").fetchone():
+                if con.execute(
+                    "SELECT 1 FROM chat_archive WHERE session_id=? AND session_kind IN ('private','') "
+                    "AND role IN ('user','assistant') AND at BETWEEN ? AND ? LIMIT 1",
+                    (str(owner), at, now)).fetchone():
+                    return "talked"
+            if con.execute("SELECT 1 FROM sleep_log WHERE kind=? AND day=? AND at<=? LIMIT 1",
+                           (WAKE_MSG, _day(now), now)).fetchone():
+                return "greeted"
     except sqlite3.Error:
-        return False
+        return "unknown"
+    delay = abs(_daily_offset("wake", at, settings().get("wake_greeting_jitter_minutes", 10))) * 60
+    if _day(at) != _day(now) or now - at >= delay + WAKE_WINDOW or _late_observation(at):
+        return "expired"
+    return "waiting" if now - at < delay else "ready"
 
 
-def want_wake_greeting(db: str, now: float) -> bool:
-    """今天醒过、还没跟她说过"我醒了"。"""
-    event = _last(db, WAKE)
-    if not event or str(event.get("note")) == "baseline":
-        return False
-    if float(event.get("at") or 0) > now:
-        return False
-    if _day(event["at"]) != _day(now):
-        return False  # 醒的是昨天，别今天补一句
-    # 不卡整点：醒来后过几分钟（每天随机）再开口
-    # 醒来只往后挪（不可能比醒来更早开口），取绝对值当延迟
-    offset = abs(
-        _daily_offset(
-            "wake", now, settings().get("wake_greeting_jitter_minutes", 10)
-        )
-    )
-    if now - float(event.get("at") or 0) < offset * 60.0:
-        return False
-    # 不再由代码判断"该不该说"：把现场交给她（见 _sleep_greeting_line），
-    # 她自己决定说还是不说。这里只保留一个防重播的底线：同一天不反复问。
-    sent = _last(db, WAKE_MSG)
-    if sent and _day(sent["at"]) == _day(now):
-        return False
-    return True
+def already_talking_since_wake(db, now, owner=""):
+    return wake_status(db, now, owner) in ("talked", "opened", "greeted")
+
+
+def want_wake_greeting(db, now, owner=""):
+    return wake_status(db, now, owner) == "ready"
 
 
 def want_sleep_greeting(db: str, now: float) -> bool:

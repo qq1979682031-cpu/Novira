@@ -12,13 +12,14 @@ from pathlib import Path
 LOG = logger
 
 
-def capture(db, now, *, owner_private=False, energy_text=""):
+def capture(db, now, *, owner_private=False, energy_text="", sleep_enabled=True):
     """Capture facts without changing the records or interpreting user intent.
 
     Args:
         db: The active memory database, opened read-only.
         now: The fixed start time of this request.
         owner_private: Whether private owner circumstances may be included.
+        sleep_enabled: Respect the disabled or delegated sleep layer.
         energy_text: The enabled energy module's observed description.
 
     Returns:
@@ -69,16 +70,23 @@ def capture(db, now, *, owner_private=False, energy_text=""):
             }
     except (ImportError, OSError, TypeError, ValueError) as exc:
         LOG.warning("Understanding busy context unavailable: %s", type(exc).__name__)
+    if not sleep_enabled:
+        return state
     try:
         with closing(
             sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
         ) as con:
             con.row_factory = sqlite3.Row
             rows = con.execute(
-                "SELECT id,at,kind FROM sleep_log WHERE kind IN ('sleep','wake') "
-                "AND COALESCE(note,'') != 'baseline' AND at <= ? ORDER BY at DESC,id DESC LIMIT 32",
+                "SELECT id,at,kind,note FROM sleep_log WHERE kind IN ('sleep','wake') "
+                "AND at <= ? ORDER BY at DESC,id DESC LIMIT 32",
                 (now,),
             ).fetchall()
+        rows = [dict(r) for r in rows]
+        for index, entry in enumerate(rows):
+            if entry.pop("note", "") == "baseline":
+                rows = rows[:index]
+                break
         if rows:
             latest = rows[0]
             stamp = datetime.datetime.fromtimestamp(float(latest["at"])).strftime(
@@ -93,7 +101,8 @@ def capture(db, now, *, owner_private=False, energy_text=""):
                 )
             else:
                 sleep = next((r for r in rows[1:] if r["kind"] == "sleep"), None)
-                facts.append("最近一次醒来记录：" + stamp + "。")
+                elapsed = max(0, int((now - float(latest["at"])) / 60))
+                facts.append(f"最近一次醒来记录：{stamp}，距今 {elapsed // 60} 小时 {elapsed % 60} 分（角色本人）。")
                 if sleep:
                     state["sources"]["sleep"].append(dict(sleep))
                     start = datetime.datetime.fromtimestamp(

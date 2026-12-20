@@ -4,6 +4,8 @@
   const page = location.pathname.split('-')[1] || 'home';
   const intro = {
     home:['理解概览','从这句话，到她的回应'],
+    state:['当前状态','看她现在的作息，以及此刻是否适合主动联系。'],
+    actions:['行为记录','最近 120 条 · 相同原因的反复等待会合并显示。'],
     history:['理解记录','按时间回看最近 80 轮，群聊仅显示调度概况。'],
     tools:['能力调度','按本轮实际请求区分备选、调用和回执。'],
     settings:['理解偏好','更改从下一轮开始生效，只影响当前角色。']
@@ -148,22 +150,65 @@
       ['card','优先使用判定卡','理解时参考精简人设。卡片缺失或与人设不符时，自动读完整人设。'],
       ['recall','按需取回记忆','本人私聊中，现场足够时跳过普通记忆检索。已确认的要求、常驻资料和到期约定保留。'],
       ['tools','按需提供工具','根据这轮需要挑选已启用的工具。关闭后沿用原工具名单，仍遵守让位和权限设置。'],
-      ['record','保存理解记录','仅保存在本机，最多 80 轮。含本人私聊片段和理解摘要。关闭时清空此角色的理解记录。']
+      ['record','保存理解记录','仅本机保存最近 80 轮理解和 120 条行为记录。理解包含私聊片段和摘要，行为只记时间、类型与结果。关闭时清空两类记录。']
     ]){
       const row=el('label','mi-setting'),text=el('div'),check=el('input');
       check.type='checkbox';check.checked=data.preferences[key];check.setAttribute('role','switch');check.setAttribute('aria-label',name);
       check.onchange=()=>{
-        if(key==='record'&&!check.checked&&!confirm('暂停记录并清空当前角色的理解记录？聊天和记忆会保留。')){check.checked=true;return;}
+        if(key==='record'&&!check.checked&&!confirm('暂停记录并清空当前角色的理解和行为记录？聊天和记忆会保留。')){check.checked=true;return;}
         update({changes:{[key]:check.checked}});
       };
       text.append(el('b','',name),el('p','',tip));row.append(text,check);panel.append(row);
     }
     const clear=el('button','','清空理解记录');
-    clear.onclick=()=>{if(confirm('只清空当前角色的理解记录？聊天和记忆会保留。'))update({clear:true});};
+    clear.onclick=()=>{if(confirm('只清空当前角色的理解和行为记录？聊天和记忆会保留。'))update({clear:true});};
     panel.append(clear);return panel;
   }
+  const activity=page==='state'||page==='actions';
+  const tasks={wake:'起床问候',sleep:'睡前问候',poke:'久未联系',ordinary:'主动找话',follow:'等待后跟进',
+    miss:'忙碌时联系',reminder:'约好提醒',transfer:'跨会话转达',signature:'QQ 签名',post:'空间说说',
+    like:'空间点赞',comment:'空间评论',feed:'浏览空间',study:'自主学习',diary:'自动日记',reply:'私聊回复',
+    rest:'入睡',rise:'醒来',revisit:'回看往事'};
+  const outcomes={done:'已完成',pending:'待确认',scheduled:'已安排',accepted:'接口已接受',sent:'已发出',
+    quiet:'安静收尾',unconfirmed:'未确认',skipped:'跳过',deferred:'暂缓',failed:'失败',interrupted:'中断'};
+  const reasons={unknown:'暂无可核对的状态',no_wake:'还没有实际醒来记录',waiting:'等待问候时机',ready:'仍在问候时段',
+    greeted:'已经问候过',opened:'已主动联系过',talked:'醒后已有私聊',expired:'已过问候时段',declined:'她这次没打算开口',
+    asleep:'处于睡眠时段',quiet:'对方希望安静',sleep:'对方说要休息',away:'对方暂时离开',cooldown:'前一次联系仍在间隔内',
+    disabled:'未启用或已让位',dialogue:'正在处理私聊',incoming:'期间收到新的私聊',reserved:'优先等起床问候的决定',
+    voice:'语音已发送',conditions:'本轮没有可发布的内容',unchanged:'保留原签名',empty:'没有生成可用内容',
+    changed:'角色或设置已变更',transport:'发送接口异常'};
+  function showActivity(){
+    const d=data, short=page==='state', stamp=at=>at?when({at}):'暂无记录';
+    if(short){
+      const grid=el('div','mi-grid'),body=box(''),pause=box('私聊与主动联系');
+      const modes={asleep:'睡着',clear:'精神',normal:'还好',tired:'有点累',sleepy:'困了',disabled:'作息未接管',unknown:'等待同步'};
+      body.classList.add('mi-phase');
+      body.append(el('div','mi-eyebrow','此刻  /  '+stamp(d.at)),el('h2','',modes[d.mode]||'清醒'));
+      const minutes=Math.max(0,Math.floor((d.at-d.since)/60));
+      body.append(el('p','',d.since?(d.mode==='asleep'?'已入睡 ':'已醒来 ')+Math.floor(minutes/60)+' 小时 '+minutes%60+' 分钟':'尚无可核对的起止时间'),
+        item('起床问候',reasons[d.wake]||'—'));
+      pause.append(item('私聊状态',d.active?'正在处理':reasons[d.pause]||'暂无暂停要求'),
+        item('最近收到',stamp(d.last_in)),item('上次主动',d.last_out?(tasks[d.kind]||'联系')+' · '+stamp(d.last_out):'暂无记录'),
+        item('联系条件',reasons[d.block]||'可以考虑联系'),
+        el('p','mi-note','满足条件后，她仍会自行决定是否开口。约好的提醒单独处理。'));
+      grid.append(body,pause);root.append(grid);
+    }
+    const timeline=box(short?'最近行为':'行为时间线');
+    if(!d.recording||!d.actions.length)timeline.append(el('p','mi-note',d.recording?'暂时没有行为记录。':'已暂停记录。可以在理解偏好中重新开启。'));
+    for(const r of d.actions.slice(0,short?5:120)){
+      const line=el('div','mi-event'),label=el('span','mi-result',outcomes[r.outcome]||'待核对');
+      label.dataset.status=r.outcome;
+      line.append(el('time','',stamp(r.at)),el('b','',tasks[r.action]||'其他行为'),label,el('span','mi-reason',reasons[r.cause]||''));
+      timeline.append(line);
+    }
+    if(short)timeline.append(link('全部行为记录  ↗','/mind-actions'));
+    else timeline.append(el('p','mi-note','“接口已接受”表示发送请求获得肯定回执，无法据此判断对方是否已读。'));
+    root.append(timeline);
+  }
+
   function render(){
     root.replaceChildren();root.setAttribute('aria-busy','false');
+    if(activity){showActivity();return;}
     if(page==='settings'){root.append(prefs());return;}
     const rows=data.turns,r=rows.find(x=>x.id===selected)||rows[0];
     if(page==='home'){
@@ -188,9 +233,9 @@
   async function read(auto=false){
     const ticket=++seq;
     try{
-      const response=await fetch('/api/mind',{cache:'no-store'});if(!response.ok)throw Error();
+      const response=await fetch(activity?'/api/mind/activity':'/api/mind',{cache:'no-store'});if(!response.ok)throw Error();
       const body=await response.json();if(ticket!==seq)return;
-      if(auto&&data?.scope===body.scope&&data?.turns[0]?.id===body.turns[0]?.id&&data.preferences.record===body.preferences.record)return;
+      if(auto&&!activity&&data?.scope===body.scope&&data?.turns[0]?.id===body.turns[0]?.id&&data.preferences.record===body.preferences.record)return;
       data=body;render();info.textContent='';
     }catch{if(ticket===seq)info.textContent='读取失败，请刷新重试。';}
   }
@@ -209,5 +254,5 @@
     read();
   };
   read();
-  if(page==='home')setInterval(()=>{if(!document.hidden&&!selected)read(true);},9000);
+  if(page==='home'||activity)setInterval(()=>{if(!document.hidden&&!selected)read(true);},9000);
 })();

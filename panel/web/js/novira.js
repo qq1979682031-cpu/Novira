@@ -16,7 +16,7 @@
   const path = location.pathname;
   const groups = [
     {id:'home',label:'概览',href:'/',view:'overview',items:[['此刻','/'],['运行状态','/status'],['后台用量','/budget']]},
-    {id:'mind',label:'理解',href:'/mind',items:[['理解概览','/mind'],['判定卡','/understanding'],['理解记录','/mind-history'],['能力调度','/mind-tools'],['理解偏好','/mind-settings']]},
+    {id:'mind',label:'理解',href:'/mind',items:[['理解概览','/mind'],['当前状态','/mind-state'],['行为记录','/mind-actions'],['判定卡','/understanding'],['理解记录','/mind-history'],['能力调度','/mind-tools'],['理解偏好','/mind-settings']]},
     {id:'memory',label:'记忆',href:'/?view=star',view:'star',items:[['记忆星河','/?view=star'],['记忆总览','/overview'],['导入旧记忆','/import'],['处理记录','/pending']]},
     {id:'relationship',label:'相处',href:'/behavior',items:[['相处调整','/behavior'],['愿望与约定','/wishes'],['用户画像','/profile'],['相处成长','/learning']]},
     {id:'state',label:'状态',href:'/?view=mood',view:'mood',items:[['情绪','/?view=mood'],['精力','/energy']]},
@@ -110,6 +110,13 @@
       node.textContent = label;
       tabs.append(node);
     });
+    if (group.id === 'mind') {
+      const current = tabs.querySelector('.is-active');
+      if (current) requestAnimationFrame(()=>{
+        const delta = current.getBoundingClientRect().left - tabs.getBoundingClientRect().left;
+        tabs.scrollLeft += delta - (tabs.clientWidth - current.offsetWidth) / 2;
+      });
+    }
     if (group.id === 'home') {
       const picker = document.createElement('button');
       picker.className = 'nv-appearance';

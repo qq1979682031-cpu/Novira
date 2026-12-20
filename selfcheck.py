@@ -715,9 +715,15 @@ def check_understanding():
     ok = (route.choose(r, allowed, {}, "auto") == ("look_up", "search_chat_archive", "schedule_followup")
           and route.choose(r, allowed[:2], {}, "auto") == ("look_up",)
           and route.choose(dict(mode="fallback"), allowed, {}, "auto") == allowed)
-    return dict(name=name, state="ok" if ok else "bad",
-                detail="面板文件齐全，工具选择、权限限制与回退测试通过" if ok else "工具调度测试未通过",
-                hint="" if ok else "在理解偏好中关闭按需提供工具，检查版本是否一致。")
+    import coordination
+    coordinated = (coordination.conflict("asleep", False, 0) == "asleep"
+                   and coordination.conflict("clear", True, 0) == "dialogue"
+                   and coordination.conflict("clear", False, 10, 9) == "incoming"
+                   and not coordination.conflict("disabled", False, 0))
+    return dict(name=name, state="ok" if ok and coordinated else "bad",
+                detail=("工具选择、权限回退与行为协调检查通过" if ok and coordinated
+                        else "行为协调测试未通过" if ok else "工具调度测试未通过"),
+                hint="" if ok and coordinated else "请核对插件版本及文件是否完整。")
 
 
 CHECKS = (

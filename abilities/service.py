@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import automatic
+
 import time
 from typing import Any
 
@@ -67,6 +69,8 @@ class QQExt:
             return False, "自动改签名是关着的，先在设置里打开"
         for action in ("set_self_longnick", "set_qq_profile"):
             payload = {"longNick": text} if action == "set_self_longnick" else {"personal_note": text}
+            if not automatic.allowed("signature"):
+                return False, "状态已变，暂缓更新"
             data = await self._call(action, **payload)
             if data is not None:
                 return True, f"签名改成「{text}」了"
