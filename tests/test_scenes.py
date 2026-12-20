@@ -1238,6 +1238,97 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("skip", self.turn([], private=False))
         self.assertNotIn("skip", self.turn([], stale=True))
 
+    def test_archive_is_private_and_independent_of_other_tools(self):
+        u = self.route
+        keep = ("search_chat_archive", "look_up", "persona_change")
+        for private, archive, expected in [
+            (True, True, keep[:2]), (True, False, keep[1:2]),
+            (True, "false", keep[1:2]), (False, True, keep[1:2]),
+        ]:
+            r = u.begin("记录", private, time.time(), [])
+            u.accept(r, dict(understanding="查资料", tools=["web"], archive_request=archive), r["sha"])
+            u.settle(dict(route=r, meaning="查资料"), "记录")
+            self.assertEqual(u.choose(r, keep, {}, "auto"), expected)
+        self.assertEqual(u.choose(self.turn(["history"], private=False), keep, {}, "auto"), ())
+
+    def test_transfer_and_voice_respect_offered_tools(self):
+        u = self.route
+        keep = ("schedule_followup", "speak_aloud", "persona_change")
+        r = self.turn(["cross_chat", "voice"])
+        self.assertEqual(u.choose(r, keep, {}, "voice"), keep[:1])
+        self.assertEqual(u.choose(r, keep[1:], {}, "voice"), ())
+        self.assertEqual(u.choose(self.turn(["persona"]), keep, {}, "auto"), keep[-1:])
+        self.assertEqual(u.choose(self.turn([]), keep, {}, "auto"), ())
+        self.assertFalse(u.delivery_hint(r))
+        u.offered(r, Obj(tools=[Obj(name=keep[0])], openai_schema=lambda: [{}]))
+        self.assertEqual(r["available"], [keep[0]])
+        hint = u.delivery_hint(r)
+        self.assertIn(keep[0], hint)
+        self.assertEqual(len(hint), r["delivery_chars"])
+
+    def test_transfer_settings_cannot_silently_lose_group_limits(self):
+        from test_novira.reply.config import load_config
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "reply_config.json"
+            for bad in ("{", "[]"):
+                cfg.write_text(bad, encoding="utf8")
+                with self.assertRaises(ValueError):
+                    load_config(cfg, strict=True)
+                self.assertIsInstance(load_config(cfg), dict)
+            cfg.write_text('{"group_allow":["67890"]}', encoding="utf8")
+            self.assertEqual(load_config(cfg, strict=True)["group_allow"], ["67890"])
+
+    async def test_followup_queue_and_permission_boundaries(self):
+        import re
+        from test_novira import followup
+        tree = ast.parse((ROOT / "main.py").read_text("utf8"))
+        methods = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                   and n.name in ("schedule_followup", "_followup_target")]
+        ns = dict(__package__="test_novira", re=re, time=time, logger=Mock())
+        exec(compile(ast.Module(body=methods, type_ignores=[]), "main.py", "exec"), ns)
+        obj = Obj(config={"owner_id": "12"}, _bool=Mock(return_value=True),
+                  _followup_policy=Mock(return_value=(True, "")),
+                  _owner_private_umo=lambda e: "bot:FriendMessage:12")
+        obj._followup_target = lambda e, target: ns["_followup_target"](obj, e, target)
+        ev = Obj(is_private_chat=Mock(return_value=True), unified_msg_origin="bot:FriendMessage:12",
+                 get_sender_id=Mock(return_value="12"))
+        cfg = Obj(load_config=Mock(return_value={"group_allow": ["67890"]}))
+
+        async def ask(target, text="到家了"):
+            return await ns["schedule_followup"](obj, ev, target, text)
+
+        with patch.object(followup, "enqueue", return_value={"id": "q"}) as enqueue, \
+                patch.dict(sys.modules, {"reply.config": cfg}):
+            for t in ("", "owner", "54321", "67890或54321", "67890.0"):
+                await ask(t)
+            await ask("67890", " ")
+            ev.get_sender_id.return_value = "99"
+            await ask("67890")
+            ev.get_sender_id.return_value = "12"
+            obj._bool.return_value = False
+            await ask("67890")
+            obj._bool.return_value = True
+            obj._followup_policy.return_value = (False, "安静")
+            self.assertEqual(await ask("67890"), "安静")
+            obj._followup_policy.return_value = (True, "")
+            cfg.load_config.side_effect = OSError()
+            await ask("67890")
+            cfg.load_config.side_effect = None
+            cfg.load_config.return_value = {"group_allow": None}
+            await ask("67890")
+            cfg.load_config.return_value = {"group_allow": ["67890"]}
+            enqueue.assert_not_called()
+            self.assertIn("等待发送", await ask("67890"))
+            self.assertEqual(enqueue.call_args.args, ("bot:GroupMessage:67890", "到家了"))
+            self.assertEqual(ev._novira_followup_queued, "q")
+            ev.is_private_chat.return_value = False
+            ev.unified_msg_origin = "bot:GroupMessage:67890"
+            receipt = await ask("owner")
+            self.assertIn("等待发送", receipt)
+            self.assertNotIn("到家了", receipt)
+            self.assertEqual(enqueue.call_args.args, ("bot:FriendMessage:12", "到家了"))
+            self.assertEqual(enqueue.call_count, 2)
+
     def test_invalid_tools_and_late_decision(self):
         u = self.route
         allowed = ("look_up", "mark_busy")

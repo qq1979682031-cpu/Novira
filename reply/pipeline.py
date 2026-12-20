@@ -2582,6 +2582,10 @@ async def reply(
             if _save_sample is not None:
                 try:
                     if route and route.get("schema"):
+                        if extra := route.get("delivery_chars", 0):
+                            sample["total"] += extra
+                            sample["parts"]["rules"] += extra
+                            sample["additions"].append(dict(key="cross_chat", label="跨会话转达", chars=extra))
                         sample["tool_schema_chars"] = route["schema"]
                         sample["tool_count"] = len(route["available"])
                         sample["total"] += route["schema"]

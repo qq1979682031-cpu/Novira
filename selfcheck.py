@@ -709,10 +709,11 @@ def check_understanding():
     text = "测试"
     sig = route.signature(text)
     r = dict(sha=sig, prefs=route.DEFAULT, private=True, mode="fallback")
-    route.accept(r, dict(understanding=text, tools=["web", "history"]), sig)
+    route.accept(r, dict(understanding=text, tools=["web", "cross_chat"], archive_request=True), sig)
     route.settle(dict(route=r, meaning=text), text)
-    allowed = ("look_up", "speak_aloud")
-    ok = (route.choose(r, allowed, {}, "auto") == ("look_up",)
+    allowed = ("look_up", "speak_aloud", "search_chat_archive", "schedule_followup")
+    ok = (route.choose(r, allowed, {}, "auto") == ("look_up", "search_chat_archive", "schedule_followup")
+          and route.choose(r, allowed[:2], {}, "auto") == ("look_up",)
           and route.choose(dict(mode="fallback"), allowed, {}, "auto") == allowed)
     return dict(name=name, state="ok" if ok else "bad",
                 detail="面板文件齐全，工具选择、权限限制与回退测试通过" if ok else "工具调度测试未通过",

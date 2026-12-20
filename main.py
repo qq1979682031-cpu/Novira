@@ -357,9 +357,9 @@ _LLM_TOOL_SPECS = [
     (
         "schedule_followup",
         [{"name": "target", "type": "string", "description": "目标：留空/owner 表示发到主人私聊；填群号表示发到那个群"},
-         {"name": "opening", "type": "string", "description": "本次要发的第一句，按当前理解、关系和人设自然写"}],
-        "在群里转私聊，或私聊里转去某个群说话时，先调用本工具排程；"
-        "opening 写你准备说的第一句。只有排程成功，才可以说“我这就去私聊找你”或“我去群里说”。"
+         {"name": "opening", "type": "string", "description": "发给目标会话的第一句。指定原话就忠实传达，遵守目标场合的称呼和隐私边界"}],
+        "从群聊转到私聊，或私聊转到指定群发言时使用。定时提醒由独立流程处理。"
+        "本人已明确委托且目标、内容齐全，你愿意就直接排程，无需重复确认。仅安排，未送达，勿重复提交。"
         "没有对应会话或群时不要承诺。",
     ),
     (
@@ -403,17 +403,17 @@ _LLM_TOOL_SPECS = [
          {"name": "his_words", "type": "string", "description": "你答应时说的原话"},
          {"name": "mode", "type": "string", "description": "替换写 replace；只想在某一节里加一句就写 add"},
          {"name": "section", "type": "string", "description": "add 的时候加在哪一节，比如「说话」「性子」「能力」"}],
-        "改自己的人设卡——先自己问自己三个问题，再来问你，他答应了才能改。",
+        "编辑人设原文。先考虑原因、风险和他的顾虑，得到本人明确同意才能改。同一修改只提交一次，失败如实说明。语音频率等偏好单独处理。",
     ),
     (
         "look_up",
         [{"name": "query", "type": "string", "description": "想查的东西，尽量具体"}],
-        "自己想看什么就自己查一下。查到的东西是你自己看的，用你自己的话说出来。",
+        "查询外部资料。只查对方想知道的内容。结果已回答问题就收住，不为附带建议额外查询。",
     ),
     (
         "search_chat_archive",
         [{"name": "query", "type": "string", "description": "要找的原话关键词"}],
-        "在过往聊天原文里找他说过的话，找到就照原话回。",
+        "查本人私聊原话。先看已有材料，足够就直接答。缺原文才查，查不到就如实说，别反复改写同一问题。",
     ),
     (
         "draw_image",
@@ -2958,18 +2958,21 @@ class XiaopMemory(Star):
                 if event.is_private_chat():
                     return "", "private"
                 return self._owner_private_umo(event), "private"
-            found = re.search(r"(\d{5,})", raw)
+            found = re.fullmatch(r"([0-9]{5,})", raw)
             if not found:
                 return "", ""
             gid = found.group(1)
             try:
                 from reply.config import load_config as _load_reply_config
 
-                allow = {str(x) for x in (_load_reply_config().get("group_allow") or [])}
+                groups = _load_reply_config(strict=True).get("group_allow", [])
+                if not isinstance(groups, list):
+                    return "", ""
+                allow = {str(x) for x in groups}
                 if allow and gid not in allow:
                     return "", ""
             except Exception:
-                pass
+                return "", ""
             if not event.is_private_chat() and str(event.get_group_id() or "") == gid:
                 return str(event.unified_msg_origin or ""), "group"
             prefix = str(event.unified_msg_origin or "").rsplit(":", 2)[0]
@@ -3052,13 +3055,10 @@ class XiaopMemory(Star):
             logger.info("[xiaop_memory] 核心排程跟进(%s)：%s", kind, text[:40])
             if kind == "group":
                 return (
-                    "已排程群消息跟进，第一句：%s。可以在私聊里自然说“我去群里说”。"
+                    "已排程群消息跟进，等待发送。不能说已经发出。第一句：%s"
                     % text[:80]
                 )
-            return (
-                "已排程私聊跟进，第一句：%s。可以在群里自然说“我这就去私聊找你”。"
-                % text[:80]
-            )
+            return "已排程私聊跟进，等待发送。不能说已经发出，不在群里转述私聊内容。"
         except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "[xiaop_memory] schedule_followup failed: %s",
@@ -8790,6 +8790,8 @@ class XiaopMemory(Star):
                         except Exception:
                             pass
                     _routing.offered(_route, tools)
+                    if _route is not None:
+                        system_prompt += _routing.delivery_hint(_route)
                     if tools is None or not getattr(tools, "tools", None):
                         return await provider.text_chat(
                             prompt=prompt,

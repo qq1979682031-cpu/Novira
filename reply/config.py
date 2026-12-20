@@ -58,7 +58,7 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
-def load_config(path: Path | None = None) -> dict[str, Any]:
+def load_config(path: Path | None = None, *, strict: bool = False) -> dict[str, Any]:
     config = dict(DEFAULTS)
     target = Path(path) if path else CONFIG_PATH
     if target.exists():
@@ -66,8 +66,11 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
             raw = json.loads(target.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
                 config.update(raw)
+            elif strict:
+                raise ValueError("Invalid reply settings")
         except (OSError, json.JSONDecodeError):
-            pass
+            if strict:
+                raise
     owner = _owner_id()
     if not owner:
         config["reply_enabled"] = False

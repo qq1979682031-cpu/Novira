@@ -18,15 +18,17 @@ GROUPS = {
     "meme": ("send_meme",),
     "save": ("save_meme", "meme_check", "save_image"),
     "busy": ("mark_busy",),
-    "later": ("schedule_followup",),
+    "cross_chat": ("schedule_followup",),
     "persona": ("persona_change",),
     "voice": ("speak_aloud",),
 }
 PROMPT = (
-    "另填tools数组，只选这次有理由使用的能力，普通接话填[]，不确定填null。"
-    "可多选web联网、history翻原聊天、draw绘图或参考图、meme想发表情、save收藏或查图片、"
-    "busy标记忙、later定时再联系、persona修改人设、voice想发语音。"
-    "区别提及和实际意图，考虑前文未完的请求。只选能力，不执行。"
+    "本人是否要求翻私聊记录、找原话或出示原文证据？单填archive_request布尔值。"
+    "只问事实、名称、偏好或群里聊过的事填false，相关记忆和片段另由系统自动查。"
+    "另填tools字符串数组，只选本轮真正想用的额外能力，可多选，不执行。仅接话、回忆、调整偏好、定时提醒填[]。"
+    '可选名称为"web"联网、"cross_chat"跨会话发消息（私聊转指定群或群里转私聊）、'
+    '"busy"标记忙、"voice"发语音、"draw"绘图、"meme"发表情或重发、"save"收藏或查图片、'
+    '"persona"经本人同意编辑人设卡原文。区分前文未完请求与转述、假设、取消。'
 )
 
 
@@ -122,7 +124,11 @@ def accept(route, data, digest):
     choice = data.get("tools")
     if (isinstance(choice, list) and len(choice) <= len(GROUPS)
             and all(isinstance(k, str) and k in GROUPS for k in choice)):
-        route["selected"] = list(dict.fromkeys(choice))
+        # A request for the actual transcript is separate from ordinary recall.
+        selected = [k for k in dict.fromkeys(choice) if k != "history" or route["private"]]
+        if route["private"] and data.get("archive_request") is True and "history" not in selected:
+            selected.append("history")
+        route["selected"] = selected
     route["valid"] = True
 
 
@@ -204,6 +210,19 @@ def observe(tool, r):
         return clone
     except (AttributeError, ValueError, TypeError):
         return tool
+
+
+def delivery_hint(r):
+    """Only the tool actually offered can authorize a scheduling attempt."""
+    hint = ""
+    if r.get("mode") == "selected" and "schedule_followup" in r.get("available", ()):
+        hint = (
+            "\n\n转达以对方的原话为准。初步解读里推测要再确认的，不是额外要求。"
+            "本人已经说清发给谁、说什么，且你愿意时，直接调用 schedule_followup 一次。"
+            "转述、假设、取消都不发，不猜群号。排程只表示已安排，不承诺另行通知。"
+        )
+    r["delivery_chars"] = len(hint)
+    return hint
 
 
 def offered(r, tools):

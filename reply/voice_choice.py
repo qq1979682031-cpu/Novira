@@ -111,7 +111,7 @@ def resolve(ctx, decision, text):
 
 def unit(ctx, mode, pref):
     if mode == "voice":
-        note = "本轮正文将直接转为语音。只写要说的话，不描述发送过程，不另发文字。"
+        note = "把这条回复当作正在录的语音。对方想听你说某句话时，先亲口说出那句话，哪怕这只是配合他玩。想打趣可以接着说，也可以有自己的拒绝理由。只写录音内容。"
     elif mode == "text":
         note = "本轮用文字回复，不发语音。"
     else:
