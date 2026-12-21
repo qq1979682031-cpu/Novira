@@ -87,6 +87,140 @@
   rail.replaceChildren(row,tabs,legacy);
   if (drawer) rail.append(drawer);
 
+  function mountCommunity() {
+    const group = '1087886032';
+    const trigger = document.createElement('button');
+    const card = document.createElement('button');
+    trigger.type = card.type = 'button';
+    trigger.className = 'nv-group-entry';
+    card.className = 'nv-group-card';
+    card.id = 'nv-community';
+    card.hidden = true;
+    trigger.setAttribute('aria-controls', card.id);
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-label', '星芽官方群 ' + group + '，点击复制群号');
+    trigger.innerHTML = `
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M16 5a9 9 0 0 0-4-1A9 8 0 0 0 3 12q0 3 2 5l-1 4 5-2a9 8 0 0 0 12-8"/><path d="m19 1 1.35 3.65L24 6l-3.65 1.35L19 11l-1.35-3.65L14 6l3.65-1.35Z" fill="currentColor" stroke="none"/><path d="M8 12h.1m3.9 0h.1m3.9 0h.1" stroke-width="2" stroke-linecap="round"/></svg>
+      <span class="ng-caption">官方群</span><strong>${group}</strong>`;
+    card.innerHTML = `
+      <svg width="132" height="107" class="ng-orbit" viewBox="0 0 132 107" aria-hidden="true">
+      <defs><radialGradient id="nv-qq-planet" cx=".2" cy=".16" r=".87"><stop stop-color="var(--gold-bright)"/><stop offset=".6" stop-color="var(--gold)"/><stop offset="1" stop-color="var(--appearance-mist,var(--quiet))"/></radialGradient></defs>
+      <g transform="translate(72 53) rotate(-28)" fill="none" stroke="#e2d5ef" stroke-width=".65"><ellipse rx="71" ry="29" opacity=".21"/><ellipse rx="52" ry="19" opacity=".3"/><ellipse rx="35" ry="10" stroke="currentColor"/><circle r="17" fill="url(#nv-qq-planet)" stroke="none"/><path d="M-35 0a35 10 0 0 0 70 0" stroke="var(--gold-bright)" stroke-width="1.6"/><circle cx="-52" r="2" fill="var(--gold-bright)"/></g><path fill="currentColor" d="m92 19 1 4 4 1-4 1-1 4-1-4-4-1 4-1zm-70 22 1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>
+      </svg>
+      <span class="ng-heading"><i>✦</i> 星芽 · 官方群</span>
+      <span class="ng-row"><span class="ng-number">${group}</span><span class="ng-copy" aria-live="polite"><svg class="ng-double" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7" y="7" width="10" height="11" rx="2"/><path d="M4 13H3V3h10v1"/></svg><svg class="ng-tick" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 5 5 9-10"/></svg><span class="ng-action">复制群号</span></span></span>
+      <span class="ng-line">群内配套资源<span class="ng-free">免费分享</span></span>
+      <span class="ng-tags">
+      <span><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>语义检索</span>
+      <span><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 9v2m4-6v10m4-13v16m4-12v8m4-6v4"/></svg>语音服务</span>
+      <span><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 10a7 7 0 0 1-9 6.7L3 18l1-4A7.5 7.5 0 1 1 17 10Z"/><path d="M6.5 10h1m2 0h1m2 0h1"/></svg>QQ 适配</span>
+      <span><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="7" width="16" height="10" rx="2"/><path d="M7 7V4h6v3M2 11h16m-9-1v3h2v-3"/></svg>实用工具</span>
+      </span>
+      <span class="ng-foot">星芽可独立使用，无需加群。</span>`;
+    utilities.prepend(trigger);
+    body.append(card);
+    const caption = trigger.querySelector('.ng-caption');
+    const action = card.querySelector('.ng-action');
+    const number = card.querySelector('.ng-number');
+    const compact = matchMedia('(max-width:680px)');
+    let leaveTimer, resetTimer, attempt = 0;
+
+    function position() {
+      if (card.hidden) return;
+      const rect = trigger.getBoundingClientRect();
+      const y = compact.matches ? rect.bottom + 8 : rect.bottom - card.offsetHeight + 32;
+      card.style.top = Math.max(8, Math.min(y, innerHeight - card.offsetHeight - 8)) + 'px';
+    }
+    function show() {
+      clearTimeout(leaveTimer);
+      card.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      position();
+    }
+    function reset() {
+      delete card.dataset.result;
+      delete trigger.dataset.result;
+      caption.textContent = '官方群';
+      action.textContent = '复制群号';
+    }
+    function hide() {
+      ++attempt;
+      clearTimeout(leaveTimer);
+      clearTimeout(resetTimer);
+      reset();
+      trigger.setAttribute('aria-expanded', 'false');
+      card.hidden = true;
+    }
+    function leave() {
+      if (!card.dataset.result && !trigger.matches(':focus-visible') && !card.matches(':focus-visible')) {
+        leaveTimer = setTimeout(hide, 260);
+      }
+    }
+    function selectNumber() {
+      const range = document.createRange();
+      range.selectNodeContents(number);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return selection;
+    }
+    async function copyGroup(event) {
+      const id = ++attempt;
+      show();
+      clearTimeout(resetTimer);
+      reset();
+      const target = event.currentTarget;
+      const rect = target.getBoundingClientRect();
+      const wave = document.createElement('span');
+      wave.className = 'ng-wave';
+      wave.style.left = (event.detail ? event.clientX - rect.left : rect.width / 2) + 'px';
+      wave.style.top = (event.detail ? event.clientY - rect.top : rect.height / 2) + 'px';
+      target.append(wave);
+      setTimeout(() => wave.remove(), 600);
+
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(group);
+        copied = true;
+      } catch {
+        // Sandboxed dashboards may only permit a selection-based copy.
+        if (id !== attempt || card.hidden) return;
+        try {
+          const selection = selectNumber();
+          copied = document.execCommand('copy');
+          if (copied) selection.removeAllRanges();
+        } catch { /* Keep the number selectable. */ }
+      }
+      if (id !== attempt) return;
+      card.dataset.result = trigger.dataset.result = copied ? 'ok' : 'manual';
+      caption.textContent = copied ? '已复制' : '官方群';
+      action.textContent = copied ? '已复制' : '请手动复制';
+      position();
+      resetTimer = setTimeout(() => {
+        reset();
+        if (copied && (compact.matches || ![trigger,card].some(el => el.matches(':hover,:focus-visible')))) hide();
+      }, copied ? 2100 : 6000);
+    }
+    const outside = e => {
+      if (!card.hidden && !trigger.contains(e.target) && !card.contains(e.target)) hide();
+    };
+    for (const button of [trigger,card]) {
+      button.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') show(); });
+      button.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') leave(); });
+      button.addEventListener('focus', show);
+      button.addEventListener('click', copyGroup);
+    }
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || card.hidden) return;
+      if (card.contains(document.activeElement)) trigger.focus({preventScroll:true});
+      hide();
+    });
+    window.addEventListener('resize', position);
+  }
+  mountCommunity();
+
   function paintNavigation() {
     const group = groups.find(item => item.id === active);
     if (!group) return;

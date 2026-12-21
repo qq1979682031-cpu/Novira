@@ -460,3 +460,82 @@ body.novira .nocturne-overview-forgetting>div dl dd{font-size:14px!important;col
  body.novira .nocturne-overview-forgetting>div dl dt{font-size:11px!important}
  body.novira .nocturne-overview-forgetting>div dl dd{font-size:12px!important}
 }
+
+/* Official QQ group · shared navigation */
+body.novira button:is(.nv-group-entry,.nv-group-card) {
+  --ng-tint:color-mix(in srgb,var(--gold) 13%,var(--surface));
+  --ng-edge:color-mix(in srgb,var(--gold) 28%,var(--night));
+  box-sizing:border-box;isolation:isolate;overflow:hidden;cursor:pointer;touch-action:manipulation;
+  border:1px solid var(--ng-edge)!important;color:var(--paper)!important;
+  background:radial-gradient(ellipse at 96% 4%,var(--ng-tint),transparent 70%),var(--surface)!important;
+  font-family:var(--nv-font)!important;letter-spacing:normal;white-space:normal;
+  transition:transform .14s ease,border-color .2s!important;
+}
+body.novira button.nv-group-entry {
+  flex:none;position:relative;display:grid!important;justify-items:center;align-items:center;gap:4px;
+  width:calc(var(--nv-rail) - 12px)!important;min-width:0!important;height:auto!important;
+  padding:10px 0 9px!important;border-radius:13px!important;text-align:center!important;
+  font-size:12px!important;line-height:1.4!important;
+}
+body.novira .nv-group-entry svg{color:var(--gold);margin-bottom:1px}
+body.novira .nv-group-entry strong{font:500 12px/1.4 Arial,sans-serif;color:var(--gold);white-space:nowrap}
+body.novira button.nv-group-card {
+  display:block;position:fixed;z-index:1200;left:calc(var(--nv-rail) + 12px);margin:0!important;
+  width:min(340px,calc(100vw - 24px))!important;height:auto!important;max-height:calc(100dvh - 16px);
+  overflow-y:auto;padding:21px 22px 17px!important;text-align:left!important;
+  border-radius:var(--nv-radius)!important;box-shadow:0 18px 45px #02071355,inset 0 1px #ffffff09;
+}
+body.novira button.nv-group-card[hidden]{display:none!important}
+.nv-group-card svg,.nv-group-entry svg{display:block;flex:none}
+.nv-group-card .ng-orbit{position:absolute;right:-12px;top:-15px;width:112px;height:91px;z-index:-1;color:var(--gold);pointer-events:none}
+.nv-group-card .ng-heading,.nv-group-card .ng-row,.nv-group-card .ng-copy,.nv-group-card .ng-line,.nv-group-card .ng-free,.nv-group-card .ng-tags>span{display:flex;align-items:center}
+.nv-group-card .ng-heading{gap:8px;font-size:15px;font-weight:600;letter-spacing:.5px}
+.nv-group-card .ng-heading i{color:var(--gold);font:19px Georgia}
+.nv-group-card .ng-number{color:var(--gold);font:500 27px/1.15 Georgia,serif;letter-spacing:1.3px;font-variant-numeric:lining-nums tabular-nums;user-select:text;-webkit-user-select:text}
+.nv-group-card .ng-row{gap:12px;margin:13px 0 18px;flex-wrap:wrap}
+.nv-group-card .ng-copy{gap:5px;font-size:12px;color:var(--paper)}
+.nv-group-card .ng-line{justify-content:space-between;border-top:1px solid var(--border);padding-top:15px;font-size:12px}
+.nv-group-card .ng-free{gap:5px;font-size:11px;color:#96e5c8}
+.nv-group-card .ng-free:before{content:"";width:5px;height:5px;background:currentColor;border-radius:50%}
+.nv-group-card .ng-tags{display:grid;grid-template-columns:1fr 1fr;gap:11px 12px;margin:14px 0 18px}
+.nv-group-card .ng-tags>span{gap:9px;font-size:13px;white-space:nowrap}
+.nv-group-card .ng-tags svg{color:var(--gold)}
+.nv-group-card .ng-foot{display:block;border-top:1px solid var(--border);padding-top:13px;color:var(--quiet);font-size:12px}
+body.novira button:is(.nv-group-card,.nv-group-entry):is(:hover,:focus-visible){border-color:var(--gold)!important}
+.nv-group-card[data-result=ok] .ng-copy,.nv-group-entry[data-result=ok] .ng-caption{color:#96e5c8}
+.nv-group-card .ng-tick,.nv-group-card[data-result=ok] .ng-double{display:none}
+.nv-group-card[data-result=ok] .ng-tick{display:block}
+.nv-group-card[data-result=manual] .ng-number{user-select:all;-webkit-user-select:all}
+@media(prefers-reduced-motion:no-preference){
+  body.novira button:is(.nv-group-card,.nv-group-entry):active{transform:scale(.966)!important}
+  .nv-group-card:not([hidden]){animation:nv-group-show .18s ease-out}
+  :is(.nv-group-card,.nv-group-entry) .ng-wave{position:absolute;z-index:-1;width:18px;height:18px;margin:-9px;border-radius:50%;background:var(--gold);animation:nv-group-wave .55s ease-out forwards;pointer-events:none}
+}
+@keyframes nv-group-show{from{opacity:0;transform:translateY(4px)}}
+@keyframes nv-group-wave{from{opacity:.35;transform:scale(0)}to{opacity:0;transform:scale(36)}}
+@media(min-width:681px) and (max-width:1000px){
+  body.novira .nv-group-entry strong{font-size:11px;letter-spacing:-.15px}
+}
+@media(min-width:681px) and (max-height:800px){
+  body.novira .nv-primary{gap:3px!important}
+  body.novira .nv-primary-link{min-height:clamp(44px,calc((100dvh - 327px)/7),62px)!important;height:auto!important;gap:4px!important;padding:5px 2px!important}
+  body.novira .nv-utilities{margin-top:10px!important;gap:8px!important}
+  body.novira button.nv-group-entry{padding:6px 0!important;gap:2px}
+}
+@media(min-width:681px) and (max-height:640px){
+  body.novira .nv-group-entry svg,body.novira .nv-version{display:none!important}
+  body.novira .nv-primary-link{flex-direction:row!important;gap:5px!important;min-height:38px!important}
+  body.novira .nv-primary-link svg{width:16px;height:16px}
+}
+@media(max-width:680px){
+  body.novira button.nv-group-entry{display:flex!important;justify-content:center;gap:5px;width:auto!important;min-height:40px;padding:5px 10px!important}
+  body.novira .nv-group-entry svg{width:16px;height:16px;margin:0}
+  body.novira .nv-group-entry strong{display:none}
+  body.novira button.nv-group-card{left:auto;right:12px;padding:18px!important}
+}
+@media(max-width:365px){
+  body.novira .nv-header-row{padding:0 10px;gap:6px}
+  body.novira .nv-group-card .ng-orbit{width:90px;height:73px;top:-10px}
+  body.novira .nv-group-card .ng-number{font-size:23px}
+  body.novira .nv-group-card .ng-row{gap:8px}
+}
