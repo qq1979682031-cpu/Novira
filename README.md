@@ -12,7 +12,7 @@
 
 支持 AstrBot 4.29.x / 4.30.x，通过 aiocqhttp（QQ）接入。
 
-当前版本：**v1.10.6**
+当前版本：**v1.10.7**
 
 ## 插件市场简介
 
@@ -39,11 +39,11 @@
 
 使用说明、安装步骤和更新日志见仓库 README 与 CHANGELOG；问题可以通过 GitHub Issues 或 QQ 群 1087886032 反馈。
 
-## 这次更新（v1.10.6）
+## 这次更新（v1.10.7）
 
 电脑端在左下角悬停「官方群」可查看语义检索、语音服务、QQ 适配和实用工具等配套资源。点击小卡或展开的卡片即可复制 QQ 群号 **1087886032**。手机端轻触顶部的「官方群」即可查看并复制。若浏览器阻止复制，可手动复制选中的群号。
 
-星芽可独立使用，无需加群。
+以上为可选增强资源，可根据需要下载。
 
 ## 自由组合与插件共存（v1.10.5）
 
@@ -94,7 +94,7 @@
 ~~~sh
 python -B tests/test_scenes.py
 python -B tools/cloud_preflight.py
-python -B tools/cloud_preflight.py ../novira_v1.10.6.zip
+python -B tools/cloud_preflight.py ../novira_v1.10.7.zip
 ~~~
 
 面板回归测试可在装有 Node.js、Playwright 和 Chromium 的开发环境运行 `node tests/mind_browser.cjs`。测试使用模拟数据，覆盖内嵌和独立访问。
@@ -317,6 +317,10 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 作者：李予一
 
 ## 更新日志
+
+### v1.10.7（2026-12-21）
+
+- 官方群卡片说明了哪些资源可按需下载。
 
 ### v1.10.6（2026-12-21）
 

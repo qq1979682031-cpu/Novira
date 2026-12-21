@@ -116,7 +116,7 @@
       <span><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 10a7 7 0 0 1-9 6.7L3 18l1-4A7.5 7.5 0 1 1 17 10Z"/><path d="M6.5 10h1m2 0h1m2 0h1"/></svg>QQ 适配</span>
       <span><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="7" width="16" height="10" rx="2"/><path d="M7 7V4h6v3M2 11h16m-9-1v3h2v-3"/></svg>实用工具</span>
       </span>
-      <span class="ng-foot">星芽可独立使用，无需加群。</span>`;
+      <span class="ng-foot">以上为可选增强资源，可根据需要下载。</span>`;
     utilities.prepend(trigger);
     body.append(card);
     const caption = trigger.querySelector('.ng-caption');

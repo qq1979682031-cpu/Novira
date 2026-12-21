@@ -72,6 +72,9 @@ async function scenario(browser, {width,height,embedded=false,touch=false,theme,
     }else await small.tap();
     await card.locator('.ng-tick').waitFor();
     assert.deepEqual(await result(),[group]);
+    const footer=card.locator('.ng-foot');
+    assert.equal(await footer.textContent(),'以上为可选增强资源，可根据需要下载。');
+    assert.ok(await footer.evaluate(el=>el.scrollWidth<=el.clientWidth));
     const box=await card.boundingBox();
     assert(box.x>=0 && box.x+box.width<=width && box.y>=0 && box.y+box.height<=height,JSON.stringify(box));
     if(touch) {
