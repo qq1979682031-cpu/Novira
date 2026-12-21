@@ -319,5 +319,126 @@ class Modules(unittest.IsolatedAsyncioTestCase):
             app.experiences.select.assert_not_called()
 
 
+class ContactCounters(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from proactive import config, state, engine
+        self.state, self.engine = state, engine
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = root = Path(self.tmp.name)
+        self.now = time.time()
+        self.cfg = dict(config.LIVE_DEFAULTS, enabled=True, send_enabled=True,
+                        legacy_db="", score_threshold=25, _novira_off=("energy", "promises"),
+                        session_allowlist=["12"], quiet_hours="00:00-00:01")
+        self.enterContext(patch.object(config._paths, "PLUGIN_DATA_DIR", root))
+        self.enterContext(patch.object(config, "LIVE_CONFIG_PATH", root/"live_config.json"))
+        self.enterContext(patch.object(history, "DEFAULT_PATH", root/"history.json"))
+        self.enterContext(patch.object(engine, "_owner_sleeping", return_value=""))
+        self.enterContext(patch.object(engine, "_affinity_stage", return_value=5))
+        self.enterContext(patch("proactive.quiet.in_window", return_value=False))
+        self.enterContext(patch("busy_state.is_busy", return_value=False))
+        self.row = dict(session_id="12", session_kind="private", idle_seconds=7200,
+                        umo="qq:FriendMessage:12")
+        self.enterContext(patch.object(engine, "collect", return_value=[self.row]))
+        self.send = AsyncMock(return_value=True)
+        self.write()
+
+    def write(self, count=4):
+        (self.root/"live_config.json").write_text(json.dumps(self.cfg), encoding="utf8")
+        s = self.state.live_state()
+        s.global_state = {"_baseline_imported": True, "sent_today": 2, "day": "2000-01-01"}
+        for sid in ("12", "21", "group:12"):
+            s.sessions[sid] = dict(last_at=self.now-9000, unanswered=count,
+                                   muted_until=0, next_ok_at=self.now-3000)
+        s.save()
+
+    def test_migration_requires_newer_same_session_user(self):
+        s = self.state.live_state()
+        before = s.sessions["12"].copy()
+        h = history.History()
+        h.data = {"12": [dict(role="assistant", at=self.now-5), dict(role="user", at=self.now-9999),
+                         dict(role="user", at="bad"), dict(role="user", at=self.now+60)],
+                  "group:12": [dict(role="user", at=self.now-1)]}
+        h.save()
+        self.state.reconcile_replies(s, self.now)
+        self.assertEqual(s.sessions["12"], before)
+        h.data["12"].append(dict(role="user", at=self.now-7200))
+        h.save()
+        self.state.reconcile_replies(s, self.now)
+        stored = self.state.live_state()
+        self.assertEqual(stored.sessions["12"], dict(before, unanswered=0))
+        for sid in ("21", "group:12"):
+            self.assertEqual(stored.sessions[sid], before)
+        self.assertEqual(stored.global_state["sent_today"], 2)
+
+    async def test_ack_with_external_composer_and_custom_paths(self):
+        self.cfg.update(live_state_path="custom/counters.json",
+                        live_log_path=str(self.root/"custom/log.jsonl"))
+        self.write()
+        app = object.__new__(main.XiaopMemory)
+        app.config = options("proactive")
+        app.context = Obj(get_all_stars=lambda: [])
+        app._shared_energy_sleep_gate = AsyncMock(return_value=False)
+        with patch("reply.config.load_config", return_value={}):
+            await app.reply_handler(message())
+        self.assertEqual(self.state.live_state().sessions["12"]["unanswered"], 0)
+        self.assertEqual(self.state.live_state().sessions["21"]["unanswered"], 4)
+        self.assertEqual(self.state.live_state({}).sessions["12"]["unanswered"], 4)
+        self.engine._log(dict(sent=True, text="test"), self.cfg)
+        self.assertEqual(self.engine.recent_sent(self.cfg), ["test"])
+        self.assertTrue((self.root/"custom/log.jsonl").is_file())
+
+    async def test_private_only_and_opt_out(self):
+        app = object.__new__(main.XiaopMemory)
+        app.context = Obj(get_all_stars=lambda: [])
+        app._shared_energy_sleep_gate = AsyncMock(return_value=False)
+        with patch("reply.config.load_config", return_value={}):
+            app.config = options("proactive")
+            await app.reply_handler(message(group="12"))
+            echo = message()
+            echo.get_self_id = lambda: "12"
+            await app.reply_handler(echo)
+            app.config = options("energy")
+            await app.reply_handler(message())
+        self.assertEqual(self.state.live_state().sessions["12"]["unanswered"], 4)
+        self.assertEqual(self.state.live_state().sessions["group:12"]["unanswered"], 4)
+
+    async def test_exact_replay_and_actual_unanswered(self):
+        legacy = self.root/"proactive_live_state.json"
+        legacy.write_text("{}", encoding="utf8")
+        generate = AsyncMock(return_value="test")
+        result = await self.engine.tick(self.cfg, generate, self.send, self.now)
+        self.assertIn("没回-80", result[0]["reason"])
+        self.send.assert_not_awaited()
+        h = history.History()
+        h.data = {"12": [dict(role="user", at=self.now-7200)]}
+        h.save()
+        result = await self.engine.tick(self.cfg, generate, self.send, self.now)
+        self.assertTrue(result[0]["sent"])
+        s = self.state.live_state()
+        self.assertEqual((s.sessions["12"]["unanswered"], s.sessions["12"]["sent_today"],
+                          s.global_state["sent_today"]), (1, 1, 1))
+        self.assertEqual(self.state.acknowledge_reply("12", self.now-1), 0)
+        self.assertEqual(self.state.acknowledge_reply("12", self.now+1), 1)
+        self.assertEqual(self.state.acknowledge_reply("12", self.now+2), 0)
+        result = await self.engine.tick(self.cfg, generate, self.send, self.now+3)
+        self.assertIn("冷却", result[0]["reason"])
+        self.send.assert_awaited_once()
+        self.assertEqual(legacy.read_text(), "{}")
+
+    async def test_no_stale_save_after_await_or_failed_send(self):
+        self.state.acknowledge_reply("12", self.now)
+        async def generate(*args):
+            self.state.acknowledge_reply("21", self.now)
+            return "test"
+        await self.engine.tick(self.cfg, generate, self.send, self.now)
+        self.assertEqual(self.state.live_state().sessions["21"]["unanswered"], 0)
+        self.state.acknowledge_reply('12', self.now+1)
+        self.send.return_value = False
+        await self.engine.tick(self.cfg, generate, self.send, self.now+7200)
+        self.assertEqual(self.send.await_count, 2)
+        self.assertEqual(self.state.live_state().sessions["12"]["unanswered"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

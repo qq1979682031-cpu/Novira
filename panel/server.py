@@ -1595,7 +1595,9 @@ def _runtime_status():
     try:
         con = store._conn()
         con.row_factory = sqlite3.Row
-        row = con.execute("SELECT * FROM affect_current").fetchone()
+        row = con.execute(
+            "SELECT * FROM affect_current ORDER BY updated_at DESC LIMIT 1"
+        ).fetchone()
         if row:
             ts = row["updated_at"]
             affect = {
@@ -1635,22 +1637,22 @@ def _runtime_status():
         affect = {"primary": "—", "note": f"读取失败：{type(exc).__name__}"}
 
     # 主动
-    live_state = _read_json(
-        os.path.join(PLUGIN_DATA, "proactive_live_state.json"), {}
-    )
-    live_cfg = _read_json(os.path.join(PLUGIN_DATA, "live_config.json"), {})
-    sess = (live_state.get("sessions") or {}).get(_current_owner()) or {}
+    from proactive.config import live_file, load_live_config
+
+    live_cfg = load_live_config(os.path.join(PLUGIN_DATA, "live_config.json"))
+    live_state = _read_json(live_file(live_cfg, "live_state_path", PLUGIN_DATA), {})
+    owner = str(_current_owner() or "")
+    sess = (live_state.get("sessions") or {}).get(owner) or {}
     last_text = ""
     try:
-        with open(
-            os.path.join(PLUGIN_DATA, "proactive_live_log.jsonl"), encoding="utf-8"
-        ) as fh:
+        with open(live_file(live_cfg, "live_log_path", PLUGIN_DATA), encoding="utf-8") as fh:
             for line in fh:
                 try:
                     item = json.loads(line)
                 except ValueError:
                     continue
-                if item.get("sent") and item.get("text"):
+                if (isinstance(item, dict) and owner and str(item.get("session_id")) == owner
+                        and item.get("sent") and item.get("text")):
                     last_text = str(item["text"])[:28]
     except OSError:
         pass
@@ -1660,7 +1662,8 @@ def _runtime_status():
         and bool(live_cfg.get("enabled"))
         and bool(live_cfg.get("send_enabled"))
         and _co.uses(routing, "proactive"),
-        "sent_today": sess.get("sent_today", 0),
+        "sent_today": (sess.get("sent_today", 0)
+                       if sess.get("day") == datetime.date.today().isoformat() else 0),
         "cap": live_cfg.get("per_session_cap") or "不限",
         "unanswered": sess.get("unanswered", 0),
         "threshold": live_cfg.get("score_threshold", "—"),

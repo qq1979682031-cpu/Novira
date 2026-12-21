@@ -12,7 +12,7 @@
 
 支持 AstrBot 4.29.x / 4.30.x，通过 aiocqhttp（QQ）接入。
 
-当前版本：**v1.10.7**
+当前版本：**v1.10.8**
 
 ## 插件市场简介
 
@@ -39,7 +39,13 @@
 
 使用说明、安装步骤和更新日志见仓库 README 与 CHANGELOG；问题可以通过 GitHub Issues 或 QQ 群 1087886032 反馈。
 
-## 这次更新（v1.10.7）
+## 这次更新（v1.10.8）
+
+- 修复已回复仍被累计为未回复、导致主动联系越来越少的问题。同一私聊中有后续回复记录时，自动纠正旧计数。
+- 主动联系、静音检查和概览改为读取同一份会话记录。今日已发按当天计算，保留原有冷却和次数上限。
+- 概览显示最近更新的情绪记录。
+
+## 官方群与可选资源
 
 电脑端在左下角悬停「官方群」可查看语义检索、语音服务、QQ 适配和实用工具等配套资源。点击小卡或展开的卡片即可复制 QQ 群号 **1087886032**。手机端轻触顶部的「官方群」即可查看并复制。若浏览器阻止复制，可手动复制选中的群号。
 
@@ -93,8 +99,9 @@
 
 ~~~sh
 python -B tests/test_scenes.py
+python -B tests/test_combination.py
 python -B tools/cloud_preflight.py
-python -B tools/cloud_preflight.py ../novira_v1.10.7.zip
+python -B tools/cloud_preflight.py ../novira_v1.10.8.zip
 ~~~
 
 面板回归测试可在装有 Node.js、Playwright 和 Chromium 的开发环境运行 `node tests/mind_browser.cjs`。测试使用模拟数据，覆盖内嵌和独立访问。
@@ -317,6 +324,12 @@ git clone https://github.com/qq1979682031-cpu/Novira.git AstrBot/data/plugins/no
 作者：李予一
 
 ## 更新日志
+
+### v1.10.8（2026-12-22）
+
+- 修复已回复仍被累计为未回复、导致主动联系越来越少的问题。同一私聊中有后续回复记录时，自动纠正旧计数。
+- 主动联系、静音检查和概览改为读取同一份会话记录。今日已发按当天计算，保留原有冷却和次数上限。
+- 概览显示最近更新的情绪记录。
 
 ### v1.10.7（2026-12-21）
 

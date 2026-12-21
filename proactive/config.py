@@ -115,6 +115,14 @@ def load_live_config(path: Path | None = None) -> dict[str, Any]:
     return config
 
 
+def live_file(config: dict[str, Any], key: str, data_dir: Path | str | None = None) -> Path:
+    """Resolve the same delivery files for the scheduler, inbound events and panel."""
+    if key not in ("live_state_path", "live_log_path"):
+        raise ValueError(key)
+    path = Path(config.get(key) or LIVE_DEFAULTS[key])
+    return path if path.is_absolute() else Path(data_dir or _paths.PLUGIN_DATA_DIR) / path
+
+
 def save_live_config(path: Path | None = None) -> Path:
     target = Path(path) if path else LIVE_CONFIG_PATH
     target.write_text(

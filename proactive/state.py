@@ -26,7 +26,7 @@ class ShadowState:
         if not self.path.exists():
             return
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError):
             return
         if not isinstance(raw, dict):
@@ -58,3 +58,52 @@ class ShadowState:
                     os.unlink(tmp)
                 except OSError:
                     pass
+
+
+def live_state(config: dict[str, Any] | None = None) -> ShadowState:
+    from .config import live_file, load_live_config
+
+    state = ShadowState(live_file(config if config is not None else load_live_config(), "live_state_path"))
+    state.load()
+    return state
+
+
+def acknowledge_reply(session_id: str, at: float, config=None) -> int:
+    """Clear only a reply to an earlier contact in this exact conversation."""
+    state = live_state(config)
+    session = state.sessions.get(str(session_id))
+    if not session:
+        return 0
+    missed = int(session.get("unanswered") or 0)
+    if missed <= 0 or not at > float(session.get("last_at") or 0):
+        return 0
+    session["unanswered"] = 0
+    state.save()
+    return missed
+
+
+def reconcile_replies(state: ShadowState, now: float) -> None:
+    """Repair old split-file counts only with newer user evidence in the same chat."""
+    pending = {sid: s for sid, s in state.sessions.items()
+               if s.get("unanswered") and s.get("last_at") and not sid.startswith("group:")}
+    if not pending:
+        return
+    from reply.history import History
+
+    history = History()
+    history.load()
+    changed = False
+    for sid, session in pending.items():
+        for turn in reversed(history.data.get(sid, [])):
+            if turn.get("role") != "user" or turn.get("proactive"):
+                continue
+            try:
+                replied = 0 < float(session["last_at"]) < float(turn.get("at")) <= now
+            except (ValueError, TypeError, OverflowError):
+                continue
+            if replied:
+                session["unanswered"] = 0
+                changed = True
+                break
+    if changed:
+        state.save()

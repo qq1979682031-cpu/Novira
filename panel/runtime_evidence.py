@@ -148,9 +148,8 @@ def collect(db, plugin_dir, data_dir, now=None, check_task=True):
     items.append(ability_result("signature", "QQ 签名", ability_rows, "signature", "signature_error", current))
     items.append(ability_result("browse", "浏览空间", ability_rows, "qzone_feed", "qzone_feed_error", current))
     proactive_config = read_json(data / "live_config.json")
-    log_path = Path(proactive_config.get("live_log_path") or "live_log.jsonl")
-    if not log_path.is_absolute():
-        log_path = data / log_path
+    from proactive.config import live_file
+    log_path = live_file(proactive_config, "live_log_path", data)
     proactive_rows = tail_json(log_path)
     latest = max((row for row in proactive_rows if "sent" in row), key=lambda row: stamp(row.get("at")), default={})
     state = "done" if latest.get("sent") is True else "waiting" if latest.get("eligible") is False else "unknown"

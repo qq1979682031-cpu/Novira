@@ -3722,14 +3722,10 @@ class XiaopMemory(Star):
 
             muted_txt = ""
             try:
-                from proactive.engine import LIVE_STATE as _ls
-                from proactive.state import ShadowState as _SS
+                from proactive.state import live_state
 
-                st = _SS(_ls)
-                st.load()
-                muted = 0
-                for sess in (st.raw().get("sessions") or {}).values():
-                    muted = max(muted, int(sess.get("muted_until") or 0))
+                owner = str(self.config.get("owner_id") or _owner_id())
+                muted = int(live_state().sessions.get(owner, {}).get("muted_until") or 0)
                 if muted > now:
                     muted_txt = "他那边现在设了静音，到 %s" % time.strftime(
                         "%H:%M", time.localtime(muted)
@@ -4033,12 +4029,9 @@ class XiaopMemory(Star):
 
         # 被静音了就不戳
         try:
-            from proactive.engine import LIVE_STATE
-            from proactive.state import ShadowState
+            from proactive.state import live_state
 
-            state = ShadowState(LIVE_STATE)
-            state.load()
-            if int(state.session(umo.rsplit(":", 1)[-1]).get("muted_until") or 0) > now:
+            if int(live_state().session(umo.rsplit(":", 1)[-1]).get("muted_until") or 0) > now:
                 return False
         except Exception:
             pass
@@ -4723,11 +4716,9 @@ class XiaopMemory(Star):
                     continue
                 wait_cfg = {}
                 try:
-                    import json as _json
+                    from proactive.config import load_live_config
 
-                    from proactive.config import LIVE_CONFIG_PATH as _live_path
-
-                    wait_cfg = _json.loads(_live_path.read_text(encoding="utf-8"))
+                    wait_cfg = load_live_config()
                 except Exception:
                     wait_cfg = {}
 
@@ -4737,29 +4728,9 @@ class XiaopMemory(Star):
                     if part.strip()
                 ]
 
-                # 他说了晚安就静音 8 小时：这段时间里追问一句都不该有。
-                # 原来这里不看静音，主动消息停了、追问照追，等于半个静音。
-                muted_until = 0
-                try:
-                    import json as _json2
+                from proactive.state import live_state
 
-                    from proactive.engine import LIVE_STATE as _live_state_path
-
-                    with open(str(_live_state_path), encoding="utf-8-sig") as _fh:
-                        _ls = _json2.load(_fh)
-                    for _sess in (_ls.get("sessions") or {}).values():
-                        try:
-                            muted_until = max(
-                                muted_until, int(_sess.get("muted_until") or 0)
-                            )
-                        except (TypeError, ValueError):
-                            continue
-                except (OSError, ValueError):
-                    muted_until = 0
-                if muted_until > time.time():
-                    await asyncio.sleep(120)
-                    continue
-
+                sessions = live_state(wait_cfg).sessions
                 # 他在忙：这段时间不追
                 try:
                     import busy_state as _busy_wait
@@ -4779,6 +4750,9 @@ class XiaopMemory(Star):
                     follow_started=time.time()
                     target = str(row.get("target") or "")
                     if not target:
+                        continue
+                    session = sessions.get(target.rsplit(":", 1)[-1], {})
+                    if int(session.get("muted_until") or 0) > follow_started:
                         continue
                     # 他两小时没说话了，多半在忙或者在睡。
                     # 这时候再追第三遍"你吃了没"不叫惦记，叫催命——直接收掉。
@@ -7443,6 +7417,23 @@ class XiaopMemory(Star):
         except Exception:
             pass
 
+    @staticmethod
+    def _ack_contact(event, session_key):
+        try:
+            from proactive.state import acknowledge_reply
+
+            if session_key == str(getattr(event, "get_self_id", lambda: "")()):
+                return 0
+            now = time.time()
+            message = getattr(event, "message_obj", None)
+            stamp = float(getattr(message, "timestamp", None) or now)
+            if stamp > 1e12:
+                stamp /= 1000
+            return acknowledge_reply(session_key, min(stamp, now))
+        except (ImportError, OSError, ValueError, TypeError, OverflowError) as exc:
+            logger.warning("[novira] Contact acknowledgement failed: %s", type(exc).__name__)
+            return 0
+
     @filter.event_message_type(filter.EventMessageType.ALL, priority=-10000)
     async def reply_handler(self, event: AstrMessageEvent):
         """收到私聊消息时：把相邻几条合在一起读，再串行生成回复，避免打断和抢话。"""
@@ -7457,6 +7448,14 @@ class XiaopMemory(Star):
         final_speaker = _co.final_speaker(
             selection, bool(event.is_private_chat())
         )
+        # A genuine private response counts even when another plugin writes the reply.
+        if (self._bool("enabled", True) and _co.uses(selection, "proactive")
+                and event.is_private_chat()):
+            sid = str(event.get_sender_id() or "")
+            allowed = {str(x) for x in (cfg.get("allow_users") or [])}
+            content = getattr(getattr(event, "message_obj", None), "message", None)
+            if sid and (not allowed or sid in allowed) and (str(event.message_str or "").strip() or content):
+                event._novira_missed = self._ack_contact(event, sid)
         if final_speaker == "agent":
             if _co.custom(selection) and self._bool("enabled", True):
                 try:
@@ -8262,22 +8261,11 @@ class XiaopMemory(Star):
             # Waiting is context, not a requirement to describe feelings.
             waited_hint = ""
             if "proactive" not in off:
-                try:
-                    from proactive.engine import LIVE_STATE
-                    from proactive.state import ShadowState
-
-                    state = ShadowState(LIVE_STATE)
-                    state.load()
-                    state.sessions.setdefault(session_key, {})
-                    sess = state.session(session_key)
-                    missed = int(sess.get("unanswered") or 0)
-                    if missed >= 1:
-                        if is_owner_private:
-                            waited_hint = f"上次对话后你主动联系过 {missed} 次，对方现在发来了消息。"
-                        sess["unanswered"] = 0
-                        state.save()
-                except Exception:
-                    pass
+                missed = getattr(event, "_novira_missed", None)
+                if missed is None:
+                    missed = self._ack_contact(event, session_key)
+                if missed and is_owner_private:
+                    waited_hint = f"上次对话后你主动联系过 {missed} 次，对方现在发来了消息。"
             from reply import prompt_profile
 
             profile_limit = prompt_profile.config()["history_turns"]

@@ -7,37 +7,19 @@ from __future__ import annotations
 
 import json
 import time
-from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from .config import HERE, load_config
+from .config import live_file, load_config
 from .runner import _affinity_stage, _kv_json, _promise_warm, _connect, collect
 from .scorer import score
-from .state import ShadowState
-
-_DATA = Path(__import__("paths").PLUGIN_DATA_DIR)
-LIVE_STATE = _DATA / "proactive_live_state.json"
-LIVE_LOG = _DATA / "proactive_live_log.jsonl"
+from .state import ShadowState, live_state, reconcile_replies
 
 Generate = Callable[[dict[str, Any], dict[str, Any]], Awaitable[str]]
 Send = Callable[[str, str], Awaitable[bool]]
 
 
-def _state(config: dict[str, Any]) -> ShadowState:
-    path = config.get("live_state_path") or LIVE_STATE
-    target = Path(path)
-    if not target.is_absolute():
-        target = _DATA / target
-    st = ShadowState(target)
-    st.load()
-    return st
-
-
 def _log(entry: dict[str, Any], config: dict[str, Any]) -> None:
-    path = config.get("live_log_path") or LIVE_LOG
-    target = Path(path)
-    if not target.is_absolute():
-        target = _DATA / target
+    target = live_file(config, "live_log_path")
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -70,10 +52,7 @@ def _import_baseline(st: ShadowState, db: Any, config: dict[str, Any]) -> None:
 
 def recent_sent(config: dict[str, Any], limit: int = 3) -> list[str]:
     """最近发出去的几句主动消息，拿来让模型避开重复。"""
-    path = config.get("live_log_path") or LIVE_LOG
-    target = Path(path)
-    if not target.is_absolute():
-        target = _DATA / target
+    target = live_file(config, "live_log_path")
     out: list[str] = []
     try:
         lines = target.read_text(encoding="utf-8").splitlines()
@@ -114,6 +93,7 @@ async def tick(
     now: float | None = None,
 ) -> list[dict[str, Any]]:
     config = config or load_config()
+    realtime = now is None
     now = now if now is not None else time.time()
     if not config.get("enabled") or not config.get("send_enabled"):
         return []
@@ -143,19 +123,19 @@ async def tick(
     allow = {str(x) for x in allow} if isinstance(allow, (list, tuple, set)) else set()
     cooldown = max(5, int(config.get("cooldown_minutes", 30))) * 60
 
-    st = _state(config)
+    st = live_state(config)
     db = _connect(db_path)
     records: list[dict[str, Any]] = []
     try:
         _import_baseline(st, db, config)
         off = config.get("_novira_off", ())
+        if "history" not in off:
+            reconcile_replies(st, now)
         night = None
         if "energy" not in off:
             try:
                 import energy as _energy
 
-                # 注意：不能叫 _state —— 这个函数里 _state() 是读状态文件的工具函数，
-                # 一旦同名赋值，前面那次调用就会变成「局部变量未赋值」
                 energy_now = _energy.read()
                 night = (
                     {"mode": energy_now["mode"], "energy": energy_now["value"]}
@@ -247,15 +227,25 @@ async def tick(
             record["sent"] = ok
             record["text"] = text[:200]
             if ok:
+                # The callbacks yield to inbound handlers. Never save their stale snapshot.
+                st = live_state(config)
+                sess = st.session(sid)
+                sent_at = time.time() if realtime else now
+                day = time.strftime("%Y-%m-%d", time.localtime(sent_at))
+                if sess.get("day") != day:
+                    sess["sent_today"] = 0
+                if st.global_state.get("day") != day:
+                    st.global_state["sent_today"] = 0
                 sess["sent_today"] = int(sess.get("sent_today") or 0) + 1
                 sess["unanswered"] = int(sess.get("unanswered") or 0) + 1
-                sess["day"] = time.strftime("%Y-%m-%d", time.localtime(now))
-                sess["last_at"] = int(now)
-                sess["next_ok_at"] = int(now) + cooldown
+                sess["day"] = day
+                sess["last_at"] = sent_at
+                sess["next_ok_at"] = int(sent_at) + cooldown
                 st.global_state["sent_today"] = (
                     int(st.global_state.get("sent_today") or 0) + 1
                 )
-                st.global_state["day"] = sess["day"]
+                st.global_state["day"] = day
+                st.save()
                 record["reason"] = result["reason"] + " | 已发送"
                 # 发成功了才写历史：这样下一轮回复能看到自己说过什么
                 try:
@@ -266,7 +256,7 @@ async def tick(
                         str(row.get("session_id") or sid),
                         "assistant",
                         text,
-                        float(now),
+                        float(sent_at),
                         {
                             "platform": str(row.get("platform") or "aiocqhttp"),
                             "proactive": True,
@@ -280,8 +270,6 @@ async def tick(
                 record["reason"] = record.get("reason") or "发送未成功"
             records.append(record)
             _log(record, config)
-        if any(r.get("sent") for r in records):
-            st.save()
         return records
     finally:
         db.close()
