@@ -1240,6 +1240,22 @@ class Replays(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(calls), 3)
             self.assertEqual(judge_usage.today()["known_tokens"], 3 * 560)
 
+            # Broken model JSON still costs tokens but must not create a choice or note.
+            from test_novira import understanding_route, inner_world
+            async def broken(**kw):
+                return Obj(completion_text='{"anchor":', raw_completion={"usage": dict(
+                    prompt_tokens=55, completion_tokens=4, total_tokens=59)})
+            provider.text_chat = broken
+            route = understanding_route.begin("回来了", True, 210, [])
+            inner_world.prepare(route, "sandbox")
+            st = dict(owner_private=True, route=route)
+            await ns["_appraise_affect"](bot, "回来了", {"label": "好朋友"},
+                                         allow_emotion=False, understanding_state=st)
+            self.assertEqual(route["judge_tokens"]["total_tokens"], 59)
+            self.assertEqual(judge_usage.today()["known_tokens"], 3 * 560 + 59)
+            self.assertNotIn("choice", route)
+            self.assertNotIn("_hold", route)
+
     def test_voice_single_request_needs_current_evidence(self):
         from test_novira.reply import voice_choice as vc
 
@@ -1521,6 +1537,133 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(p.stop)
         self.route = route
 
+    def inner_turn(self, at, *, off=(), message="", recent=None, private=True,
+                   channel="sample", relation="new", prior="", **extra):
+        from test_novira import inner_world as iw, turn_understanding as basis
+        text = "今天我想安静一会"
+        r = self.route.begin(text, private, at, recent or [])
+        iw.prepare(r, channel, off, message)
+        data = dict(need="空间",move="留白",anchor=text,relation=relation,prior=prior,
+                    understanding="希望安静",tools=[],exchange="settled")
+        data.update(extra)
+        st = dict(route=r, _recent=recent or [], meaning=data["understanding"],
+                  evidence=basis.ground(data,text,recent or []))
+        self.route.accept(r,data,r["sha"])
+        iw.decide(st,data)
+        self.route.settle(st,text)
+        r.update(status="sent", _spoken="好，晚安")
+        return st
+
+    def test_private_held_and_matched(self):
+        from test_novira import inner_world as iw
+        st = self.inner_turn(10, wish="再聊聊电影",hold=True)
+        self.assertNotIn("电影",iw.hint(st))
+        self.route.persist(st,{})
+        self.assertNotIn("电影",str(self.route.overview(st["route"]["key"])))
+        self.assertFalse(self.inner_turn(11,channel="different")["route"]["_seen"])
+        check = self.inner_turn(12,said1=False)
+        self.assertIn("好，晚安",iw.guide(check["route"]))
+        self.assertNotIn("电影",iw.hint(check))
+        self.route.persist(check,{})
+        deepen = self.inner_turn(13,note1="加深")
+        self.route.persist(deepen,{})
+        self.assertNotIn("电影",iw.hint(self.inner_turn(14,note1="提起")))
+        talk = self.inner_turn(15,need="互动",move="回应",note1="提起")
+        self.assertIn("再聊聊电影",iw.hint(talk))
+        self.route.persist(talk,{})
+        self.assertFalse(self.inner_turn(16)["route"]["_seen"])
+
+    def test_no_synthetic_inner_record(self):
+        for i, changes in enumerate([dict(fallback=True),dict(status="unconfirmed"),
+                                    dict(_spoken=""),dict(_spoken="想看星星呀"),
+                                    dict(timed_out=True)]):
+            state=self.inner_turn(i+1,hold=True,wish="想看星星")
+            state["route"].update(changes)
+            self.route.persist(state,{})
+        self.assertFalse(self.inner_turn(10)["route"]["_seen"])
+        self.route.persist(self.inner_turn(11,hold=True,wish="想看星星"),{})
+        self.route.persist(self.inner_turn(12,said1=True,said2=False),{})
+        self.assertFalse(self.inner_turn(13)["route"]["_seen"])
+
+    def test_inner_replay_clear_and_expiry(self):
+        from test_novira import inner_world as iw
+        first=self.inner_turn(10,hold=True,wish="想看星星",message="a")
+        self.route.persist(first,{})
+        self.route.persist(self.inner_turn(12,hold=True,wish="想看星星",message="a"),{})
+        pending=self.inner_turn(13,said1=False)
+        self.assertEqual(len(pending["route"]["_seen"]),1)
+        self.assertFalse(self.inner_turn(10+2*iw.DAY)["route"]["_seen"])
+        key=first["route"]["key"]
+        self.route.configure(key,dict(inner=False))
+        self.route.configure(key,dict(inner=True))
+        self.route.persist(pending,{})
+        self.assertFalse(self.inner_turn(14)["route"]["_seen"])
+        self.route.persist(self.inner_turn(15,hold=True,wish="想去游泳"),{})
+        self.route.configure(key,{},clear=True)
+        self.assertFalse(self.inner_turn(16)["route"]["_seen"])
+
+    def test_inner_feature_boundaries(self):
+        from test_novira import inner_world as iw
+        self.assertFalse(iw.guide(self.inner_turn(1,private=False)["route"]))
+        for option in ("understanding","interaction","compose"):
+            self.assertFalse(iw.guide(self.inner_turn(2,off={option})["route"]))
+        for option in ("record","history","memory"):
+            r=self.inner_turn(2,off={option},hold=True,wish="去散步")["route"]
+            self.assertNotIn("_hold",r)
+            self.assertNotIn("_channel",r)
+        self.route.configure(self.route.scope(),{"record":False})
+        self.assertNotIn("_channel",self.inner_turn(3)["route"])
+
+    def test_revision_requires_verified_private_reply(self):
+        from test_novira import inner_world as iw
+        old=dict(role="assistant",text="怎么又来了",action_scope="sample")
+        kw=dict(recent=[old],relation="correct",prior="又来了",move="修正",
+                revise="不该在对方难过时打趣",exchange="repair")
+        st=self.inner_turn(20,**kw)
+        self.assertIn("_feedback",st["route"])
+        self.assertIn("打趣",iw.hint(st))
+        linked=self.inner_turn(20,**dict(kw,relation="follow"))
+        self.assertIn("_feedback",linked["route"])
+        appraised=dict(kw,relation="follow",revise="",appraisal="刚才没顾到对方的感受")
+        self.assertEqual(self.inner_turn(20,**appraised)["route"]["_change"],appraised["appraisal"])
+        self.assertNotIn("_change",self.inner_turn(20,**dict(appraised,hold=True))["route"])
+        self.route.persist(st,{})
+        self.assertEqual(self.inner_turn(25)["route"]["_seen"]["1"][2],"回看")
+        self.assertFalse(self.inner_turn(26,off={"learning"})["route"]["_seen"])
+        for op in ("释怀","加深","提起"):
+            quiet=self.inner_turn(27,note1=op)
+            self.assertNotIn("_updates",quiet["route"])
+            self.route.persist(quiet,{})
+        revisit=self.inner_turn(30,need="回答",move="修正",note1="提起")
+        self.assertIn("打趣",iw.hint(revisit))
+        for changes in (dict(prior="编造的"),dict(channel="other"),dict(off={"learning"}),
+                        dict(recent=[old, dict(old,action_scope="other")]),
+                        dict(recent=[dict(old,role="user")])):
+            r=self.inner_turn(21,**{**kw,**changes})["route"]
+            self.assertNotIn("_change",r)
+            self.assertNotIn("_feedback",r)
+
+    def test_quiet_background_scope_and_settlement(self):
+        from test_novira import inner_world as iw
+        channel=self.route.signature([self.route.scope(),"qq","12"])
+        st=self.inner_turn(100,channel=channel,hold=True,wish="再听一首歌")
+        st["route"].update(status="quiet",_spoken="")
+        self.route.persist(st,{})
+        with patch.object(iw.who,"persona_id",return_value=iw.who.persona_id() or "demo"), \
+                patch.object(self.route,"scope",return_value=st["route"]["key"]), \
+                patch.object(iw.who,"_load_config",return_value={}):
+            for umo in ("qq:GroupMessage:12","qq:FriendMessage:34","other:FriendMessage:12"):
+                self.assertIsNone(iw.background("12",2000,umo=umo))
+            dest="qq:FriendMessage:12"
+            self.assertIsNone(iw.background("12",150,umo=dest))
+            self.assertIsNone(iw.background("12",2000,umo=dest,off={"history"}))
+            self.assertIsNone(iw.background("12",2000,diary=(150,2000)))
+            note=iw.background("12",2000,umo=dest)
+            self.assertIn("听一首歌",note["text"])
+            self.assertEqual(note,iw.background("12",2000,diary=(10,2000)))
+            self.route.persist(self.inner_turn(2100,channel=channel,note1="释怀"),{})
+            self.assertIsNone(iw.background("12",2200,umo=dest))
+
     def turn(self, tools, private=True, query="", focus=None, origin=False, stale=False):
         u = self.route
         r = u.begin("今天", private, time.time(), [])
@@ -1538,6 +1681,12 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
 
         history = [dict(role="assistant", text="坐车还是步行？")]
         action = dict(anchor="发出了吗", relation="follow", prior="语音：未成功")
+        past = dict(anchor="原来选了谁",relation="follow",prior="",exchange="open",
+                    material_focus=["memory"],recall_query="原来选了谁")
+        self.assertTrue(ground(past,past["anchor"],[])["retrieval_only"])
+        self.assertEqual(ground(past,past["anchor"],[])["relation"], "unspecified")
+        self.assertIsNone(ground(dict(past,prior="编造"),past["anchor"],[]))
+        self.assertIsNone(ground(dict(past,tools=["voice"]),past["anchor"],[]))
         self.assertEqual(ground(action, "发出了吗", history, "语音：未成功")["role"], "action")
         self.assertIsNone(ground(action, "发出了吗", history, "语音：已发出"))
         self.assertIsNone(ground(dict(anchor="坐车"), "到啦", history))

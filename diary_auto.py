@@ -1,4 +1,4 @@
-"""One local scheduled reflection per calendar day. No QQ sends or private-note reads."""
+"""One local scheduled reflection per calendar day. No QQ sends or external note files."""
 
 import argparse
 import hashlib
@@ -210,6 +210,24 @@ def prepare(conf, day, until=None):
             break
         activities.pop(0)
         activity_text = ""
+    inner_id = None
+    try:
+        if __package__:
+            from . import inner_world, coexistence
+        else:
+            import inner_world, coexistence
+        if (str(conf["persona_id"]) == inner_world.who.persona_id()
+                and str(conf["azhao_id"]) == inner_world.who.bot_id()
+                and Path(conf["memory_db"]).resolve() == Path(_paths.MEMORY_DB).resolve()):
+            cfg = inner_world.who._load_config()
+            if not coexistence.custom(cfg):
+                note = inner_world.background(str(conf["dad_id"]), end.timestamp(),
+                                              diary=(start.timestamp(), end.timestamp()))
+                if note and len(activity_text) + len(note["text"]) + 1 <= min(480, limit//5):
+                    activity_text += "\n" + note["text"]
+                    inner_id = note["id"]
+    except (ImportError, AttributeError, KeyError, ValueError, TypeError, OSError, sqlite3.Error):
+        pass
     limit -= len(activity_text)
     truncated = sum(map(len, lines)) > limit
     if truncated:
@@ -303,6 +321,7 @@ def prepare(conf, day, until=None):
         "input_chars": len(system) + len(user),
         "input_sha256": hashlib.sha256((system + "\n" + user).encode()).hexdigest(),
         "activity_ids": [a[1] for a in activities],
+        "inner_source_id": inner_id,
         "diary_fragment_ids": [f["id"] for f in fragments],
         "diary_fragments_available": available_fragments,
         "diary_fragments_provided": len(fragments),

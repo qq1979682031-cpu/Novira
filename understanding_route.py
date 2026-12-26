@@ -10,7 +10,7 @@ import sqlite3
 import time
 from contextlib import closing
 
-DEFAULT = dict(card=True, recall=True, tools=True, record=True)
+DEFAULT = dict(card=True, recall=True, tools=True, record=True, inner=True)
 GROUPS = {
     "web": ("look_up",),
     "history": ("search_chat_archive",),
@@ -59,6 +59,11 @@ def _open(timeout=1.5):
     db.execute("CREATE TABLE IF NOT EXISTS actions (scope TEXT, at REAL, action TEXT, outcome TEXT, cause TEXT)")
     db.execute("CREATE INDEX IF NOT EXISTS action_time ON actions(scope,at)")
     db.execute("CREATE TABLE IF NOT EXISTS activity (scope TEXT PRIMARY KEY, at REAL, active INTEGER, energy INTEGER, proactive INTEGER)")
+    if __package__:
+        from .inner_world import schema
+    else:
+        from inner_world import schema
+    schema(db)
     return db
 
 
@@ -76,8 +81,10 @@ def configure(key, changes, clear=False):
         db.execute("BEGIN IMMEDIATE")
         values, epoch = _prefs(db, key)
         values.update(changes)
-        if clear or not values["record"]:
+        if clear or not values["record"] or not values["inner"]:
+            db.execute("DELETE FROM inner_notes WHERE scope=?", (key,))
             epoch += 1
+        if clear or not values["record"]:
             db.execute("DELETE FROM turns WHERE scope=?", (key,))
             db.execute("DELETE FROM actions WHERE scope=?", (key,))
         db.execute("INSERT OR REPLACE INTO settings VALUES(?,?,?)",
@@ -149,6 +156,8 @@ def settle(state, text):
     if r["sha"] != signature(text) or not state.get("meaning") or not r.get("valid"):
         r.pop("selected", None)
         r.pop("plan_requested", None)
+        r.pop("choice", None)
+        r.pop("_feedback", None)
         return
     r["mode"] = "selected" if r["prefs"]["tools"] and "selected" in r else (
         "fallback" if r["prefs"]["tools"] else "standard")
@@ -303,6 +312,13 @@ def persist(state, media):
         cfg, epoch = _prefs(db, key)
         if epoch != r["epoch"] or not cfg["record"]:
             return
+        if cfg["inner"] and r["private"] and r.get("choice"):
+            if __package__:
+                from .inner_world import save
+            else:
+                from inner_world import save
+            row["choice"] = r["choice"]
+            save(db, state, row)
         db.execute("INSERT INTO turns VALUES(?,?,?)", (key, r["at"], json.dumps(row, ensure_ascii=False)))
         db.execute("DELETE FROM turns WHERE rowid IN (SELECT rowid FROM turns WHERE scope=? "
                    "ORDER BY at DESC,rowid DESC LIMIT -1 OFFSET 80)", (key,))

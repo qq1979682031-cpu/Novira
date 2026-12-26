@@ -2258,6 +2258,10 @@ async def reply(
         understanding, media_context=media_context if kind == "private" else "",
         include_meaning=not _social_interpretation,
     )
+    if kind == "private" and (understanding or {}).get("owner_private"):
+        direction = plugin_module("inner_world").hint(understanding)
+        if direction:
+            _understanding_text += "\n" + direction
     if _understanding_text:
         messages[-2]["content"] += "\n\n" + _understanding_text
     _wording_constraints = next(

@@ -128,7 +128,7 @@ def capture(db, now, *, owner_private=False, energy_text="", sleep_enabled=True,
 
 GUIDE = (
     '必填前四项：{"anchor":"逐字抄最新原话核心片段","relation":"new","prior":"","needs_plan":false}。'
-    "relation选new(独立或回忆旧事)、follow(承接)、correct(纠正)。相邻不等于有关；依赖前文则prior照抄历史片段，不填本句。"
+    "relation选new(独立或回忆旧事)、follow(承接)、correct(纠正)。follow必须有prior逐字引可见前文，不引用本句。旧事要检索、前文无依据填new。"
     "仅比较方案、多约束或分步计算填needs_plan=true。"
 )
 
@@ -156,7 +156,16 @@ def ground(data, text, recent, last_action=''):
                 return None
             evidence.update(prior=prior.strip()[:80], role="action")
     if relation == "follow" and not evidence.get("prior"):
-        return None
+        # A self-contained memory query can stand alone without a preceding quote.
+        # Never substitute a guessed antecedent for an unresolved pronoun.
+        if (prior in ("", None) and anchor.strip() == text.strip()
+                and data.get("material_focus") == ["memory"] and data.get("exchange") == "open"
+                and isinstance(data.get("recall_query"), str) and data["recall_query"].strip()
+                and not data.get("tools") and not data.get("archive_request")
+                and data.get("delivery") in (None, "text") and data.get("voice_pref") in (None, "keep")):
+            evidence.update(relation="unspecified", retrieval_only=True)
+        else:
+            return None
     return evidence
 
 

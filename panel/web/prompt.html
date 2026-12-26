@@ -113,7 +113,7 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
   <section class="card">
     <h2>配置预览的字符比例</h2><p class="note">仅用于比较配置，不包含每轮完整材料。文本比例不代表模型影响权重，实际用量以模型服务返回为准。</p>
     <div class="bars" id="bars"></div>
-    <div class="total" id="total"></div><p class="note" id="auxiliaryUsage"></p><p class="note" id="planUsage" hidden></p><p class="note" id="groupJudgeUsage" hidden></p><p class="note" id="actualComposition">尚无新版真实请求记录</p>
+    <div class="total" id="total"></div><p class="note" id="auxiliaryUsage"></p><p class="note">内在世界与对话理解共用一次判断，相关材料随实际请求计量，未包含在固定配置粗估里。</p><p class="note" id="planUsage" hidden></p><p class="note" id="groupJudgeUsage" hidden></p><p class="note" id="actualComposition">尚无新版真实请求记录</p>
     <div style="margin-top:16px;display:flex;align-items:center">
       <button class="save" id="save">保存</button>
       <span class="msg" id="msg"></span>

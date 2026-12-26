@@ -1538,6 +1538,9 @@ class XiaopMemory(Star):
             "assistant_origin": "generated_response",
             "assistant_delivery_verified": False,
         }
+        anchor = getattr(response, "_novira_correction", None)
+        if isinstance(anchor, str) and anchor and anchor in user and _co.learning(cfg):
+            turn["observed_correction"] = anchor
         source_turn = self._affect_turn(event)
         if receipt:
             turn["assistant_origin"] = "adapter_sent"
@@ -2311,7 +2314,9 @@ class XiaopMemory(Star):
                         + str(preference_unit.get("text") or "")
                     )
             voice_context = (understanding_state or {}).get("voice_context")
-            voice_mood = await asyncio.to_thread(self._current_dims) if active and voice_context else {}
+            voice_mood = await asyncio.to_thread(self._current_dims) if active and (
+                voice_context or ((understanding_state or {}).get("route") or {}).get("_choice")
+            ) else {}
             from .reply import voice_choice
 
             closing_instruction = ""
@@ -2331,7 +2336,9 @@ class XiaopMemory(Star):
             from . import understanding_route as routing
             route = (understanding_state or {}).get("route")
             identity = routing.card_for(persona_prompt(), route)
-            from . import turn_understanding as turn_basis
+            from . import turn_understanding as turn_basis, inner_world
+            if route and route.get("_choice"):
+                reference_catalog = "reconnect(应邀重逢)、affection(亲近玩笑)、listen(倾诉)、answer(求助纠错)、stance(立场)、feelings(问内心)"
             current_line = (
                 f"\n{who}：{text}\n"
                 if who != owner_label()
@@ -2349,25 +2356,28 @@ class XiaopMemory(Star):
                     + (turn_basis.GUIDE if understanding_state is not None else "")
                     + "understanding简述本句，核对说话人、指代、否定、比较和纠正，时间数量统一单位验算。未见不等于没说过。"
                     "仅本人明确问你内心时feelings_asked=true、feelings_question摘原话，意见、引述、假设等不算。"
+                    + (inner_world.mood(voice_mood) if route and route.get("_choice") and not voice_context else "")
                     + closing_instruction
                     + voice_choice.instruction(voice_context, voice_mood)
                     + (routing.PROMPT if route and route["prefs"]["tools"] else "")
                     + "按语义选材。recall_origin回忆群聊填group，否则any。"
-                    "recall_query≤160字：查具体旧事、偏好、关系、约定，补全对象日期和近义词，分清计划、进展和纠正，不猜答案。现场够用填空串；亲昵询问个人事实也查。"
-                    "material_focus数组按需选memory(旧事偏好)、self(自身活动)、daynote(近日日记)、profile(人物)、commitment(约定)、affect(自己的情绪来源)，默认[]。"
+                    '必填"recall_query":""和"material_focus":[]，现场够用保持空。旧事、偏好、关系、约定填检索词≤160字，补全对象日期，区分计划与更正，不猜答案。亲昵询问个人事实也查。'
+                    "material_focus选memory(旧事偏好)、self(自身活动)、daynote(日记)、profile(人物)、commitment(约定)、affect(自身情绪来源)。"
                     "选self补activity_period(today/yesterday/recent)、activity_topic(具体主题或空串)，分清想做和做过。"
-                    "exchange选settled(应答玩笑亲近)、sharing(分享倾诉)、open(提问求助选择)、repair(纠错)、task(操作计算技术)。提及不等于要求。"
+                    "必填exchange：settled(应答亲近)、sharing(分享倾诉)、open(提问选择)、repair(纠错)、task(操作计算)。提及≠要求。"
                     "answered是否确实回答前问或邀约（含反问、感受），默认false。"
-                    "expression_context选casual(闲聊)、praise(夸你)、support(想被倾听)、other(问事或求助)，求助优先。"
+                    "expression_context选casual(闲聊)、praise(夸你)、support(倾诉)、other(问事求助优先)。"
                     "expression_reference只选教学类别或空串，不当事实："
                     + reference_catalog + "。"
-                    + ("再填relevance(0-1)、desirability(-1到1)、certainty(0-1)、"
-                    "agency(self/other/circumstance)、controllable(0-1)、novelty(0-1)、"
-                    "norm_violation(0-1)、relationship_impact(-1到1)、appraisal(≤80字，只写对自己的意义，不改事实)。"
-                    "relevance=0表示纯事务、没有情绪触发。"
+                    + ("再填relevance、desirability(-1到1)、certainty、"
+                    "agency(self/other/circumstance)、controllable、novelty、"
+                    "norm_violation、relationship_impact(-1到1)、其余数值0到1、appraisal(简述对自己的意义，不改事实)。"
+                    "纯事务relevance=0。"
                     "不给对方打分。"
                     "不要输出其他文字。" if active else "只写本轮理解与选材结果，不替角色作答，不评估情绪。")
                 )
+                + inner_world.guide(route)
+                + ("仅返回上述字段，JSON写完即停。" if route and route.get("_choice") else "")
                 + "\n\n【本轮最新原话】只理解这一条，JSON从anchor开始："
                 + current_line
             )
@@ -2390,6 +2400,9 @@ class XiaopMemory(Star):
                 contexts=[],
                 system_prompt="只评估情绪，输出 JSON。" if emotion_only else ("理解当前交流和所需事实，再评估对自己的情绪影响。只输出判断JSON。" if active else "理解当前交流与所需事实，只输出紧凑JSON，不生成回复。"),
             )
+            if not emotion_only and route and not route.get("sealed"):
+                from .judge_usage import _usage_counts
+                route["judge_tokens"] = _usage_counts(resp)
             raw = str(getattr(resp, "completion_text", "") or "")
             match = re.search(r"\{.*\}", raw, re.S)
             if not match:
@@ -2420,9 +2433,6 @@ class XiaopMemory(Star):
                 route = None
             if not isinstance(data, dict):
                 return ""
-            if route and not route.get("sealed"):
-                from .judge_usage import _usage_counts
-                route["judge_tokens"] = _usage_counts(resp)
             if understanding_state is not None:
                 grounding = turn_basis.ground(
                     data, text, understanding_state.get("_recent"), understanding_state.get("last_action")
@@ -2433,12 +2443,17 @@ class XiaopMemory(Star):
                     return ""
                 if not route or not route.get("sealed"):
                     understanding_state["evidence"] = grounding
+            if understanding_state is not None and grounding.get("retrieval_only"):
+                # No verified antecedent. Keep only a read-only search for the current text.
+                data = dict(understanding=text[:200], recall_query=text[:160], material_focus=["memory"],
+                            tools=[], exchange="open", relevance=0)
             if route:
                 if route.get("sealed"):
                     understanding_state = None
                     voice_context = None
                 else:
                     routing.accept(route, data, digest)
+                    inner_world.decide(understanding_state, data)
                     if route["private"] and voice_context:
                         focus = data.get("delivery_focus")
                         if isinstance(focus, str):
@@ -4393,6 +4408,7 @@ class XiaopMemory(Star):
             _receipts["event"] = None
 
         async def generate(row, result):
+            _receipts.pop("inner", None)
             # 领走刚才**看过的那一条**机会；没看过就不领，避免把无关愿望结算掉。
             _peeked = _receipts.get("event")
             if _peeked:
@@ -4554,8 +4570,20 @@ class XiaopMemory(Star):
                     import energy
 
                     prompt += "\n" + energy.hint_text()
-                resp = await provider.text_chat(
-                    prompt=prompt,
+                if not _motive and not row.get("owner_sleep_overdue") and not action_block:
+                    try:
+                        from . import inner_world
+                        note = await asyncio.to_thread(
+                            inner_world.background, str(self.config.get("owner_id") or _owner_id()), time.time(),
+                            umo=row.get("umo"), off=config.get("_novira_off", ()))
+                        if note:
+                            _receipts["inner"] = note
+                            prompt += "\n" + note["text"]
+                    except Exception as exc:
+                        logger.warning("Private background unavailable: %s", type(exc).__name__)
+                from .judge_usage import measured_chat
+                resp = await measured_chat(
+                    provider, "主动联系", prompt=prompt,
                     contexts=[],
                     system_prompt=prompt_profile.trim_persona(
                         persona, profile["persona"]
@@ -4568,8 +4596,8 @@ class XiaopMemory(Star):
                 if text and recent_lines and _too_similar(text, recent_lines):
                     logger.info("[novira] 主动那句跟最近太像，重说一次")
                     try:
-                        resp2 = await provider.text_chat(
-                            prompt=prompt
+                        resp2 = await measured_chat(
+                            provider, "主动联系", prompt=prompt
                             + "\n刚才那句跟前面说过的太像了，换个完全不同的由头："
                             "别再用同样的身体部位、同样的物件、同样的句式。\n",
                             contexts=[],
@@ -4624,6 +4652,17 @@ class XiaopMemory(Star):
                     # 复查本身出错时同样不放行。
                     _receipt("failed_unknown", "recheck_error")
                     return False
+            note = _receipts.get("inner")
+            if note:
+                try:
+                    from . import inner_world
+                    current = await asyncio.to_thread(
+                        inner_world.background, str(self.config.get("owner_id") or _owner_id()), time.time(),
+                        umo=umo, off=_co.disabled(_sharing.resolve(self)))
+                    if current != note:
+                        return False
+                except Exception:
+                    return False
             _receipt("send_started", "adapter_call")
             try:
                 ok = bool(
@@ -4645,6 +4684,11 @@ class XiaopMemory(Star):
                 "adapter_accepted" if ok else "failed_unknown",
                 "adapter_ok" if ok else "adapter_rejected",
             )
+            if ok and note:
+                try:
+                    await asyncio.to_thread(inner_world.used, note, time.time())
+                except Exception as exc:
+                    logger.warning("Private context receipt unavailable: %s", type(exc).__name__)
             # 只有真的发出去了才登记等待；发失败不该产生一条"她在等回复"
             if ok:
                 try:
@@ -8177,6 +8221,17 @@ class XiaopMemory(Star):
                             )
                 except Exception as exc:
                     logger.warning("Understanding preferences unavailable: %s", type(exc).__name__)
+            if _route and is_owner_private:
+                from . import inner_world
+                try:
+                    await asyncio.to_thread(
+                        inner_world.prepare, _route, getattr(event, "_novira_action_scope", ""),
+                        set(off) | (set() if _co.learning(selected) else {"learning"})
+                        | (set() if _co.extracting(selected) else {"record"}),
+                        str(getattr(event.message_obj, "message_id", "") or "")
+                    )
+                except Exception as exc:
+                    logger.warning("Private choice context unavailable: %s", type(exc).__name__)
             _understanding_task = None
             if assess:
                 try:
@@ -9157,6 +9212,9 @@ class XiaopMemory(Star):
                     captured_content = "（本轮请求的绘图已实际发送）"
                 elif (_media_state.get("receipts") or {}).get("image"):
                     captured_content = "（本轮图片已实际发送）"
+            if _route and _route.get("_channel") and not result.get("fallback") and len(sent_parts) == len(result["bubbles"]):
+                spoken = getattr(event, "_nebula_voice_delivery_text", "") if _media_state["receipts"].get("voice") else ""
+                _route["_spoken"] = "\n".join(dict.fromkeys(x for x in (spoken, result["text"]) if x))
             if not sent_parts and not result.get("image") and not captured_content:
                 event.stop_event()
                 return
@@ -9165,6 +9223,8 @@ class XiaopMemory(Star):
             try:
                 captured = type("_Resp", (), {"completion_text": captured_content})()
                 captured._novira_local = True
+                if _route and _route.get("_feedback") and _route.get("_spoken") and not _route.get("fallback"):
+                    captured._novira_correction = _route["_feedback"]
                 await self.capture_turn(event, captured)
                 # 群里他说的话也进抽取（只筛他本人的，不会把别人算成他）
                 if not event.is_private_chat():

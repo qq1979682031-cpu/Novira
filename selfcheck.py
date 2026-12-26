@@ -722,13 +722,22 @@ def check_understanding():
           and not route.needs_plan(dict(r, exchange="open"))
           and snapshot({}, {"delivery": "voice"}) == {"voice": "idle"}
           and snapshot({"receipts": {"voice": True}}) == {"voice": "accepted"})
+    import inner_world
+    trial = dict(sha=sig, prefs=route.DEFAULT, private=True, mode="fallback", _choice=True, _channel="trial", _learn=False)
+    state = dict(route=trial, meaning="测试", evidence=ground({"anchor": text, "relation": "new"}, text, []))
+    route.accept(trial,dict(understanding="测试",tools=[]),sig)
+    inner_world.decide(state,dict(need="空间",move="留白",wish="私密样本",hold=True))
+    route.settle(state,text)
+    ok = (ok and trial.get("_hold") == "私密样本" and bool(inner_world.hint(state)) and "私密样本" not in inner_world.hint(state)
+          and not inner_world.enabled(trial, {"interaction"})
+          and not inner_world.enabled(dict(trial,private=False), set()))
     import coordination
     coordinated = (coordination.conflict("asleep", False, 0) == "asleep"
                    and coordination.conflict("clear", True, 0) == "dialogue"
                    and coordination.conflict("clear", False, 10, 9) == "incoming"
                    and not coordination.conflict("disabled", False, 0))
     return dict(name=name, state="ok" if ok and coordinated else "bad",
-                detail=("原话核对、规划、工具权限、语音回执和行为协调检查通过" if ok and coordinated
+                detail=("原话核对、内在世界边界、规划、工具权限、语音回执和行为协调检查通过" if ok and coordinated
                         else "行为协调测试未通过" if ok else "工具调度测试未通过"),
                 hint="" if ok and coordinated else "请核对插件版本及文件是否完整。")
 

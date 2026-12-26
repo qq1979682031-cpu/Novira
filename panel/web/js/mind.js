@@ -175,6 +175,30 @@
       item('备选工具',describe(r.available)),item('调用记录',describe(r.calls)));
     if(r.delivery)actions.append(item('表达选择',[label(r.delivery),r.delivery_focus].filter(Boolean).join(' · ')));
     if(transport(r))actions.append(item('执行结果',transport(r)));
+    if(r.choice)actions.append(item('本轮取舍',r.choice.need+' · '+r.choice.move));
+    for(const [id,phase] of r.inner_events||[]){
+      const detail=el('details','mi-plan'),head=el('summary'),body=el('div','mi-plan-body');
+      const scope=data.scope;
+      head.append(el('span','mi-plan-label','私聊核对'),el('span','mi-plan-title',phase+' · '+id.slice(0,6)),el('span','mi-plan-caret','⌄'));
+      detail.append(head,body);actions.append(detail);
+      detail.ontoggle=async()=>{
+        body.replaceChildren();
+        if(!detail.open)return;
+        body.append(el('p','mi-mini','正在核对…'));
+        try{
+          const res=await fetch('/api/mind/inner?'+new URLSearchParams({scope,ident:id}),{cache:'no-store'});
+          if(!res.ok)throw Error();
+          const {item:x}=await res.json();
+          if(!detail.open||!detail.isConnected||scope!==data.scope)return;
+          body.replaceChildren();
+          if(!x){body.append(el('p','mi-mini','记录已清除、淡忘或角色已切换。'));return;}
+          body.append(item('记录时间',when(x)),item('当前状态',x.status),item('原话片段',x.source));
+          if(x.prior)body.append(item('关联前文',x.prior));
+          body.append(item('当时回应',x.sent||'未回复'),item('意愿或新看法',x.wish));
+          body.append(el('p','mi-mini','待核内容尚未确认。已参考仅代表提供了材料，不能证明说过或做过。'));
+        }catch{body.textContent='核对失败，重新展开可重试。';}
+      };
+    }
     if(r.plan_status)actions.append(item('决策规划',label(r.plan_status)));
     if(r.plan?.chosen)actions.append(item('规划结论',r.plan.chosen));
     for(const [op,ok] of r.results||[])actions.append(item('图像操作 · '+label(op),ok?'成功':'未完成'));
@@ -202,18 +226,20 @@
       ['card','优先使用判定卡','理解时参考精简人设。卡片缺失或与人设不符时，自动读完整人设。'],
       ['recall','按需取回记忆','本人私聊中，现场足够时跳过普通记忆检索。已确认的要求、常驻资料和到期约定保留。'],
       ['tools','按需提供工具','根据这轮需要挑选已启用的工具。关闭后沿用原工具名单，仍遵守让位和权限设置。'],
-      ['record','保存理解记录','仅本机保存最近 80 轮理解和 120 条行为记录。理解包含私聊片段和摘要，行为只记时间、类型与结果。关闭时清空两类记录。']
+      ['inner','内在世界','本人私聊中结合彼此意愿决定如何回应。开启记录后，可保留少量心事，供后续理解、主动联系和日记参考。关闭时清空心事。'],
+      ['record','保存理解记录','本机保存最近 80 轮理解、120 条行为和最多 32 条心事与回看，包含私聊片段。关闭时一并清空。']
     ]){
       const row=el('label','mi-setting'),text=el('div'),check=el('input');
       check.type='checkbox';check.checked=data.preferences[key];check.setAttribute('role','switch');check.setAttribute('aria-label',name);
       check.onchange=()=>{
-        if(key==='record'&&!check.checked&&!confirm('暂停记录并清空当前角色的理解和行为记录？聊天和记忆会保留。')){check.checked=true;return;}
+        if(key==='inner'&&!check.checked&&!confirm('关闭内在世界并清空当前角色的心事和回看？已有日记、对话与理解记录会保留。')){check.checked=true;return;}
+        if(key==='record'&&!check.checked&&!confirm('暂停记录并清空当前角色的理解、行为记录与心事？聊天和记忆会保留。')){check.checked=true;return;}
         update({changes:{[key]:check.checked}});
       };
       text.append(el('b','',name),el('p','',tip));row.append(text,check);panel.append(row);
     }
     const clear=el('button','','清空理解记录');
-    clear.onclick=()=>{if(confirm('只清空当前角色的理解和行为记录？聊天和记忆会保留。'))update({clear:true});};
+    clear.onclick=()=>{if(confirm('只清空当前角色的理解、行为记录与心事？聊天和记忆会保留。'))update({clear:true});};
     panel.append(clear);return panel;
   }
   const activity=page==='state'||page==='actions';
@@ -292,7 +318,7 @@
       const response=await fetch(activity?'/api/mind/activity':'/api/mind',{cache:'no-store',signal:request.signal});
       if(!response.ok)throw Error();
       const body=await response.json();if(ticket!==seq)return;
-      if(auto&&!info.textContent&&!activity&&data?.scope===body.scope&&data?.turns[0]?.id===body.turns[0]?.id&&data.preferences.record===body.preferences.record)return;
+      if(auto&&!info.textContent&&!activity&&data?.scope===body.scope&&data?.turns[0]?.id===body.turns[0]?.id&&JSON.stringify(data.preferences)===JSON.stringify(body.preferences))return;
       data=body;render();info.textContent='';
       return true;
     }catch{

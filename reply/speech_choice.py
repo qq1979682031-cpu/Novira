@@ -179,6 +179,8 @@ def request_for(
         guidance += "对方已经回答了你。顺着这个回答，说你自己想要的、想做的或自然的反应。对方以往怎样、将来怎样，未知就留白。"
     if no_recalled_history and retrieval.get("query"):
         guidance += "本轮没有补充旧对话或记忆。初步理解、对方的提问和你的心情都不能证明你记得。缺失的细节直接说记不清，到这里就够了，不猜当时情景或忘记的原因。自己的新主意就当场提，眼前能答就直接答。"
+    if (state.get("route") or {}).get("choice"):
+        guidance += "不编旧心事或经历，不把未说当说过。"
     delivery = INSTRUCTION + ("\n" + guidance if guidance else "")
     system_parts = [
         message["content"]

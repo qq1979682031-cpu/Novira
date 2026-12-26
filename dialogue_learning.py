@@ -100,6 +100,9 @@ class DialogueLearner:
             return None
         text = "\n".join(str(t.get("user") or "") for t in turns)
         signals = []
+        if any(isinstance(t.get("observed_correction"), str) and t["observed_correction"]
+               and t["observed_correction"] in str(t.get("user") or "") for t in turns):
+            signals.append("grounded_correction")
         if any(
             x in text
             for x in ("端着", "人机", "说话", "语气", "口吻", "回应", "接话", "聊天")
@@ -356,6 +359,7 @@ class DialogueLearner:
                 "先判断decision=learn/skip/uncertain，并说明reason。普通招呼、泛泛夸奖、临时操作和无新信息重复应skip。"
                 "response_style记录一般回复风格，response_correction记录对既有回复的纠正（例如别端着、被夸后别客套）；两者的原始抱怨和自我检讨不作为日常谈话素材。可以给response_adjustment:{action:respond_to_content/accept_praise/listen_before_advice}，仅限来源明确支持的低风险表达选择；不支持就省略。程序会按来源和实际场景限流，不能改人格、事实或工具权限。"
                 "interaction记录有来源和范围的一般互动理解，例如你累时先陪伴再决定是否给方案；不能把回复纠正换成interaction绕过分流。"
+                "observed_correction仅提示核对，事实更正、执行故障、拦截及临时安排不等于风格反馈，不推成长期偏好。"
                 "按来源所表达的含义区分，不靠谢谢、累等单个关键词定类型；无法区分就uncertain，不强编高置信。"
                 "明确风格反馈要理解为什么、什么场景适用、什么不适用；不能只存你要求。"
                 "例如不端着不是禁止清楚说明技术，不应机械地每句撒娇；黑话要分人物/场景/玩笑语气，不能变成全局禁词或固定任务。"

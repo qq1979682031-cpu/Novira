@@ -297,6 +297,47 @@ class Modules(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(app._session_window.turns("other", 5))
             app.history.save.assert_not_called()
 
+    async def test_inner_private_handler(self):
+        from reply import config
+        from test_novira import understanding_route as routing, inner_world
+        app=self.app
+        app.config=options("compose","interaction","memory","record","history","understanding","learning")
+        app.history=history.History(Path(sandbox.name)/"inner-handler.json")
+        app.capture_turn=AsyncMock()
+        calls=[]
+        def decide(text,*args,**kwargs):
+            st=kwargs["understanding_state"]
+            r=st["route"]
+            calls.append(r)
+            data=dict(understanding="休息",need="空间",move="留白",tools=[])
+            if len(calls)==1:
+                data.update(wish="一起玩",hold=True)
+            else:
+                data.update(said1=False)
+            st.update(evidence=dict(anchor=text,relation="new"),
+                      expression=dict(text_sha=r["sha"],exchange="settled"),
+                      closing=dict(text_sha=r["sha"],action="reply",reason="test"))
+            routing.accept(r,data,r["sha"])
+            inner_world.decide(st,data)
+            return asyncio.create_task(asyncio.sleep(0,result="休息"))
+        app._schedule_affect=Mock(side_effect=decide)
+        answers=[dict(text=t,bubbles=[dict(text=t,delay=.001)],attempts=1,fallback=False)
+                 for t in ("好呀，晚安","早")]
+        with patch.object(routing,"database",return_value=Path(sandbox.name)/"handler.db"), \
+             patch.object(config,"load_config",return_value={"reply_enabled":True}), \
+             patch.object(pipeline,"reply",new=AsyncMock(side_effect=answers)):
+            await app._reply_turn(message("h1","我先睡了"))
+            await app._reply_turn(message("h2","早上好"))
+            self.assertEqual(len(calls),2)
+            self.assertEqual(calls[0]["_spoken"],"好呀，晚安")
+            self.assertEqual(calls[1]["_seen"]["1"][5],"一起玩")
+            result=routing.overview(calls[0]["key"])["turns"][0]
+            ident, action=result["inner_events"][0]
+            self.assertEqual(action,"保留")
+            self.assertEqual(inner_world.inspect_note(calls[0]["key"],ident)["status"],"惦记")
+            self.assertIsNone(inner_world.inspect_note("other",ident))
+            self.assertEqual(app.context.send_message.await_count,2)
+
     async def test_two_private_turns_voice_failure_then_question(self):
         from reply import config
         from test_novira import understanding_route as routing

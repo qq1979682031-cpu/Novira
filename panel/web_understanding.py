@@ -48,6 +48,13 @@ def register(app) -> None:
     def mind_page():
         return FileResponse(str(PAGE.with_name("mind.html")), headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/mind/inner")
+    def inner_diagnostic(scope: str, ident: str):
+        import inner_world
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"item": inner_world.inspect_note(scope, ident)},
+                            headers={"Cache-Control":"private, no-store"})
+
     @app.get("/api/mind")
     def mind_overview():
         from fastapi.responses import JSONResponse
