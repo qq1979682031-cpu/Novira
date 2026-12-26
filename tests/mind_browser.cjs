@@ -11,6 +11,9 @@ async function exercise(browser,embedded){
   page.setDefaultTimeout(4500);
   const errors=[];
   const turns=['第一条','第二条'].map((text,id)=>({id:String(id),private:true,text,at:100+id,results:[],receipts:[]}));
+  Object.assign(turns[0],{evidence:{relation:'follow',anchor:'第二个',prior:'海边还是山里',role:'assistant'},
+    delivery:'voice',delivery_focus:'亲口回应',delivery_states:{voice:'failed'},plan_status:'ready',
+    plan_tokens:{prompt_tokens:410,completion_tokens:65}});
   const prefs={record:true,recall:true,card:true,tools:true};
   let unavailable=false, requests=0;
   page.on('pageerror',e=>errors.push(e.message));
@@ -52,6 +55,11 @@ async function exercise(browser,embedded){
     if(i)await f.locator('.nv-tab').nth(i).click();
     await f.waitForURL(url=>url.pathname===tabs[i]);
     await f.locator(content[i]).first().waitFor();
+    if(i===0){
+      assert.match(await f.locator('.mi-basis').innerText(),/海边还是山里/);
+      assert.match(await f.locator('.mi-reading').innerText(),/语音 · 未成功/);
+    }
+    if(i===5)assert.match(await f.locator('#mi-content').innerText(),/输入 410 · 输出 65/);
     if(i===3)assert.equal(await f.locator('#profile').inputValue(),'测试卡');
     else{
       assert.equal(await f.locator('#mi-content').getAttribute('aria-busy'),'false');

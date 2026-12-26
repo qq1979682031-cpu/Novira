@@ -1211,7 +1211,7 @@ class Replays(unittest.IsolatedAsyncioTestCase):
 
         async def chat(**kw):
             calls.append(kw["prompt"])
-            data = dict(understanding="朋友刚回来", delivery_focus="和朋友打招呼",
+            data = dict(anchor="回来了", relation="new", understanding="朋友刚回来", delivery_focus="和朋友打招呼",
                         delivery="text", voice_pref="keep", tools=[], exchange="settled")
             usage = dict(prompt_tokens=500, completion_tokens=60, total_tokens=560)
             return Obj(completion_text=json.dumps(data), raw_completion={"usage": usage})
@@ -1533,6 +1533,76 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         u.settle(state, "昨天" if stale else "今天")
         return r
 
+    def test_current_quote_and_scoped_continuation(self):
+        from test_novira.turn_understanding import ground
+
+        history = [dict(role="assistant", text="坐车还是步行？")]
+        action = dict(anchor="发出了吗", relation="follow", prior="语音：未成功")
+        self.assertEqual(ground(action, "发出了吗", history, "语音：未成功")["role"], "action")
+        self.assertIsNone(ground(action, "发出了吗", history, "语音：已发出"))
+        self.assertIsNone(ground(dict(anchor="坐车"), "到啦", history))
+        self.assertIsNone(ground(dict(anchor="第二个", relation="follow", prior="喝茶"), "第二个", history))
+        self.assertEqual(ground(dict(anchor="第二个", relation="follow", prior="还是步行"),
+                                "第二个", history)["role"], "assistant")
+        self.assertNotIn("prior", ground(dict(anchor="到啦", relation="new", prior="坐车"), "到啦", history))
+        self.assertEqual(ground(dict(delivery="request", request_quote="念给我听"), "念给我听",
+                                history)["anchor"], "念给我听")
+        self.assertIsNone(ground(dict(delivery="request", request_quote="念给我听"), "坐车", history))
+
+    def test_planning_gate_and_voice_alignment(self):
+        u = self.route
+        r = self.turn(["voice", "web"])
+        u.align_voice(r, "voice", True)
+        self.assertEqual(r["selected"], ["web"])
+        self.assertEqual(r["delivery"], "voice")
+        self.assertTrue(u.pending_request(r, {"voice_requested": True}))
+        self.assertFalse(u.pending_request(r, {}))
+        self.assertFalse(u.needs_plan(dict(r, exchange="open")))
+        self.assertFalse(u.needs_plan(dict(r, plan_requested=True)))
+        self.assertTrue(u.needs_plan(dict(r, exchange="task", plan_requested=True)))
+        self.assertFalse(u.needs_plan(dict(r, exchange="task", private=False, plan_requested=True)))
+        u.align_voice(r, "voice", False)
+        self.assertEqual(r["delivery"], "text")
+        self.assertEqual(u.choose(dict(unverified=True), ("speak_aloud", "save_image"), {}, "auto"), ())
+
+    async def test_plan_uses_one_metered_request(self):
+        from test_novira import judge_usage, turn_understanding
+        from test_novira.reply import decision_plan
+        from unittest.mock import AsyncMock
+        route = self.turn([])
+        state = dict(route=route, meaning="核对预算", facts=["已核对"])
+        usage = dict(prompt_tokens=300, completion_tokens=80, total_tokens=380)
+        chat = AsyncMock(return_value=Obj(completion_text='{"chosen":"方案二","options":[{"choice":"二","fits":true,"check":"剩余八元"}]}', usage=usage))
+        with patch.object(judge_usage, "LOG", self.route.database().with_suffix(".jsonl")):
+            await decision_plan.attach(Obj(text_chat=chat), "哪个能去", state, [dict(text="前一个话题")])
+            self.assertNotIn("前一个话题", chat.call_args.kwargs["prompt"])
+            self.assertEqual(judge_usage.today()["known_tokens"], 380)
+            self.assertEqual(route["plan_tokens"], usage)
+            self.assertNotIn("plan_estimate", route)
+            self.assertEqual(route["plan_status"], "ready")
+            self.assertIn("剩余八元", turn_understanding.render(state))
+            self.assertEqual(chat.await_count, 1)
+            for reply in ("无法解析", '{"needs_plan":false}'):
+                trial = dict(route={}, facts=[])
+                chat.return_value = Obj(completion_text=reply)
+                await decision_plan.attach(Obj(text_chat=chat), "哪个能去", trial, [])
+                self.assertNotIn("plan", trial)
+                self.assertGreater(trial["route"]["plan_estimate"], 0)
+            self.assertEqual(judge_usage.today()["estimated_calls"], 2)
+
+    def test_status_only_immediate_private_reply(self):
+        from test_novira.reply import action_status as status
+        last = dict(role="assistant", action_scope="s", action_status={"voice":"failed"}, session_kind="private")
+        self.assertIn("未成功", status.previous([last], "s", set()))
+        self.assertFalse(status.previous([last], "other", set()))
+        self.assertFalse(status.previous([last], "s", {"voice"}))
+        self.assertFalse(status.previous([last,dict(role="user")], "s", set()))
+        self.assertFalse(status.previous([dict(last, session_kind="group")], "s", set()))
+        media = {}
+        self.assertEqual(status.explain(["voice"], media), "这次没发语音。")
+        self.assertEqual(status.snapshot(media), {"voice":"idle"})
+        self.assertEqual(status.snapshot(dict(receipts={"draw":True})), {"draw":"accepted"})
+
     def test_ordinary_turn_and_real_recall(self):
         self.assertTrue(self.turn([])["skip"])
         self.assertFalse(self.turn([], query="影院")["skip"])
@@ -1687,7 +1757,7 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
     def test_local_privacy_and_epoch(self):
         u = self.route
         r = self.turn([], private=False)
-        state = dict(route=r, meaning="秘密", retrieval=dict(query="秘密"))
+        state = dict(route=r, meaning="秘密", evidence={"anchor":"秘密"}, retrieval=dict(query="秘密"))
         u.persist(state, {})
         rec = u.overview(r["key"])["turns"][0]
         self.assertFalse(rec["text"])

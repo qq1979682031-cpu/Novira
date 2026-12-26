@@ -630,7 +630,7 @@ async def prepare(
                 "ref": str(path),
                 "origin": "generated",
                 "media_kind": "drawing",
-                "caption": "你实际生成并已发送的最近绘图",
+                "caption": "最近生成且发送接口已接受的绘图",
                 "message_id": key,
             }
             item["image_id"] = image_pool.image_id(str(event.unified_msg_origin), item)
@@ -806,11 +806,12 @@ def refresh_drawing(event):
                 attempted = con.execute(
                     "SELECT 1 FROM jobs WHERE request_key=?", (request_key,)
                 ).fetchone()
-                state["draw_attempted"] = bool(attempted)
+                state["draw_attempted"] = bool(attempted or state.get("draw_attempted"))
         path, key = plugin.service.last_generated(
             "qq:" + str(event.get_sender_id()) + ":"
         )
         if mid and str(key) == request_key and Path(path).is_file():
+            # The external studio returns only adapter-accepted jobs here.
             state.setdefault("receipts", {})["draw"] = True
             state["receipts"]["image"] = True
             return True

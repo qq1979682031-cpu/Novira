@@ -23,12 +23,9 @@ GROUPS = {
     "voice": ("speak_aloud",),
 }
 PROMPT = (
-    "本人是否要求翻私聊记录、找原话或出示原文证据？单填archive_request布尔值。"
-    "只问事实、名称、偏好或群里聊过的事填false，相关记忆和片段另由系统自动查。"
-    "另填tools字符串数组，只选本轮真正想用的额外能力，可多选，不执行。仅接话、回忆、调整偏好、定时提醒填[]。"
-    '可选名称为"web"联网、"cross_chat"跨会话发消息（私聊转指定群或群里转私聊）、'
-    '"busy"标记忙、"voice"发语音、"draw"绘图、"meme"发表情或重发、"save"收藏或查图片、'
-    '"persona"经本人同意编辑人设卡原文。区分前文未完请求与转述、假设、取消。'
+    "archive_request仅本人要翻私聊原文或证据填true，普通回忆另查。tools数组按需选本轮能力，默认[]，"
+    "web联网、cross_chat跨会话转达、busy标忙、voice未定形式时语音、draw绘图、meme发表情或重发、save收藏或查图、persona本人同意修改人设。"
+    "区分未完请求和转述、假设、取消。"
 )
 
 
@@ -134,6 +131,13 @@ def accept(route, data, digest):
             selected.append("history")
         route["selected"] = selected
     route["valid"] = True
+    route["plan_requested"] = data.get("needs_plan") is True
+
+
+def needs_plan(route):
+    return bool(route and route.get("private") and route.get("sealed")
+                and route.get("plan_requested") and route.get("valid")
+                and route.get("exchange") in ("open", "task", "repair"))
 
 
 def settle(state, text):
@@ -144,18 +148,22 @@ def settle(state, text):
     r["sealed"] = True
     if r["sha"] != signature(text) or not state.get("meaning") or not r.get("valid"):
         r.pop("selected", None)
+        r.pop("plan_requested", None)
         return
     r["mode"] = "selected" if r["prefs"]["tools"] and "selected" in r else (
         "fallback" if r["prefs"]["tools"] else "standard")
     q = state.get("retrieval") or {}
     e = state.get("expression") or {}
+    if r["private"] and e.get("text_sha") == r["sha"] and e.get("exchange") in (
+        "settled", "sharing", "open", "repair", "task"
+    ):
+        r["exchange"] = e["exchange"]
     if not r["private"] or not (q.get("text_sha") == e.get("text_sha") == r["sha"]
             and q.get("focus_complete") is True and isinstance(q.get("focus"), list)
             and isinstance(q.get("query"), str) and len(q["query"]) <= 160
             and e.get("exchange") in ("settled", "sharing", "open", "repair", "task")):
         return
     r["focus"] = q["focus"]
-    r["exchange"] = e["exchange"]
     if not r["prefs"]["recall"]:
         return
     # An empty but validated request is different from a missing decision.
@@ -163,7 +171,25 @@ def settle(state, text):
                      or "history" in r.get("selected", []))
 
 
+def pending_request(route, state):
+    """An explicit current task takes precedence over an inferred closing."""
+    return bool((route or {}).get("exchange") in ("task", "open", "repair")
+                or state.get("voice_requested") is True)
+
+
+def align_voice(route, mode, enabled):
+    """A direct recording needs no second tool. Keep the original preference separate."""
+    if not route:
+        return
+    route["delivery"] = mode if enabled else "text"
+    if "selected" in route and (not enabled or mode != "auto"):
+        route["selected"] = [k for k in route["selected"] if k != "voice"]
+
+
 def choose(r, keep, media, voice):
+    if r and r.get("unverified"):
+        # No speculative side effects based on a mismatched turn.
+        return tuple(n for n in keep if n in GROUPS["web"] + GROUPS["history"])
     if not r or r.get("mode") != "selected":
         return keep
     selected = set(r["selected"])
@@ -251,8 +277,18 @@ def persist(state, media):
         "focus", "retrieved", "hits", "materials", "available", "calls", "schema", "archive",
         "delivery", "sent", "tokens", "judge_tokens", "timed_out", "fallback", "room", "plan"
     ) if k in r}
+    if __package__:
+        from .reply.action_status import snapshot
+    else:
+        from reply.action_status import snapshot
+    row["delivery_states"] = snapshot(media, r)
     row["id"] = signature([r["at"], r["sha"]])
     if r["private"]:
+        for k in ("delivery_focus", "plan_status", "plan_tokens", "plan_estimate", "unverified"):
+            if k in r:
+                row[k] = r[k]
+        if state.get("evidence"):
+            row["evidence"] = state["evidence"]
         row["facts"] = [k for k in ("sleep", "busy") if (state.get("sources") or {}).get(k)]
         if state.get("energy"):
             row["facts"].append("energy")

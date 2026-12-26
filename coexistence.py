@@ -370,6 +370,7 @@ async def prepare(plugin, event, req, owner, selected=None):
                 sleep_enabled=show_sleep, busy_enabled=uses(cfg, "proactive")
             )
             facts["_disabled"] = tuple(disabled(cfg))
+            facts["_recent"] = recent[-10:]
             state["facts"] = facts if understand else {}
             task = None
             if plugin._claim_understanding(event, "coexistence"):

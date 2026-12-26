@@ -22,6 +22,8 @@
     image:'图片', send_existing:'发送原图', check:'检查图片', preference:'收藏偏好',
     selected:'按需选择', standard:'常规工具',fallback:'沿用常规流程',auto:'自由选择', text:'文字',quiet:'安静收尾',
     sent:'已发送',unconfirmed:'未确认送达', interrupted:'回复中断', card:'判定卡', full:'完整人设', none:'未提供',
+    file:'保存',idle:'未执行', failed:'未成功',unknown:'结果未知',accepted:'发送接口已接受',saved:'已保存',
+    unspecified:'本轮原话',new:'独立表达',follow:'承接前文',correct:'纠正',ready:'已采用',declined:'无需规划',timeout:'超时',long:'保留完整原话，由正文处理',
     skipped:'跳过',searched:'未选入片段',included:'带入片段'
   };
   const label = s => names[s] || s || '—';
@@ -70,6 +72,9 @@
   function summary(r){
     return r?.private ? r.text || '未记录原话' : (r.room==='private'?'其他私聊':'群聊')+' · 仅保留调用概况';
   }
+  function transport(r) {
+    return Object.entries(r.delivery_states||{}).map(([k,v])=>label(k)+' · '+label(v)).join('，');
+  }
   function details(r) {
     const card=box('');
     card.classList.add('mi-reading');
@@ -81,6 +86,13 @@
     card.append(el('div','mi-eyebrow',when(r)+'   ·   '+label(r.status)),el('h2','',summary(r)));
     if(r.meaning)card.append(el('p','mi-meaning',r.meaning));
     else card.append(el('p','',r.private?'这轮没有可用的理解摘要。':'这段会话只保留调度概况。'));
+    if(r.private && r.evidence?.anchor){
+      const e=r.evidence, basis=el('div','mi-basis');
+      basis.append(el('b','',label(e.relation)),el('span','','「'+e.anchor+'」'));
+      if(e.prior)basis.append(el('small','',(e.role==='action'?'操作记录':e.role==='assistant'?'角色前文':'对方前文')+' · '+e.prior));
+      card.append(basis);
+    }
+    if(r.unverified)card.append(el('p','mi-mini','引用与原话未能核对，本轮未采用这份判断。'));
     if(r.plan?.chosen){
       const plan=el('details','mi-plan');
       const head=el('summary');
@@ -93,6 +105,7 @@
       if(r.plan.goal)body.append(item('目标',r.plan.goal));
       if(r.plan.constraints?.length)body.append(item('条件',r.plan.constraints.join('；')));
       if(r.plan.options?.length)body.append(item('候选',r.plan.options.map(o=>o.choice+(o.fits?' ✓':' ✗')).join('；')));
+      for(const o of r.plan.options||[])if(o.check)body.append(item(o.choice,o.check));
       body.append(item('结论',r.plan.chosen));
       if(r.plan.caveat)body.append(item('取舍',r.plan.caveat));
       plan.append(head,body);
@@ -104,7 +117,9 @@
     if(r.exchange)card.append(item('交流情境',label(r.exchange)));
     if(r.query)card.append(item('回忆线索',r.query));
     if(r.retrieved!=null)card.append(item('记忆检索',r.retrieved?'候选 '+r.hits+' 条':'本轮未检索'));
-    if(r.delivery)card.append(item('表达选择',label(r.delivery)));
+    if(r.delivery)card.append(item('表达选择',[label(r.delivery),r.delivery_focus].filter(Boolean).join(' · ')));
+    if(transport(r))card.append(item('执行结果',transport(r)));
+    if(r.plan_status && !r.plan?.chosen)card.append(item('决策规划',label(r.plan_status)));
     card.append(item('工具', (r.available||[]).length+' 项备选 · '+(r.calls||[]).length+' 次调用'));
     card.append(link('查看本轮调度  ↗','/mind-tools?turn='+r.id));
     return card;
@@ -120,7 +135,7 @@
       ['情绪',!!m.affect,'情绪材料 '+(m.affect||0)+' 项'],
       ['经历',!!(m.daynote||m.self||m.commitment),'日记 '+(m.daynote||0)+' · 自身经历 '+(m.self||0)+' · 约定 '+(m.commitment||0)],
       ['工具',!!calls.length,'实际调用 · '+describe(calls,'没有工具调用记录')],
-      ['语音',r?.delivery==='voice'||ch.includes('voice')||calls.includes('speak_aloud'),ch.includes('voice')?'语音已送达':'语音没有送达回执'],
+      ['语音',r?.delivery==='voice'||ch.includes('voice')||calls.includes('speak_aloud'),r?.delivery_states?.voice?'语音 · '+label(r.delivery_states.voice):ch.includes('voice')?'语音接口已接受':'没有语音回执'],
       ['图像',!!(outcomes.length||calls.some(v=>/image|meme|draw/.test(v))||ch.some(v=>v==='draw'||v==='image')), '图像操作 · '+describe(outcomes.map(x=>x[0]).concat(calls.filter(v=>/image|meme|draw/.test(v))))],
       ['精力',!!m.energy,m.energy?'已带入当前精力':'没有带入精力材料']
     ];
@@ -158,13 +173,17 @@
     material.append(el('p','mi-mini','选入材料只表示已提供给回复模型。'));
     actions.append(item('调度',label(r.mode)),item('理解建议',r.selected?describe(r.selected):'未指定'),
       item('备选工具',describe(r.available)),item('调用记录',describe(r.calls)));
+    if(r.delivery)actions.append(item('表达选择',[label(r.delivery),r.delivery_focus].filter(Boolean).join(' · ')));
+    if(transport(r))actions.append(item('执行结果',transport(r)));
+    if(r.plan_status)actions.append(item('决策规划',label(r.plan_status)));
     if(r.plan?.chosen)actions.append(item('规划结论',r.plan.chosen));
     for(const [op,ok] of r.results||[])actions.append(item('图像操作 · '+label(op),ok?'成功':'未完成'));
     if(r.fallback)actions.append(item('工具流程','异常后已尝试文字回复'));
-    actions.append(item('送达记录',describe([...(r.sent?[r.sent+' 条文字']:[]),...(r.receipts||[])],label(r.status))));
+    actions.append(item('发送记录',describe([...(r.sent?[r.sent+' 条文字']:[]),...(r.receipts||[])],label(r.status))));
     if(r.schema)actions.append(item('工具说明','约 '+Math.round(r.schema*.59)+' tokens'));
-    for(const [k,v] of [['理解',r.judge_tokens],['正文',r.tokens]])if(v)actions.append(item(k+'回执','输入 '+v.prompt_tokens+' · 输出 '+v.completion_tokens));
-    actions.append(el('p','mi-mini','只展示收到的计数，其他辅助请求、工具往返可能另计。'),link('查看后台用量','/budget'));
+    for(const [k,v] of [['理解',r.judge_tokens],['规划',r.plan_tokens],['正文',r.tokens]])if(v)actions.append(item(k+'回执','输入 '+v.prompt_tokens+' · 输出 '+v.completion_tokens));
+    if(r.plan_estimate!=null)actions.append(item('规划估算','约 '+r.plan_estimate+' tokens · 无服务计数'));
+    actions.append(el('p','mi-mini','发送接口成功不代表对方已读。估算与服务计数分开，其他辅助请求、工具往返可能另计。'),link('查看后台用量','/budget'));
     outer.append(material,actions);return outer;
   }
   function list(rows){

@@ -93,13 +93,30 @@ def instruction(ctx, dims=None):
                  + json.dumps(ctx["previous"], ensure_ascii=False, separators=(",", ":")) + "。")
     return (
         f"\n{scene}"
-        "私聊每轮必填：先写delivery_focus（我的表达意图，12字内，结合性格、当前精力和情绪，不写台词或偏好），"
-        "再选delivery，比较打字和开口各自能传达什么，哪种更贴合这次意图和双方处境，自主选text或voice。"
-        "尊重当下要求和收听条件。本次明确点播语音则填request并逐字摘录本句request_quote。"
-        f"长期偏好：{pref}。多或少说的是一段时间的体验，不能单凭偏好或最近形式决定某一条，也无须交替。"
+        "私聊填delivery_focus（结合性格、精力、情绪的表达意图，≤12字），"
+        "按意图与双方处境自主选delivery=text或voice。"
+        "尊重收听条件。本次点播填delivery=request，request_quote摘本句原话。问能力、追问结果、引用和偏好不算点播。"
+        f"长期偏好：{pref}。多寡是长期倾向，不强制本次形式或交替。"
         "voice_pref必填keep不变、more多发、less少发、off停用、reset取消偏好。"
         + prior + "仅本人长期要求才改并逐字摘录voice_quote。单次、转述、假设不改。\n"
     )
+
+
+def _requested(decision):
+    mode = decision.get("delivery")
+    request = decision.get("request_quote")
+    # Providers can emit delivery=request or split it into delivery=voice + request.
+    flag = decision.get("request")
+    return mode == "request" or (
+        mode == "voice" and (flag is True or flag == "voice"
+                             or (isinstance(flag, str) and flag == request))
+    )
+
+
+def requested_now(decision, text):
+    quote = decision.get("request_quote")
+    return (_requested(decision) and isinstance(quote, str) and len(quote.strip()) >= 2
+            and quote.strip() in text)
 
 
 def resolve(ctx, decision, text):
@@ -115,15 +132,8 @@ def resolve(ctx, decision, text):
             not pref and any(quote in line for line in ctx["previous"])
         )):
             update = pref = change
-    request = decision.get("request_quote")
-    # Providers can emit delivery=request or split it into delivery=voice + request.
-    flag = decision.get("request")
-    requested = mode == "request" or (
-        mode == "voice" and (flag is True or flag == "voice"
-                             or (isinstance(flag, str) and flag == request))
-    )
-    if (requested and isinstance(request, str) and len(request.strip()) >= 2
-            and request in text and update != "off"):
+    requested = _requested(decision)
+    if requested_now(decision, text) and update != "off":
         mode = "voice"
     elif pref == "off" or requested:
         mode = "text"
@@ -141,6 +151,8 @@ def reconcile_mode(mode, route):
     this turn's selected tool set includes voice. Other route modes (standard,
     fallback) already keep speak_aloud in their allowed tools.
     """
+    if route and route.get("unverified"):
+        return "text"
     if (
         mode == "auto"
         and isinstance(route, dict)
@@ -153,9 +165,9 @@ def reconcile_mode(mode, route):
 
 def unit(ctx, mode, pref):
     if mode == "voice":
-        note = "本轮正在录语音，只写说出口的内容。若对方明确点播某句话，按本意回应，仍可拒绝。"
+        note = "这段文字将直接录成一条短语音。对方只要换形式时，原话本身就是完整的录音内容，前后都无需再加话。点播按本意回应，仍可拒绝。不念内部数据。"
     elif mode == "text":
-        note = "本轮用文字回复，不发语音。"
+        note = "本轮打字，不发语音。追问上次结果只答已知事实，不解释判断过程。"
     else:
         note = "私聊可用 speak_aloud 直接说话，按语境选择，发过不用复述。"
     if mode == "auto" and ctx.get("last"):

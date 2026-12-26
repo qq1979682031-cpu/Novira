@@ -2319,7 +2319,7 @@ class XiaopMemory(Star):
                 from .reply.closing_judge import INSTRUCTION
 
                 closing_instruction = (
-                    "紧接understanding输出closing对象，再评估情绪。"
+                    "另填closing对象。"
                     + INSTRUCTION
                     + 'closing格式为{"action":"silence或reply","reason":"依据当前原话的一句话理由"}。'
                 )
@@ -2331,6 +2331,7 @@ class XiaopMemory(Star):
             from . import understanding_route as routing
             route = (understanding_state or {}).get("route")
             identity = routing.card_for(persona_prompt(), route)
+            from . import turn_understanding as turn_basis
             current_line = (
                 f"\n{who}：{text}\n"
                 if who != owner_label()
@@ -2344,33 +2345,30 @@ class XiaopMemory(Star):
                 + f"\n关系以人设为准：{label}"
                 + (f"（依据：{evidence[:120]}）" if evidence else "（未写明则按中性陪伴，不另设关系）")
                 + (
-                    "只输出紧凑JSON。先理解原话和所需事实，不替角色写回复、计划或收尾。"
-                    "understanding（≤150字）：核对说话人、指代、事件、否定和比较，说明本句如何接上或另起话题。"
-                    "反问、省略、玩笑和亲近也能回答前问或同时提出问题。纠错写明实际事实；时间数量统一单位列式，代回验算并写出结果。"
-                    "所见只是局部，未见的细节待查，不断言从没说过。"
-                    "feelings_asked仅本人此刻明确问你的内心感受或想法才为true，feelings_question逐字引用发问片段，否则false和空串。"
-                    "区分否定、假设、引述、询问意见或是否理解、讨论说法与真正问感受。"
+                    "只输出紧凑JSON，不拟回复。"
+                    + (turn_basis.GUIDE if understanding_state is not None else "")
+                    + "understanding简述本句，核对说话人、指代、否定、比较和纠正，时间数量统一单位验算。未见不等于没说过。"
+                    "仅本人明确问你内心时feelings_asked=true、feelings_question摘原话，意见、引述、假设等不算。"
                     + closing_instruction
                     + voice_choice.instruction(voice_context, voice_mood)
                     + (routing.PROMPT if route and route["prefs"]["tools"] else "")
-                    + "按语义选材，不按称呼、词语或问号触发。recall_origin回忆群内谈话填group，否则any。"
-                    "recall_query（≤160字）：要核对或主动联想的具体旧事、本人偏好、经历、关系或约定，含相近主题词及已知年月日。"
-                    "按前文补全对象，区分同类事件、计划、进展、结果和纠正，不带无关话题或猜测答案。现场够用就填空串；亲昵地问个人事实也要查。"
-                    "material_focus数组按需选memory（旧事、偏好）、self（问起或想分享自己的实际活动）、daynote（近期日记）、profile（人物印象）、commitment（约定进度）、affect（你自己的情绪来源，不含对方单纯倾诉），无则[]。"
-                    "选self再填activity_period（today/yesterday/recent）、activity_topic（具体查阅主题，可承接前文，泛问留空）。分清想做和做过。"
-                    "exchange选settled（应答、接梗、亲近）、sharing（分享倾诉）、open（真问题、求助、请你选择）、repair（纠错）、task（操作、计算或技术事务）。"
-                    "以尚待回应的实际问题为准，提及功能不等于操作。answered布尔值表示已答前问或邀约（含以感受作答），无依据填false。"
-                    "expression_context选casual（日常玩笑亲近）、praise（夸你）、support（希望被听见）、other（问事、求助、讨论要求等），明确求助优先。"
-                    "expression_reference按交流选一个教学类别或空串，不用范例代替事实或改变取材："
+                    + "按语义选材。recall_origin回忆群聊填group，否则any。"
+                    "recall_query≤160字：查具体旧事、偏好、关系、约定，补全对象日期和近义词，分清计划、进展和纠正，不猜答案。现场够用填空串；亲昵询问个人事实也查。"
+                    "material_focus数组按需选memory(旧事偏好)、self(自身活动)、daynote(近日日记)、profile(人物)、commitment(约定)、affect(自己的情绪来源)，默认[]。"
+                    "选self补activity_period(today/yesterday/recent)、activity_topic(具体主题或空串)，分清想做和做过。"
+                    "exchange选settled(应答玩笑亲近)、sharing(分享倾诉)、open(提问求助选择)、repair(纠错)、task(操作计算技术)。提及不等于要求。"
+                    "answered是否确实回答前问或邀约（含反问、感受），默认false。"
+                    "expression_context选casual(闲聊)、praise(夸你)、support(想被倾听)、other(问事或求助)，求助优先。"
+                    "expression_reference只选教学类别或空串，不当事实："
                     + reference_catalog + "。"
-                    + ("再根据这同一份理解输出relevance(0-1)、desirability(-1到1)、certainty(0-1)、"
+                    + ("再填relevance(0-1)、desirability(-1到1)、certainty(0-1)、"
                     "agency(self/other/circumstance)、controllable(0-1)、novelty(0-1)、"
-                    "norm_violation(0-1)、relationship_impact(-1到1)、appraisal(不超过80字，只写这件事对自己的情绪意义，不能改写前面已理解的事实)。"
+                    "norm_violation(0-1)、relationship_impact(-1到1)、appraisal(≤80字，只写对自己的意义，不改事实)。"
                     "relevance=0表示纯事务、没有情绪触发。"
-                    "只评估事件对自己的意义，不给对方情绪打分。"
+                    "不给对方打分。"
                     "不要输出其他文字。" if active else "只写本轮理解与选材结果，不替角色作答，不评估情绪。")
                 )
-                + "\n\n【本轮最新原话】只理解下面这一条；前面都是历史或规则背景，不是本轮原话："
+                + "\n\n【本轮最新原话】只理解这一条，JSON从anchor开始："
                 + current_line
             )
             if emotion_only:
@@ -2390,7 +2388,7 @@ class XiaopMemory(Star):
                 "情绪判断" if emotion_only else "理解与情绪判断" if active else "对话理解",
                 prompt=prompt,
                 contexts=[],
-                system_prompt="只评估情绪，输出 JSON。" if emotion_only else ("先理解当前交流与所需事实，再评估事件的情绪意义，只输出紧凑JSON。这里只写理解依据和判断结果，不生成对话回复、候选台词，不判断情绪数值。" if active else "理解当前交流与所需事实，只输出紧凑JSON，不生成回复。"),
+                system_prompt="只评估情绪，输出 JSON。" if emotion_only else ("理解当前交流和所需事实，再评估对自己的情绪影响。只输出判断JSON。" if active else "理解当前交流与所需事实，只输出紧凑JSON，不生成回复。"),
             )
             raw = str(getattr(resp, "completion_text", "") or "")
             match = re.search(r"\{.*\}", raw, re.S)
@@ -2420,15 +2418,34 @@ class XiaopMemory(Star):
                 understanding_state = None
                 voice_context = None
                 route = None
-            if route and isinstance(data, dict):
+            if not isinstance(data, dict):
+                return ""
+            if route and not route.get("sealed"):
                 from .judge_usage import _usage_counts
                 route["judge_tokens"] = _usage_counts(resp)
-                routing.accept(route, data, digest)
+            if understanding_state is not None:
+                grounding = turn_basis.ground(
+                    data, text, understanding_state.get("_recent"), understanding_state.get("last_action")
+                )
+                if not grounding or not isinstance(data.get("understanding"), str) or not data["understanding"].strip():
+                    if route and not route.get("sealed"):
+                        route["unverified"] = True
+                    return ""
+                if not route or not route.get("sealed"):
+                    understanding_state["evidence"] = grounding
+            if route:
                 if route.get("sealed"):
                     understanding_state = None
                     voice_context = None
+                else:
+                    routing.accept(route, data, digest)
+                    if route["private"] and voice_context:
+                        focus = data.get("delivery_focus")
+                        if isinstance(focus, str):
+                            route["delivery_focus"] = focus[:40]
             if voice_context and isinstance(data, dict):
                 understanding_state["voice_decision"] = voice_choice.resolve(voice_context, data, text)
+                understanding_state["voice_requested"] = voice_choice.requested_now(data, text)
             meaning = str(data.get("understanding") or "").strip()[:200]
             if (
                 isinstance(understanding_state, dict)
@@ -5614,6 +5631,7 @@ class XiaopMemory(Star):
             _hook_recent = (getattr(self, "history", None) or History()).turns(
                 str(event.get_sender_id()), 10
             )
+            _hook_facts["_recent"] = _hook_recent
             _hook_understanding = _turn_understanding.render(
                 _hook_facts, recent=_hook_recent, include_meaning=False
             )
@@ -7285,8 +7303,11 @@ class XiaopMemory(Star):
             if not isinstance(receipts, dict):
                 receipts = {}
                 event._novira_tool_receipts = receipts
+            # A tool can return a normal string describing failure or refusal.
+            confirmed = (getattr(event, "_nebula_media", {}) or {}).get("receipts", {})
             for kind in kinds:
-                receipts[kind] = True
+                if confirmed.get(kind) is True:
+                    receipts[kind] = True
         except Exception:
             pass
 
@@ -8088,11 +8109,15 @@ class XiaopMemory(Star):
                 str(getattr(e.message_obj, "message_id", "") or "")
                 for e in getattr(event, "_xiaop_batch_events", ())
             }
+            _understanding_ids.discard("")
             _understanding_turns = [
                 t
                 for t in history.turns(session_key, 120)
                 if str(t.get("message_id") or "") not in _understanding_ids
             ][-10:]
+            from .reply import action_status
+
+            _understanding["_recent"] = _understanding_turns
             try:
                 from astrbot.core.message.components import Plain
 
@@ -8140,6 +8165,16 @@ class XiaopMemory(Star):
                     )
                     _route["room"] = "group" if group_id else "private"
                     _understanding["route"] = _route
+                    if is_owner_private and persist_history:
+                        _action_scope = _routing.signature([_route["key"], event.get_platform_id(), session_key])
+                        event._novira_action_scope = _action_scope
+                        prior_result = action_status.previous(_understanding_turns, _action_scope, off)
+                        if prior_result:
+                            _understanding["facts"].append(prior_result)
+                            _understanding["last_action"] = prior_result
+                            _understanding["last_states"] = action_status.previous_states(
+                                _understanding_turns, _action_scope, off
+                            )
                 except Exception as exc:
                     logger.warning("Understanding preferences unavailable: %s", type(exc).__name__)
             _understanding_task = None
@@ -8404,53 +8439,10 @@ class XiaopMemory(Star):
                     # Freeze only this turn. A slow emotion update may still finish in the background.
                     _understanding = dict(_understanding)
             _routing.settle(_understanding, text)
-            # A compact decision pass for real questions, not for every chat.
-            # It only supplies a checkable plan to the reply writer; it never
-            # rewrites the persona or claims an action was completed.
-            if (
-                _route is not None
-                and _route.get("private")
-                and _route.get("exchange") in ("open", "task", "repair")
-                and _understanding.get("meaning")
-            ):
-                try:
-                    from reply import decision_plan as _decision_plan
+            if _routing.needs_plan(_route):
+                from .reply import decision_plan
 
-                    _plan_facts = ""
-                    try:
-                        from energy import model as _energy_plan_model
-
-                        _plan_sleep, _plan_wake = _energy_plan_model.sleep_window()
-                        _plan_facts = (
-                            "角色当前作息：%s 点睡、%s 点醒。"
-                            % (_plan_sleep, _plan_wake)
-                        )
-                    except (ImportError, OSError, TypeError, ValueError):
-                        _plan_facts = ""
-                    _decision = await asyncio.wait_for(
-                        _decision_plan.build(
-                            provider,
-                            text,
-                            str(_understanding.get("meaning") or ""),
-                            _understanding_turns,
-                            facts=_plan_facts,
-                        ),
-                        timeout=25,
-                    )
-                    if _decision:
-                        _understanding["plan"] = _decision
-                        _route["plan"] = _decision
-                        logger.info(
-                            "[novira] 本轮决策规划：%s",
-                            str(_decision.get("chosen") or "")[:80],
-                        )
-                except (asyncio.TimeoutError, ValueError, TypeError, KeyError):
-                    logger.debug("[novira] decision plan skipped")
-                except Exception as exc:  # noqa: BLE001
-                    logger.debug(
-                        "[novira] decision plan skipped: %s",
-                        type(exc).__name__,
-                    )
+                await decision_plan.attach(provider, text, _understanding, _understanding_turns)
             if _voice_context and _co.uses(selected, "voice"):
                 _voice_mode, _voice_pref, update = _understanding.get("voice_decision") or voice_choice.resolve(
                     _voice_context, {}, text
@@ -8465,6 +8457,7 @@ class XiaopMemory(Star):
                     except sqlite3.Error as exc:
                         logger.warning("Voice preference not saved: %s", type(exc).__name__)
 
+            _routing.align_voice(_route, _voice_mode, bool(_voice_context))
             if understand and is_owner_private and event_meta:
                 try:
                     from astrbot.core.message.components import Plain
@@ -8484,7 +8477,7 @@ class XiaopMemory(Star):
                             reason = decision["reason"]
                         else:
                             quiet, reason = await judge(provider, text, turns)
-                        if quiet:
+                        if quiet and not _routing.pending_request(_route, _understanding):
                             if _route is not None:
                                 _route["status"] = "quiet"
                             at = (
@@ -8621,8 +8614,6 @@ class XiaopMemory(Star):
                 understanding_context=_turn_understanding.render(_understanding),
             )
 
-            if _route:
-                _route["delivery"] = _voice_mode if _voice_context else "text"
             if _behavior_required:
                 try:
                     from . import behavior_understanding as _bu
@@ -8850,6 +8841,7 @@ class XiaopMemory(Star):
                 now_ts=_turn_started_at,
                 media_context=_media_state.get("context", ""),
                 action_receipts=_media_state["receipts"],
+                action_media=_media_state,
                 speaker=self._speaker_label(event),
             )
             umo = event.unified_msg_origin
@@ -8869,6 +8861,8 @@ class XiaopMemory(Star):
             _msg_id = str(getattr(event.message_obj, "message_id", "") or "")
             _drawn = bool(_draw_done) and (not _msg_id or _draw_done == _msg_id)
             # 新版本画图工具成功后会在本轮 receipts 里记 draw；没有旧画室插件时靠它
+            if _drawn:
+                _media_state["receipts"]["draw"] = True
             if not _drawn and (_media_state.get("receipts") or {}).get("draw"):
                 _drawn = True
             if any(
@@ -8902,12 +8896,13 @@ class XiaopMemory(Star):
                         now_ts=_turn_started_at,
                         media_context=_retry_context,
                         action_receipts=_media_state["receipts"],
+                        action_media=_media_state,
                         speaker=self._speaker_label(event),
                     )
                     if _media.refresh_drawing(event):
                         result = _fix
                 if not _media.refresh_drawing(event):
-                    result["text"] = "嗯…这张没画出来。"
+                    result["text"] = action_status.explain(["draw"], _media_state)
                     result["bubbles"] = [{"text": result["text"], "delay": 0}]
 
             _media_failures = [
@@ -9021,7 +9016,8 @@ class XiaopMemory(Star):
                 )
             # Use the already checked reply. A confirmed clip owns its own archive entry.
             if (is_owner_private and _voice_mode == "voice" and _co.uses(selected, "voice")
-                    and not _media_failures and not _media_state["plan"].get("actions")):
+                    and not result.get("fallback") and not _media_failures
+                    and not _media_state["plan"].get("actions")):
                 from .reply.voice import MAX_CHARS
 
                 try:
@@ -9031,6 +9027,14 @@ class XiaopMemory(Star):
                 except Exception as exc:
                     logger.warning("Voice unavailable, using original text: %s", type(exc).__name__)
 
+            if result.get("pending_voice") and not _media_state["receipts"].get("voice"):
+                # Do not send a spoken-only claim as text if synthesis or transport failed.
+                body = result["text"]
+                for fragment in result["pending_voice"]:
+                    if body.count(fragment) == 1:
+                        body = body.replace(fragment, "", 1)
+                body = body.strip(" ，,、；;。！!？?\n") or action_status.explain(["voice"], _media_state)
+                result.update(text=body, bubbles=[{"text": body, "delay": 0.5}])
             sent_parts = []
             for bubble in result["bubbles"]:
                 await asyncio.sleep(float(bubble.get("delay") or 0.5))
@@ -9100,8 +9104,12 @@ class XiaopMemory(Star):
             if sent_parts:
                 history.append(
                     session_key, "assistant", result["text"], time.time(),
-                    meta={"voice": False, "voice_scope": _voice_scope, "platform": event_meta.get("platform"),
-                          "session_kind": "private"} if _voice_context else None,
+                    meta=dict(
+                        **({"voice": False, "voice_scope": _voice_scope} if _voice_context else {}),
+                        platform=event_meta.get("platform"), session_kind="private",
+                        action_scope=getattr(event, "_novira_action_scope", ""),
+                        action_status=action_status.snapshot(_media_state, _route),
+                    ) if is_owner_private else None,
                 )
             history.save()
 
@@ -9200,10 +9208,13 @@ class XiaopMemory(Star):
             if result.get("image"):
                 try:
                     await asyncio.sleep(0.6)
-                    await self.context.send_message(
-                        umo,
+                    if not await action_status.send(
+                        event, "image", self.context.send_message, umo,
                         MessageChain([Image.fromFileSystem(str(result["image"]))]),
-                    )
+                    ):
+                        raise RuntimeError("sticker transport not confirmed")
+                    if _route:
+                        _route["status"] = "sent"
                     # 她发过图这件事要进她的记忆，不然下一条会矢口否认
                     try:
                         _note = str(result.get("image_note") or "（我发了一张表情包）")
@@ -9211,10 +9222,13 @@ class XiaopMemory(Star):
                         if _hist is not None:
                             _hist.load()
                             _hist.append(
-                                str(event.get_sender_id()),
+                                session_key,
                                 "assistant",
                                 _note,
                                 time.time(),
+                                meta={"action_status": action_status.snapshot(_media_state, _route),
+                                      "action_scope": getattr(event, "_novira_action_scope", ""),
+                                      "session_kind": "private"} if is_owner_private else None,
                             )
                             _hist.save()
                         logger.info("[novira] 记下她发过的图：%s" % _note[:40])
@@ -9224,6 +9238,11 @@ class XiaopMemory(Star):
                     logger.warning(
                         f"[novira] reply image failed: {type(exc).__name__}"
                     )
+                    if sent_parts and is_owner_private and persist_history:
+                        last = history.turns(session_key, 1)
+                        if last and last[0].get("action_scope") == getattr(event, "_novira_action_scope", None) and last[0].get("text") == result["text"]:
+                            last[0]["action_status"] = action_status.snapshot(_media_state, _route)
+                            history.save()
             else:
                 # 她嘴上说"你看""这是我自己画的"，但这一轮根本没带图——
                 # 那是空的，不能就这么当成发过了。记下来，别让这种事悄悄过去。
@@ -9548,10 +9567,13 @@ class XiaopMemory(Star):
                         "选中的表情原文件不可用，尚未发送。",
                         query=str(query),
                     )
-            await self.context.send_message(
-                str(event.unified_msg_origin),
+            from .reply import action_status
+
+            if not await action_status.send(
+                event, "image", self.context.send_message, str(event.unified_msg_origin),
                 MessageChain([Image.fromFileSystem(str(path))]),
-            )
+            ):
+                return media.outcome(event, op, selected, False, action_status.explain(["image"], state))
             if not selected:
                 import image_pool
 
@@ -9764,6 +9786,8 @@ class XiaopMemory(Star):
 
             if getattr(event, "_nebula_voice_delivery", None) == voice_choice.key(event):
                 return "这条消息已发过语音，不重复发送。"
+            if (getattr(event, "_nebula_media", {}) or {}).get("delivery_states", {}).get("voice") == "unknown":
+                return "语音已尝试发送，结果未知，不重复发送。"
             if not event.is_private_chat():
                 return "语音只用在私聊。"
             owner = str(self.config.get("owner_id") or _owner_id())
@@ -9785,6 +9809,9 @@ class XiaopMemory(Star):
                 energy = float((_e.read() or {}).get("value") or 0)
             except Exception:
                 energy = None
+            from .reply import action_status
+
+            action_status.mark(event, "voice", "failed")
             audio = await synth(
                 self.context,
                 umo,
@@ -9796,11 +9823,13 @@ class XiaopMemory(Star):
             )
             if not audio:
                 return "语音没发出去。就跟他说：可能出了点问题，发不出来语音。"
-            delivered = await self.context.send_message(
-                umo, MessageChain([Record(file=str(audio), text=body)])
+            delivered = await action_status.send(
+                event, "voice", self.context.send_message, umo,
+                MessageChain([Record(file=str(audio), text=body)]),
             )
             if not delivered:
-                return "语音没有确认送达。"
+                return ("语音发送失败。" if event._nebula_media["delivery_states"]["voice"] == "failed"
+                        else "语音已尝试发送，结果未知，不重复发送。")
             event._nebula_voice_delivery = voice_choice.key(event)
             event._nebula_voice_delivery_text = body
             logger.info("[novira] 她自己决定发语音：%s" % body[:30])
@@ -9830,6 +9859,8 @@ class XiaopMemory(Star):
                         body,
                         time.time(),
                         meta={"voice": True, "platform": event.get_platform_name(),
+                              "action_scope": getattr(event, "_novira_action_scope", ""),
+                              "action_status": {"voice": "accepted"},
                               "voice_scope": getattr(event, "_nebula_voice_scope", ""),
                               "session_kind": "private"},
                     )
@@ -9858,6 +9889,8 @@ class XiaopMemory(Star):
             return "语音已发出去。"
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"[novira] speak_aloud failed: {type(exc).__name__}")
+            if (getattr(event, "_nebula_media", {}) or {}).get("delivery_states", {}).get("voice") == "unknown":
+                return "语音已尝试发送，结果未知，不重复发送。"
             return "语音没发出去。就跟他说：可能出了点问题，发不出来语音。"
 
     async def qq_profile(self, event, user_id: str = "") -> str:
@@ -10680,6 +10713,10 @@ class XiaopMemory(Star):
             )
         )
 
+        from .reply import action_status
+
+        action_status.mark(event, "draw", "failed")
+        event._nebula_media["draw_attempted"] = True
         service = ImageService(
             root=root / "images",
             key_file=key_file,
@@ -10721,7 +10758,10 @@ class XiaopMemory(Star):
             logger.warning("[novira] 画好了但组消息失败: %s" % type(exc).__name__)
             return ""
         try:
-            await self.context.send_message(str(event.unified_msg_origin), chain)
+            if not await action_status.send(
+                event, "draw", self.context.send_message, str(event.unified_msg_origin), chain
+            ):
+                return ""
         except Exception as exc:  # noqa: BLE001
             logger.warning("[novira] 画好了但发送失败: %s" % type(exc).__name__)
             return ""

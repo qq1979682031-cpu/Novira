@@ -297,6 +297,109 @@ class Modules(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(app._session_window.turns("other", 5))
             app.history.save.assert_not_called()
 
+    async def test_two_private_turns_voice_failure_then_question(self):
+        from reply import config
+        from test_novira import understanding_route as routing
+        from test_novira.reply import voice
+
+        app = self.app
+        app.config = options("compose", "voice", "history", "understanding")
+        app.history = history.History(Path(sandbox.name) / "two-turns.json")
+        app.context.get_using_tts_provider_async = AsyncMock(return_value=Obj())
+        inputs = []
+        def decide(text, *args, **kwargs):
+            st = kwargs["understanding_state"]
+            inputs.append(kwargs["understanding_context"])
+            route = st["route"]
+            sha = route["sha"]
+            routing.accept(route, dict(understanding=text, tools=[]), sha)
+            first = len(inputs) == 1
+            st.update(voice_decision=("voice" if first else "text", "reset", ""),
+                      voice_requested=first, expression=dict(text_sha=sha, exchange="task" if first else "open"),
+                      closing=dict(text_sha=sha, action="silence" if first else "reply", reason="test"))
+            return asyncio.create_task(asyncio.sleep(0, result=text))
+        app._schedule_affect = Mock(side_effect=decide)
+        app.capture_turn = AsyncMock()
+        modules = {"astrbot.core.message.message_event_result":Obj(MessageChain=list)}
+        answers = [dict(text=t, bubbles=[dict(text=t, delay=.001)], attempts=1, fallback=False)
+                   for t in ("你好呀", "刚才没发出去")]
+        with (patch.dict(sys.modules, modules), patch.object(voice, "synth", AsyncMock(return_value=None)) as synth,
+              patch.object(config, "load_config", return_value={"reply_enabled":True}),
+              patch.object(pipeline, "reply", new=AsyncMock(side_effect=answers)) as compose):
+            await app._reply_turn(message("t1", "请用语音打个招呼"))
+            await app._reply_turn(message("t2", "刚才发了吗"))
+            self.assertEqual(len(inputs), 2)
+            self.assertEqual(compose.await_count, 2)
+            self.assertEqual(synth.await_count, 1)
+            self.assertIn("语音：未成功", inputs[-1])
+            self.assertEqual(app.context.send_message.await_count, 2)
+
+    async def test_real_voice_path_with_simulated_transport(self):
+        from test_novira.reply import voice, voice_choice, action_status
+        app = self.app
+        app.config = options("compose", "voice")
+        modules = {"astrbot.core.message.message_event_result":Obj(MessageChain=list)}
+        with patch.dict(sys.modules, modules), patch.object(sys.modules["astrbot.api.message_components"], "Record", Obj):
+            for clip, response, expected in [(None, True, "failed"), ("clip", False, "failed"),
+                                               ("clip", None, "unknown"), ("clip", TimeoutError(), "unknown"),
+                                               ("clip", True, "accepted")]:
+                event = message()
+                event._nebula_media = {"receipts":{}}
+                app.context.send_message = AsyncMock(return_value=response)
+                if isinstance(response, Exception):
+                    app.context.send_message.side_effect = response
+                result = dict(text="我是来打招呼的", bubbles=[{"text":"我是来打招呼的"}])
+                with patch.object(voice, "synth", AsyncMock(return_value=clip)):
+                    ok = await voice_choice.deliver(app.speak_aloud, event, result,
+                                                    event._nebula_media["receipts"], 60)
+                    self.assertEqual(action_status.snapshot(event._nebula_media)["voice"], expected)
+                    self.assertEqual(ok, expected=="accepted")
+                    self.assertEqual(bool(result["bubbles"]), not ok)
+                    if expected in ("accepted", "unknown"):
+                        await app.speak_aloud(event, "不能重复发")
+                    self.assertEqual(app.context.send_message.await_count, int(bool(clip)))
+                    await app.record_shared_tool_receipt(event, Obj(name="speak_aloud"), tool_result="normal string")
+                    self.assertEqual(bool(event._novira_tool_receipts.get("voice")), ok)
+
+    async def test_voice_in_progress_does_not_prove_delivery(self):
+        judge = pipeline.plugin_module("judge_usage")
+        for stage, recording, kept in (("now", True, True), ("done", True, False), ("now", False, False)):
+            text = "正在说呀" if stage == "now" else "语音已发出。"
+            response = Obj(completion_text=json.dumps(dict(claims=[dict(quote=text, kind="voice", state=stage)])))
+            with patch.object(judge, "measured_chat", AsyncMock(return_value=response)) as check:
+                pending = []
+                out, dropped = await pipeline.claim_guard(text, {}, Obj(), "发语音", [],
+                                                         previous={"voice":"failed"}, recording=recording,
+                                                         pending=pending)
+                self.assertEqual(pending, [text] if kept else [])
+                self.assertEqual(bool(out), kept)
+                self.assertEqual(dropped, [] if kept else ["voice"])
+                self.assertIn("last_action", check.call_args.kwargs["prompt"])
+
+    async def test_prior_receipt_is_not_permission_for_new_claim(self):
+        judge = pipeline.plugin_module("judge_usage")
+        for status, stage, kept in [("accepted", "previous", True), ("failed", "previous", False),
+                                    ("unknown", "previous", False), ("accepted", "done", False)]:
+            text = "发出去了"
+            response = Obj(completion_text=json.dumps(dict(claims=[dict(quote=text, kind="voice", state=stage)])))
+            with patch.object(judge, "measured_chat", AsyncMock(return_value=response)):
+                out, _ = await pipeline.claim_guard(text, {}, Obj(), "刚才发出去了吗", [],
+                                                   previous={"voice":status})
+                self.assertEqual(bool(out), kept)
+
+    async def test_unsupported_claim_is_not_an_attempt(self):
+        cfg = dict(_novira_off=tuple(co.disabled(options("compose"))), _novira_energy=False)
+        provider = Obj(text_chat=AsyncMock(return_value=Obj(completion_text="我发了语音。")))
+        media = {"receipts":{}}
+        with patch.object(pipeline, "claim_guard", AsyncMock(return_value=("", ["voice"]))):
+            result = await pipeline.reply(self.app.store, provider, "12", "发语音", [], cfg,
+                                          action_receipts=media["receipts"], action_media=media,
+                                          understanding={"owner_private": True})
+        self.assertTrue(result["fallback"])
+        self.assertEqual(media["delivery_states"], {"voice":"idle"})
+        self.assertIn("没发语音", result["text"])
+        self.assertNotIn("确认", result["text"])
+
     async def test_local_single_composer(self):
         from reply import config
         app = self.app
