@@ -86,6 +86,15 @@
     card.append(el('div','mi-eyebrow',when(r)+'   ·   '+label(r.status)),el('h2','',summary(r)));
     if(r.meaning)card.append(el('p','mi-meaning',r.meaning));
     else card.append(el('p','',r.private?'这轮没有可用的理解摘要。':'这段会话只保留调度概况。'));
+    if(page==='home'){
+      if(r.unverified)card.append(el('p','mi-mini','这一轮的引用未能核实，已放弃这份判断。'));
+      if(r.timed_out)card.append(el('p','mi-mini','这次没赶上完整判断，沿用了常规回复。'));
+      if(r.exchange)card.append(item('当时的情境',label(r.exchange)));
+      if(r.delivery)card.append(item('回应方式',label(r.delivery)));
+      if(transport(r))card.append(item('实际结果',transport(r)));
+      card.append(link('查看这一轮的判断依据  ↗','/mind-history?turn='+encodeURIComponent(r.id)));
+      return card;
+    }
     if(r.private && r.evidence?.anchor){
       const e=r.evidence, basis=el('div','mi-basis');
       basis.append(el('b','',label(e.relation)),el('span','','「'+e.anchor+'」'));

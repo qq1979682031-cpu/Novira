@@ -150,7 +150,7 @@ aside #nav{margin-top:4px;padding-top:6px}
 
 
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
-<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script defer src="/web/js/novira.js?v=11106"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
 <link rel="stylesheet" href="/web/css/compact.css?v=11104">
 <link rel="stylesheet" href="/web/css/reading.css?v=11105">
@@ -337,17 +337,17 @@ aside #nav{margin-top:4px;padding-top:6px}
   function sharedRow(item, policy) {
     const part = item.path.slice(8);
     const enabled = drafts.get('plugin::'+item.path) ?? item.value;
-    const selected = enabled ? (drafts.get('plugin::'+policy.path) ?? policy.value ?? '自动') : '停用';
+    const selected = enabled ? (drafts.get('plugin::'+policy.path) ?? policy.value ?? '星芽优先') : '停用';
     const peers = sharing?.plugins || {};
     const owners = sharing?.providers?.[part] || [];
     const targets = Object.entries(peers).filter(([,p]) => !p.unavailable?.includes(part));
-    const choices = [['自动','自动让位'],['星芽优先','星芽优先'],['停用','停用星芽此项']];
-    targets.forEach(([id,p]) => choices.push(['plugin:'+id,'交给 '+p.label]));
+    const choices = [['星芽优先','星芽负责'],['自动让位','自动让位'],['停用','停用星芽此项']];
+    targets.forEach(([id,p]) => choices.push(['指定:'+id,'指定 · '+p.label]));
     let status = '', kind = '';
-    if (selected.startsWith('plugin:')) {
-      const id = selected.slice(7);
+    if (selected.startsWith('指定:')) {
+      const id = selected.slice(3);
       const found = targets.find(([key]) => key===id);
-      if (!found) choices.push([selected,'交给 '+(peers[id]?.label || id)+(sharing?'（未就绪）':'')]);
+      if (!found) choices.push([selected,'指定 · '+(peers[id]?.label || id)+(sharing?'（未就绪）':'')]);
       status = !sharing ? '等待检测' : found ? '让位 · '+found[1].label+'（未验证数据接入）' : '对方不可用，恢复原设置';
       kind = found ? 'away' : 'warn';
     } else if (selected==='停用') {
@@ -481,8 +481,7 @@ aside #nav{margin-top:4px;padding-top:6px}
     if (cat.key === 'coexistence') {
       $('note').textContent = ({
         '完整模式': '星芽沿用原有设置。切换模式不会删除记忆，也不会重置其他栏目。',
-        '自由组合': '单独开启需要的功能。关闭组织回复后，星芽仍可向 AstrBot 标准私聊请求提供已选材料。',
-        '插件共存': '自动让位只暂停星芽对应的功能。外部插件需主动共享材料，绕开标准请求的回复无法接收星芽的理解。'
+        '自由组合': '按需选择星芽负责的功能。自动让位只在检测到其他插件提供同一能力时暂停星芽这一项。'
       })[mode] || cat.note;
     }
     $('items').classList.toggle('coexist', cat.key === 'coexistence');
@@ -490,20 +489,20 @@ aside #nav{margin-top:4px;padding-top:6px}
     const value = path => drafts.get('plugin::'+path) ?? cat.items.find(i=>i.path===path)?.value;
     const local = key => {
       if (!value('coexist_'+key)) return false;
-      if (mode !== '插件共存') return true;
+      if (mode !== '自由组合') return true;
       const p = value('coexist_policy_'+key) || '自动';
-      if (p==='自动') return !sharing?.providers?.[key]?.length;
-      if (!p.startsWith('plugin:')) return true;
-      const peer=sharing?.plugins?.[p.slice(7)];
+      if (p==='自动让位') return !sharing?.providers?.[key]?.length;
+      if (!p.startsWith('指定:')) return true;
+      const peer=sharing?.plugins?.[p.slice(3)];
       return !peer || peer.unavailable?.includes(key);
     };
     const speaker = room => {
       const choice=value('final_speaker_'+room);
       if (combination.enabled===false || !local('compose') || (room==='group' && !local('group'))) return 'AstrBot';
-      if (choice==='AstrBot Agent' || (mode==='插件共存' && choice!=='星芽')) return 'AstrBot';
+      if (choice==='AstrBot Agent') return 'AstrBot';
       return combination.reply===false ? '星芽回复未开启' : '星芽';
     };
-    const shared = mode === '插件共存' && cat.key === 'coexistence';
+    const shared = mode === '自由组合' && cat.key === 'coexistence';
     const candidates = Object.values(sharing?.plugins || {});
     const headline = !sharing ? '等待后台同步' : candidates.length ? '可指定 '+candidates.length+' 个插件' : '暂无可指定的插件';
     const summary = '<div class="role-summary"><b>当前选择</b><span>私聊 · '+speaker('private')+'</span><span>群聊 · '+speaker('group')+'</span>'
@@ -557,7 +556,7 @@ aside #nav{margin-top:4px;padding-top:6px}
       if (e.type !== 'change') return;
       const part = el.dataset.part;
       drafts.set('plugin::coexist_'+part, el.value !== '停用');
-      drafts.set('plugin::coexist_policy_'+part, el.value === '停用' ? '自动' : el.value);
+      drafts.set('plugin::coexist_policy_'+part, el.value === '停用' ? '星芽优先' : el.value);
       renderMain();
       $('pick-'+part)?.focus({preventScroll:true});
       $('dirty').textContent = '有未保存的分工调整';

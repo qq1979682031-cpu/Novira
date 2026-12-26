@@ -21,9 +21,16 @@ const fixtures={
     auxiliary:{items:[{kind:'表达理解',known_calls:1,known_tokens:100,estimated_calls:1,estimated_tokens:21,calls:2}]}},
   '/api/lessons':{ok:true,pending:list(9,id=>({id,lesson:text,topic:'主题'})),active:[{id:103,lesson:'已生效'}]},
   '/api/interests':{interests:[{topic:"it's a test",at:100,weight:1}]},
-  '/api/settings':{categories:[
+  '/api/settings':{runtime:{matched:true,sharing:{plugins:{peer:{label:'示例插件'}},providers:{voice:['peer']}}},categories:[
     {key:'forgetting',title:'遗忘',items:presets.map(path=>({file:'forgetting',path,label:path,value:1,type:'float'}))},
-    {key:'identity',title:'身份',items:[]}
+    {key:'identity',title:'身份',items:[]},
+    {key:'coexistence',title:'功能分工',items:[
+      {file:'plugin',path:'coexist_mode',type:'enum',value:'完整模式',options:['完整模式','自由组合']},
+      ...['compose','group','memory','voice'].flatMap(key=>[
+        {file:'plugin',path:'coexist_'+key,type:'bool',value:true,label:key},
+        {file:'plugin',path:'coexist_policy_'+key,type:'str',value:'星芽优先'}
+      ])
+    ]}
   ]},
   '/api/memes/items':{items:images},'/api/memes/stats':{total:10,categories:[]},
   '/api/studio/items':{items:images},
@@ -160,6 +167,24 @@ async function run(browser,width){
   await p.locator('#save').click();
   await p.locator('#msg').filter({hasText:'已保存'}).waitFor();
   assert.deepEqual(saved,[{values:[{file:'forgetting',path:'soft_floor',value:'0.22'}]}]);
+  await p.locator('#nav [data-key=coexistence]').click();
+  const mode=p.locator('[data-key="plugin::coexist_mode"]');
+  assert.equal(await mode.locator('option').count(),2);
+  assert.equal(await p.locator('.role-select').count(),0);
+  await mode.selectOption('自由组合');
+  await p.locator('#pick-voice').selectOption('自动让位');
+  await p.locator('#pick-memory').selectOption('指定:peer');
+  assert.match(await p.locator('.role-summary').innerText(),/私聊 · 星芽/);
+  await p.locator('#pick-group').selectOption('停用');
+  assert.match(await p.locator('.role-summary').innerText(),/群聊 · AstrBot/);
+  await fits('#items');
+  await p.locator('#save').click();
+  await p.waitForFunction(()=>document.getElementById('save').disabled===false);
+  const changes=Object.fromEntries(saved.at(-1).values.map(o=>[o.path,o.value]));
+  assert.equal(changes.coexist_voice,true);
+  assert.equal(changes.coexist_policy_voice,'自动让位');
+  assert.equal(changes.coexist_policy_memory,'指定:peer');
+  assert.equal(changes.coexist_group,false);
   assert.deepEqual(errors,[]);
   await p.close();
 }

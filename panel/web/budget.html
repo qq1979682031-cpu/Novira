@@ -16,7 +16,7 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 
 
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
-<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script defer src="/web/js/novira.js?v=11106"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
 <link rel="stylesheet" href="/web/css/reading.css?v=11105">
 </head><body data-layout="budget"><main><header><h1>记忆后台用量</h1><button id="refresh">刷新记录</button></header><p class="muted">统计预算任务及辅助理解、判断的用量。聊天回复、语音等其他服务不在这里；token 数不是金额。</p><p id="status" aria-live="polite">正在读取…</p><p id="error" role="alert"></p><div class="cards" id="cards"></div><p class="muted">未知用量按预留额保守占用原账期；跨日保留记录，不占新一天额度。输入预留采用完整请求的保守字节估算，不是供应商实际计数。</p><h2>预算任务用量</h2><div class="table"><table><thead><tr><th>用途</th><th>已知实际 token</th><th>未知预留</th><th>尚未结算预留</th><th>计入次数 / 分项上限</th></tr></thead><tbody id="purposes"></tbody></table></div><h2>辅助理解与判断</h2><p class="muted">包含表达要求、对话意图、群聊判断和日记写作用量。服务返回的实际计数与文本估算分别显示；辅助调用沿用独立统计，不改变现有任务预算。</p>
@@ -28,7 +28,7 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 
 const names={extract:'普通记忆抽取',learning:'相处学习',repair:'自动修复',story:'故事生成'};
 
-const reasons={budget_configured_zero:'配置额度为零，后台付费工作暂停',request_exceeds_daily_limit:'单次请求超过日额度，需调整预算或分批处理',token_budget_exhausted:'今日 token 额度不足',call_budget_exhausted:'今日请求次数已满',purpose_call_budget_exhausted:'该用途的请求次数已满',background_budget_disabled:'后台付费工作已暂停',existing_request:'已有请求，等待核对结果',interrupted_request_unknown:'中断后的请求结果未知',BudgetRequestUnknown:'请求结果未知，未自动重发',BudgetAccountingError:'记账状态不确定，未自动重发'};
+const reasons={semantic_uncertain:'语义不够明确',repair_source_not_bound:'未能核实对应的原文',extract_truncated:'提取结果被截断',repair_requires_one_explicit_decision:'复核没有得到唯一明确的决定',no_explicit_decision:'没有明确结论',interrupted_batch_result_unknown:'批次中断，结果待核对',budget_transport_unknown:'请求中断，服务商是否处理未知',parse_invalid_json:'返回格式无法解析',budget_configured_zero:'配置额度为零，后台付费工作暂停',request_exceeds_daily_limit:'单次请求超过日额度，需调整预算或分批处理',token_budget_exhausted:'今日 token 额度不足',call_budget_exhausted:'今日请求次数已满',purpose_call_budget_exhausted:'该用途的请求次数已满',background_budget_disabled:'后台付费工作已暂停',existing_request:'已有请求，等待核对结果',interrupted_request_unknown:'中断后的请求结果未知',BudgetRequestUnknown:'请求结果未知，未自动重发',BudgetAccountingError:'记账状态不确定，未自动重发'};
 
 function cell(row,value){
   const c=document.createElement('td');

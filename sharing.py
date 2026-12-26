@@ -6,7 +6,7 @@ import re
 LOG = logger
 
 # These are functional roles, never plugin names. History and independent learning
-# remain explicit user choices. The current reply itself belongs to AstrBot in shared mode.
+# remain explicit user choices. Reply ownership is configured separately.
 ROLES = (
     "web",
     "compose",
@@ -27,7 +27,7 @@ ROLES = (
     "draw",
     "meme",
 )
-POLICIES = ("自动", "星芽优先")
+POLICIES = ("自动", "星芽优先", "自动让位")
 # A tool name is only evidence when this exact tool is active on this request.
 TOOL_SETS = {
     "voice": ({"speak_aloud"}, {"text_to_speech"}),
@@ -79,7 +79,7 @@ def _tool_roles(tools, plugin):
 
 def valid_policy(value):
     return isinstance(value, str) and (
-        value in POLICIES or bool(re.fullmatch(r"plugin:[\w.\-]{1,128}", value))
+        value in POLICIES or bool(re.fullmatch(r"(?:plugin:|指定:)[\w.\-]{1,128}", value))
     )
 
 
@@ -154,10 +154,44 @@ def snapshot(plugin, event=None, req=None):
     return {"providers": found, "plugins": available}
 
 
+def _choice(config, key):
+    """Old free-mode settings often contain inactive automatic or named policies."""
+    raw = config.get("coexist_policy_" + key)
+    if valid_policy(raw) and (raw == "自动让位" or raw.startswith("指定:")):
+        return raw
+    if config.get("coexist_mode") == "插件共存":
+        if not valid_policy(raw) or raw == "自动":
+            return "自动让位"
+        if raw.startswith("plugin:"):
+            return "指定:" + raw[7:]
+    return "星芽优先"
+
+
+def panel_config(config):
+    """Project old settings without writing them or changing the effective speaker."""
+    values = dict(config)
+    for key in ROLES:
+        values["coexist_policy_" + key] = _choice(config, key)
+    if config.get("coexist_mode") == "插件共存":
+        values["coexist_mode"] = "自由组合"
+        for room in ("private", "group"):
+            key = "final_speaker_" + room
+            star = str(config.get(key, "")).strip() in ("星芽", "star")
+            values[key] = "星芽" if star else "AstrBot Agent"
+    return values
+
+
+def needs_view(config):
+    return config.get("coexist_mode") in ("插件共存", "自由组合") and any(
+        config.get("coexist_" + key, True) and _choice(config, key) != "星芽优先"
+        for key in ROLES
+    )
+
+
 def resolve(plugin, event=None, req=None):
     """Only narrow the current turn. Never enable an explicitly disabled feature."""
     original = plugin.config
-    if original.get("coexist_mode") != "插件共存":
+    if not needs_view(original):
         return original
     return apply_view(original, snapshot(plugin, event, req))
 
@@ -165,14 +199,14 @@ def resolve(plugin, event=None, req=None):
 def apply_view(original, view):
     """The panel and the running plugin use the same resolution rules."""
     values = dict(original)
+    if original.get("coexist_mode") not in ("插件共存", "自由组合"):
+        return values
     for key in ROLES:
-        choice = original.get("coexist_policy_" + key, "自动")
-        if not valid_policy(choice):
-            choice = "自动"
-        if choice == "自动":
+        choice = _choice(original, key)
+        if choice == "自动让位":
             give_way = bool(view.get("providers", {}).get(key))
-        elif choice.startswith("plugin:"):
-            peer = view.get("plugins", {}).get(choice[7:])
+        elif choice.startswith("指定:"):
+            peer = view.get("plugins", {}).get(choice[3:])
             give_way = peer is not None and key not in peer.get("unavailable", ())
         else:
             give_way = False

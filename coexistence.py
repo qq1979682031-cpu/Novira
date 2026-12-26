@@ -10,7 +10,8 @@ from copy import copy
 from types import SimpleNamespace
 
 LOG = logger
-MODES = ("完整模式", "自由组合", "插件共存")
+MODES = ("完整模式", "自由组合")
+LEGACY_MODE = "插件共存"
 FINAL_OPTIONS = ("自动", "星芽", "AstrBot Agent")
 # The schema, panel and routing use the same keys and defaults.
 OPTIONS = {
@@ -71,11 +72,11 @@ TOOLS = {
 
 
 def custom(config):
-    return config.get("coexist_mode") in MODES[1:]
+    return config.get("coexist_mode") in (MODES[1], LEGACY_MODE)
 
 
 def external(config):
-    return config.get("coexist_mode") == MODES[2]
+    return config.get("coexist_mode") == LEGACY_MODE
 
 
 def final_speaker(config, private=True):

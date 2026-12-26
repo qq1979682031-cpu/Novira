@@ -14,6 +14,83 @@ ZONE = dt.timezone(dt.timedelta(hours=8))
 _TASK_CACHE = {"at": 0, "data": None}
 
 
+def breeze_state(data, now=None):
+    """Balance checks and daily claim receipts are independent."""
+    if not isinstance(data, dict) or not data:
+        return {}
+    now = now or dt.datetime.now(dt.timezone.utc)
+    safe = {k: data.get(k) for k in (
+        "at", "check_only", "balance", "amount", "next_reset", "logged_in", "claimed_today"
+    )}
+    raw = str(data.get("raw") or "").strip()
+    if safe["logged_in"] is False or raw.startswith("401 "):
+        safe.update(logged_in=False, claimed_today=None, balance=None)
+    elif (data.get("error") or (raw and not raw.startswith("200 "))
+          or (safe["balance"] is None and not isinstance(safe["claimed_today"], bool))):
+        safe.update(logged_in=None, claimed_today=None, balance=None)
+        safe["error"] = "未取得有效回执，请检查网络和服务页面"
+    try:
+        # Older scripts store local wall-clock timestamps without a UTC offset.
+        at = dt.datetime.fromisoformat(str(safe["at"])).astimezone(dt.timezone.utc)
+        reset = (dt.datetime.fromisoformat(safe["next_reset"].replace("Z", "+00:00"))
+                 if safe["next_reset"] else at.replace(hour=0, minute=0, second=0, microsecond=0) + dt.timedelta(days=1))
+        current = at <= now < reset.astimezone(dt.timezone.utc)
+    except (AttributeError, TypeError, ValueError, OverflowError, OSError):
+        current = False
+    if not current:
+        safe.update(claimed_today=None, logged_in=None)
+        safe["error"] = "当前周期还没有有效检查，以下为上次记录"
+    return safe
+
+
+def breeze_history(lines):
+    """Keep a dated receipt separate from current status. Suppress raw responses."""
+    history, last = [], None
+    for line in lines:
+        match = re.match(r"^\[([0-9 :\-]{19})\] (.*)$", line)
+        if not match:
+            continue
+        stamp, msg = match.groups()
+        text = "检查未确认"
+        if " -> 200 " in msg:
+            try:
+                body = json.loads(msg.split(" -> 200 ", 1)[1])
+            except ValueError:
+                body = None
+            if isinstance(body, dict) and body.get("daily_claim_claimed_today") is True:
+                text, last = "已确认本周期领取", stamp
+            elif isinstance(body, dict) and body.get("balance") is not None:
+                text = "余额检查成功"
+        elif msg == "每日领取已确认":
+            text, last = msg, stamp
+        elif msg in ("只读检查已确认", "只读检查需登录", "每日领取需登录", "每日领取未确认", "只读检查未确认"):
+            text = msg
+        elif "Failed to parse URL" in msg or "站点页面未就绪" in msg:
+            text = "服务页面未就绪"
+        elif "401 " in msg:
+            text = "需要登录"
+        item = stamp + " · " + text
+        if not history or item != history[-1]:
+            history.append(item)
+    return history[-8:], last
+
+
+def job_reason(row):
+    # Never return raw model output, message text or transport exceptions.
+    allowed = {
+        "semantic_uncertain", "repair_source_not_bound", "extract_truncated",
+        "repair_requires_one_explicit_decision", "no_explicit_decision",
+        "interrupted_request_unknown", "interrupted_batch_result_unknown",
+        "budget_transport_unknown", "parse_invalid_json", "unknown_request",
+        "token_budget_exhausted", "call_budget_exhausted", "request_exceeds_daily_limit",
+        "purpose_call_budget_exhausted", "budget_configured_zero", "budget_deferred",
+    }
+    for code in (row.get("budget_reason"), row.get("outcome")):
+        if isinstance(code, str) and code in allowed:
+            return code
+    return "未记录可识别的原因"
+
+
 def read_json(path):
     """Read a local JSON object, returning no credentials to callers."""
     try:
@@ -160,9 +237,9 @@ def collect(db, plugin_dir, data_dir, now=None, check_task=True):
         with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
             con.row_factory = sqlite3.Row
 
-            def rows(sql):
+            def rows(sql, params=()):
                 try:
-                    return [dict(row) for row in con.execute(sql).fetchall()]
+                    return [dict(row) for row in con.execute(sql, params).fetchall()]
                 except sqlite3.Error:
                     gaps.append("部分数据库记录不可读，相关项目不作正常运行判断。")
                     return []
@@ -173,9 +250,27 @@ def collect(db, plugin_dir, data_dir, now=None, check_task=True):
             items.append(record("memory", "记忆提取与保存", "done" if one else "unknown", "有自动记忆落库" if one else "暂无自动入库记录", "最近保存的记忆 #" + str(one["id"]) + "；只证明这一条已保存，不代表每句都应记住。" if one else "没有记录不能推断提取成功或失败。", one.get("created_at"), "自动记忆记录", "/overview", current))
             for group in jobs:
                 if group["state"] in {"deferred", "unknown_request"} and group["n"]:
-                    pending = rows("SELECT j.id,j.kind,j.state,j.updated_at,j.budget_reason,j.budget_next_at,j.due_at FROM memory_retry_jobs j WHERE j.state='" + group["state"] + "' AND NOT EXISTS (SELECT 1 FROM source_tasks t WHERE t.task_key=j.ledger_task_key AND t.status IN ('done','skipped','failed','cancelled','superseded')) ORDER BY j.updated_at DESC LIMIT 50")
-                    evidence = [{"id": row["id"], "kind": clean(row["kind"]), "reason": clean(row.get("budget_reason")) or "任务记录没有说明具体原因", "at": stamp(row.get("updated_at")) or None, "due_at": stamp(row.get("budget_next_at") or row.get("due_at")) or None} for row in pending]
-                    alerts.append({"state": "unknown" if group["state"] == "unknown_request" else "waiting", "title": f"记忆任务有 {group['n']} 项" + ("结果未知" if group["state"] == "unknown_request" else "延期等待"), "detail": "结果未知的请求应先核对，不能直接认定失败或自动重发。" if group["state"] == "unknown_request" else "展开可看每项的记录原因和原计划时间；原计划不代表届时一定会执行。", "link": "/budget", "records": evidence})
+                    unknown = group["state"] == "unknown_request"
+                    pending = rows("""
+                        SELECT j.id,j.kind,j.updated_at,j.budget_reason,
+                            CASE WHEN json_valid(j.result) THEN
+                              coalesce(json_extract(j.result,'$.reason'),json_extract(j.result,'$.error'))
+                            ELSE substr(j.result,1,64) END AS outcome
+                        FROM memory_retry_jobs j WHERE j.state=?
+                        AND NOT EXISTS (SELECT 1 FROM source_tasks t WHERE t.task_key=j.ledger_task_key
+                            AND t.status IN ('done','skipped','failed','cancelled','superseded'))
+                        ORDER BY j.updated_at DESC LIMIT 50""", (group["state"],))
+                    evidence = [{"id": row["id"], "kind": clean(row["kind"]),
+                                 "reason": job_reason(row),
+                                 "at": stamp(row["updated_at"]) or None, "due_at": None}
+                                for row in pending]
+                    alerts.append({
+                        "state": "unknown",
+                        "title": f"记忆任务有 {group['n']} 项" + ("结果未知" if unknown else "已暂存"),
+                        "detail": ("请求中断或缺少回执，无法确认是否计费。请先核对服务商记录，不会自动重发。"
+                                   if unknown else "未取得可靠结论，已停止自动重试。可核对原对话，确有必要再手动补记。"),
+                        "link": "/budget" if unknown else "/overview", "records": evidence,
+                    })
             learning = rows("SELECT state,decision,reason,updated_at FROM dialogue_learning_jobs ORDER BY updated_at DESC LIMIT 1")
             one = learning[0] if learning else {}
             state = "done" if one.get("state") == "complete" else "waiting" if one.get("state") in {"deferred", "pending", "queued"} else "unknown"
@@ -189,7 +284,7 @@ def collect(db, plugin_dir, data_dir, now=None, check_task=True):
             newest = rows("SELECT state,last_mention_at FROM commitments ORDER BY last_mention_at DESC,id DESC LIMIT 1")
             at = newest[0].get("last_mention_at") if newest else None
             items.append(record("commitments", "约定跟进", "waiting" if open_count else "recorded" if counts else "unknown", f"{open_count} 项约定待跟进" if open_count else "目前没有待跟进约定" if counts else "暂无约定记录", f"已完成 {counts.get('fulfilled', 0)} 项；此处按约定库状态展示，不代表提醒任务已成功发送。", at, "约定状态记录", "/wishes", current))
-            runs = rows("SELECT r.status,r.started_at,r.finished_at,r.error,d.id AS saved FROM diary_schedule_runs r LEFT JOIN diary d ON d.id=r.diary_id ORDER BY r.date DESC LIMIT 1")
+            runs = rows("SELECT r.status,r.started_at,r.finished_at,r.error,d.id AS saved FROM diary_schedule_runs r LEFT JOIN diary d ON d.id=r.diary_id WHERE r.date NOT LIKE 'manual:%' ORDER BY r.date DESC LIMIT 1")
             one = runs[0] if runs else {}
             complete = one.get("status") == "complete" and one.get("saved") is not None
             state = "done" if complete else "failed" if one.get("status") in {"failed", "error"} else "unknown"

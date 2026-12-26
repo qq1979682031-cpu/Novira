@@ -6,105 +6,104 @@
   },
   "coexist_mode": {
     "type": "string",
-    "description": "插件共存 · 工作模式",
+    "description": "功能分工 · 工作模式",
     "options": [
       "完整模式",
-      "自由组合",
-      "插件共存"
+      "自由组合"
     ],
     "default": "完整模式"
   },
   "final_speaker_private": {
     "type": "string",
-    "description": "完整模式固定星芽；自由组合/插件共存时的私聊最终说话者",
+    "description": "完整模式固定星芽；自由组合时的私聊最终说话者",
     "options": [
       "自动",
       "星芽",
       "AstrBot Agent"
     ],
     "default": "自动",
-    "hint": "完整模式下不生效；仅自由组合/插件共存可覆盖。"
+    "hint": "完整模式下不生效；仅自由组合可覆盖。"
   },
   "final_speaker_group": {
     "type": "string",
-    "description": "完整模式固定星芽；自由组合/插件共存时的群聊最终说话者",
+    "description": "完整模式固定星芽；自由组合时的群聊最终说话者",
     "options": [
       "自动",
       "星芽",
       "AstrBot Agent"
     ],
     "default": "自动",
-    "hint": "完整模式下不生效；仅自由组合/插件共存可覆盖。"
+    "hint": "完整模式下不生效；仅自由组合可覆盖。"
   },
   "coexist_history": {
     "type": "bool",
-    "description": "插件共存 · 对话记录",
+    "description": "功能分工 · 对话记录",
     "hint": "保存对话原文。关闭后不追加历史或归档，独立开启的提取、学习仍会保留所需凭据。",
     "default": true
   },
   "coexist_memory": {
     "type": "bool",
-    "description": "插件共存 · 记忆检索",
+    "description": "功能分工 · 记忆检索",
     "hint": "按需提供长期记忆与旧对话，不控制新记忆提取。",
     "default": true
   },
   "coexist_record": {
     "type": "bool",
-    "description": "插件共存 · 从聊天提取长期记忆",
+    "description": "功能分工 · 从聊天提取长期记忆",
     "hint": "同时遵守记忆提取页的开关。关闭后仍可单独学习相处方式。",
     "default": true
   },
   "coexist_learning": {
     "type": "bool",
-    "description": "插件共存 · 关闭记忆提取时继续相处学习",
+    "description": "功能分工 · 关闭记忆提取时继续相处学习",
     "hint": "需已开启相处学习。仅处理新对话，沿用后台用量限制。",
     "default": false
   },
   "coexist_interaction": {
     "type": "bool",
-    "description": "插件共存 · 相处要求",
+    "description": "功能分工 · 相处要求",
     "hint": "使用已生效的要求、表达经验和场景规则。",
     "default": true
   },
   "coexist_mood": {
     "type": "bool",
-    "description": "插件共存 · 情绪联动",
+    "description": "功能分工 · 情绪联动",
     "hint": "可独立评估情绪。关闭后理解仍可运行。",
     "default": true
   },
   "coexist_energy": {
     "type": "bool",
-    "description": "插件共存 · 精力",
+    "description": "功能分工 · 精力",
     "hint": "控制精力变化及聊天材料。作息默认跟随精力，也可以分开。",
     "default": true
   },
   "coexist_promises": {
     "type": "bool",
-    "description": "插件共存 · 跟进愿望与约定",
+    "description": "功能分工 · 跟进愿望与约定",
     "hint": "用本人原话判断是否兑现，共存时可结合已同步的前文。",
     "default": true
   },
   "coexist_proactive": {
     "type": "bool",
-    "description": "插件共存 · 允许星芽主动联系",
+    "description": "功能分工 · 允许星芽主动联系",
     "hint": "还需在主动消息中启用。交给其他插件时可关闭，避免重复联系。",
     "default": true
   },
   "coexist_voice": {
     "type": "bool",
-    "description": "插件共存 · 提供语音工具",
+    "description": "功能分工 · 提供语音工具",
     "hint": "仅控制星芽自己的语音工具。",
     "default": true
   },
   "coexist_draw": {
     "type": "bool",
-    "description": "插件共存 · 提供绘图工具",
+    "description": "功能分工 · 提供绘图工具",
     "hint": "画室已配置时生效。",
     "default": true
   },
   "coexist_meme": {
     "type": "bool",
-    "description": "插件共存 · 提供表情与图片工具",
+    "description": "功能分工 · 提供表情与图片工具",
     "hint": "包括查找、发送和收藏，其他插件的同名工具不受影响。",
     "default": true
   },
@@ -532,62 +531,62 @@
   },
   "coexist_policy_memory": {
     "type": "string",
-    "description": "插件共存 · 记忆检索分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 记忆检索分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_policy_record": {
     "type": "string",
-    "description": "插件共存 · 从聊天提取长期记忆分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 从聊天提取长期记忆分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_policy_interaction": {
     "type": "string",
-    "description": "插件共存 · 相处要求分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 相处要求分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_policy_mood": {
     "type": "string",
-    "description": "插件共存 · 情绪联动分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 情绪联动分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_policy_energy": {
     "type": "string",
-    "description": "插件共存 · 精力分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 精力分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_policy_promises": {
     "type": "string",
-    "description": "插件共存 · 跟进愿望与约定分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 跟进愿望与约定分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_policy_proactive": {
     "type": "string",
-    "description": "插件共存 · 允许星芽主动联系分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 允许星芽主动联系分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_policy_voice": {
     "type": "string",
-    "description": "插件共存 · 提供语音工具分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 提供语音工具分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_policy_draw": {
     "type": "string",
-    "description": "插件共存 · 提供绘图工具分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 提供绘图工具分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_policy_meme": {
     "type": "string",
-    "description": "插件共存 · 提供表情与图片工具分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 提供表情与图片工具分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "followup_enabled": {
@@ -612,103 +611,103 @@
   },
   "coexist_web": {
     "type": "bool",
-    "description": "插件共存 · 联网查询",
+    "description": "功能分工 · 联网查询",
     "hint": "按需提供星芽的联网工具，不影响其他插件。",
     "default": true
   },
   "coexist_policy_web": {
     "type": "string",
-    "description": "插件共存 · 联网查询分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 联网查询分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_compose": {
     "type": "bool",
-    "description": "插件共存 · 组织回复",
+    "description": "功能分工 · 组织回复",
     "hint": "由星芽组织正文或向 Agent 提供表达指导。关闭后交回 AstrBot，不接管发送。",
     "default": true
   },
   "coexist_policy_compose": {
     "type": "string",
-    "description": "插件共存 · 组织回复分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 组织回复分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_understanding": {
     "type": "bool",
-    "description": "插件共存 · 对话理解",
+    "description": "功能分工 · 对话理解",
     "hint": "独立判断本轮含义。交给 Agent 时，仅在本人私聊的标准请求中提供理解摘要。",
     "default": true
   },
   "coexist_policy_understanding": {
     "type": "string",
-    "description": "插件共存 · 对话理解分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 对话理解分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_group": {
     "type": "bool",
-    "description": "插件共存 · 群聊参与",
+    "description": "功能分工 · 群聊参与",
     "hint": "沿用群聊范围和参与模式。关闭后群聊交给 AstrBot，不影响私聊。",
     "default": true
   },
   "coexist_policy_group": {
     "type": "string",
-    "description": "插件共存 · 群聊参与分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 群聊参与分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_profile": {
     "type": "bool",
-    "description": "插件共存 · 用户画像",
+    "description": "功能分工 · 用户画像",
     "hint": "按需使用已确认的画像。缺少画像时不影响其他材料。",
     "default": true
   },
   "coexist_policy_profile": {
     "type": "string",
-    "description": "插件共存 · 用户画像分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 用户画像分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_life": {
     "type": "bool",
-    "description": "插件共存 · 自主生活与学习",
+    "description": "功能分工 · 自主生活与学习",
     "hint": "负责自主活动、兴趣学习和相关经历。仍遵守原有时段和预算。",
     "default": true
   },
   "coexist_policy_life": {
     "type": "string",
-    "description": "插件共存 · 自主生活与学习分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 自主生活与学习分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_diary": {
     "type": "bool",
-    "description": "插件共存 · 日记",
+    "description": "功能分工 · 日记",
     "hint": "自动写日记并按需使用日记背景。保留已有日记和手动管理。",
     "default": true
   },
   "coexist_policy_diary": {
     "type": "string",
-    "description": "插件共存 · 日记分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · 日记分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_qq": {
     "type": "bool",
-    "description": "插件共存 · QQ 扩展",
+    "description": "功能分工 · QQ 扩展",
     "hint": "控制星芽的空间定时任务、戳一戳等 QQ 互动。",
     "default": true
   },
   "coexist_policy_qq": {
     "type": "string",
-    "description": "插件共存 · QQ 扩展分工",
-    "hint": "自动识别可用的外部能力。星芽优先仅保留星芽自己的功能，不会更改其他插件。",
+    "description": "功能分工 · QQ 扩展分工",
+    "hint": "自由组合可选星芽优先、自动让位或指定:插件名。旧值“自动”沿用原模式的分工，建议在星芽面板选择。",
     "default": "自动"
   },
   "coexist_sleep_mode": {
     "type": "string",
-    "description": "插件共存 · 作息与睡眠",
+    "description": "功能分工 · 作息与睡眠",
     "options": [
       "跟随精力",
       "独立开启",
@@ -719,7 +718,7 @@
   },
   "coexist_learning_mode": {
     "type": "string",
-    "description": "插件共存 · 相处学习",
+    "description": "功能分工 · 相处学习",
     "options": [
       "沿用旧设置",
       "开启",

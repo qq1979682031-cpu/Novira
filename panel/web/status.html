@@ -49,10 +49,10 @@ dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 <link rel="stylesheet" href="/web/css/nocturne.css?v=20261210novira">
 <script defer src="/web/js/nocturne.js?v=20261210nav"></script>
 <link rel="stylesheet" href="/web/css/runtime-status.css?v=20261202b">
-<script defer src="/web/js/runtime-status.js?v=20261202b"></script>
+<script defer src="/web/js/runtime-status.js?v=11106"></script>
 
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
-<script defer src="/web/js/novira.js?v=20261212b"></script>
+<script defer src="/web/js/novira.js?v=11106"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
 <link rel="stylesheet" href="/web/css/reading.css?v=11105">
 </head>
@@ -365,7 +365,9 @@ async function loadBreeze() {
   const login=s.logged_in===true?'已登录':s.logged_in===false?'未登录或已过期':'登录状态未知';
   const rows = [
     ['账号状态', login],
+    ...(s.error ? [['检查结果', s.error]] : []),
     ['余额', s.balance],
+    ...(d.last_receipt ? [['上次确认已领', d.last_receipt]] : []),
     ['每日额度', s.amount],
     ['下次重置', s.next_reset ? String(s.next_reset).replace('T',' ').replace('+00:00',' UTC') : null],
     ['上次检查', s.at ? String(s.at).replace('T',' ') : null],
@@ -384,7 +386,7 @@ async function loadBreeze() {
     <div id="breezeMsg" role="status"></div>
     <details class="nv-disclosure">
       <summary>领取计划与日志</summary>
-      <p class="note">每天 08:05 自动领取，09:05、12:05、16:05、20:05 和登录后也会补领。每日重置时间为 UTC 00:00。</p>
+      <p class="note">实际执行时间以本机计划任务为准。刷新只读取本机记录，余额查询成功不能证明已领取。</p>
       <div id="breezeLog" tabindex="0" aria-label="领取日志"></div>
     </details>
   </section>`;
@@ -401,15 +403,19 @@ async function loadBreeze() {
   log.scrollTop=scroll;
 }
 
+let claiming=false;
 async function breezeClaim() {
+  if(claiming)return;
+  claiming=true;
   const msg = document.getElementById('breezeMsg');
   msg.textContent = '领取中…（十几秒）';
   try {
     const d = await (await fetch('/api/breeze/claim', {method: 'POST'})).json();
-    msg.textContent = d.ok ? '领取检查已完成，请查看今日状态' : ('没成功：' + (d.reason || d.err || ''));
+    msg.textContent = d.ok ? '领取检查已完成，请查看今日状态' : ('未确认 · ' + (d.reason || '请先核对状态'));
   } catch (e) {
     msg.textContent = '请求失败：' + e;
   }
+  claiming=false;
   loadBreeze();
 }
 

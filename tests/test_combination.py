@@ -108,7 +108,7 @@ class Modules(unittest.IsolatedAsyncioTestCase):
         groups = [set(), keys] + [{k} for k in keys] + [keys-{k} for k in keys]
         groups += [set(pair) for pair in combinations(keys, 2)]
         for active in groups:
-            for mode in co.MODES[1:]:
+            for mode in (*co.MODES[1:], co.LEGACY_MODE):
                 cfg = options(*active, mode=mode)
                 self.assertEqual(keys - co.disabled(cfg), active)
                 self.assertEqual(co.final_speaker(cfg) == "star", "compose" in active and mode=="自由组合")
@@ -119,8 +119,89 @@ class Modules(unittest.IsolatedAsyncioTestCase):
                                  {"compose", "group"} <= active and mode=="自由组合")
             self.assertFalse(co.disabled(options(*active, mode=co.MODES[0])))
 
+    def test_two_modes_and_legacy_projection(self):
+        schema = json.loads((ROOT / "_conf_schema.json").read_text("utf8"))
+        self.assertEqual(schema["coexist_mode"]["options"], ["完整模式", "自由组合"])
+        view = {"plugins": {"peer": {"unavailable": ["energy"]}},
+                "providers": {key: ["peer"] for key in sharing.ROLES}}
+        for mode in (*co.MODES, co.LEGACY_MODE):
+            for owner in ("自动", "星芽", "AstrBot Agent"):
+                old = dict(coexist_mode=mode, final_speaker_private=owner, coexist_policy_energy="plugin:peer",
+                           coexist_policy_memory="自动", coexist_policy_voice="plugin:peer",
+                           coexist_policy_compose="星芽优先", coexist_policy_group="星芽优先", coexist_draw=False)
+                before = old.copy()
+                new = sharing.panel_config(old)
+                self.assertEqual(old, before)
+                self.assertEqual(sharing.panel_config(new), new)
+                self.assertEqual(sharing.needs_view(old), mode == co.LEGACY_MODE)
+                for snapshot in (view, {}):
+                    a, b = (sharing.apply_view(cfg, snapshot) for cfg in (old, new))
+                    self.assertEqual(co.disabled(a), co.disabled(b))
+                    for private in (True, False):
+                        self.assertEqual(co.final_speaker(a, private), co.final_speaker(b, private))
+                    self.assertTrue(co.uses(b, "energy"))
+                    for key in ("voice", "memory"):
+                        self.assertEqual(co.uses(b, key), not snapshot or mode != co.LEGACY_MODE)
+        mixed = dict(coexist_mode="自由组合", coexist_policy_voice="指定:peer",
+                     coexist_policy_memory="自动让位", coexist_policy_energy="指定:peer",
+                     final_speaker_group="AstrBot Agent", coexist_draw=False)
+        self.assertTrue(sharing.needs_view(mixed))
+        cfg = sharing.apply_view(mixed, view)
+        self.assertEqual(co.disabled(cfg), {"memory", "voice", "draw"})
+        self.assertEqual(co.final_speaker(cfg), "star")
+        self.assertEqual(co.final_speaker(cfg, False), "agent")
+        self.assertEqual(co.disabled(sharing.apply_view(mixed, {})), {"draw"})
+
+    def test_diagnostics_do_not_guess_or_expose_raw_results(self):
+        import datetime as dt
+        from panel.runtime_evidence import breeze_history, breeze_state, job_reason
+        now = dt.datetime(2026, 12, 27, 1, tzinfo=dt.timezone.utc)
+        sample = dict(at=now.isoformat(), logged_in=True, raw="Failed to parse URL")
+        state = breeze_state(sample, now)
+        self.assertIsNone(state["logged_in"])
+        self.assertNotIn("raw", state)
+        sample.update(balance=0, raw="200 {}")
+        self.assertIsNone(breeze_state(sample, now)["claimed_today"])
+        sample.update(claimed_today=True)
+        self.assertTrue(breeze_state(sample, now)["claimed_today"])
+        self.assertIsNone(breeze_state(sample, now + dt.timedelta(days=1))["claimed_today"])
+        history, last = breeze_history(['[2026-12-27 09:05:00] 领取结果 -> 200 {"daily_claim_claimed_today":true,"private":42}'])
+        self.assertEqual(last, "2026-12-27 09:05:00")
+        self.assertNotIn("private", str(history))
+        self.assertEqual(job_reason({"outcome": "semantic_uncertain"}), "semantic_uncertain")
+        self.assertNotIn("private", job_reason({"outcome": "private"}))
+
+    def test_latest_schedule_is_not_a_manual_diary(self):
+        import sqlite3
+        from contextlib import closing
+        from panel.runtime_evidence import collect
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "memory.db"
+            with closing(sqlite3.connect(path)) as con:
+                con.executescript("""
+                    CREATE TABLE diary_schedule_runs(date,status,diary_id,started_at,finished_at,error);
+                    CREATE TABLE diary(id);
+                    INSERT INTO diary VALUES(1),(2);
+                    INSERT INTO diary_schedule_runs VALUES('manual:sample','complete',1,100,110,NULL),
+                        ('2026-12-26','complete',2,200,210,NULL);
+                    CREATE TABLE source_tasks(task_key,status);
+                    CREATE TABLE memory_retry_jobs(id,kind,state,updated_at,budget_reason,result,ledger_task_key);
+                    INSERT INTO source_tasks VALUES('closed','failed');
+                    INSERT INTO memory_retry_jobs VALUES(1,'batch','deferred',10,NULL,'{"error":"extract_truncated"}','open'),
+                        (2,'batch','deferred',20,NULL,'{}','closed'),
+                        (3,'batch','unknown_request',30,NULL,'sensitive','unknown');
+                """)
+            report = collect(path, directory, directory, now=220, check_task=False)
+            diary = next(x for x in report["items"] if x["key"] == "diary")
+            self.assertEqual((diary["state"], diary["at"]), ("done", 210))
+            jobs = {r["id"]: r for a in report["attention"] for r in a.get("records", [])}
+            self.assertEqual(set(jobs), {1, 3})
+            self.assertEqual(jobs[1]["reason"], "extract_truncated")
+            self.assertIsNone(jobs[1]["due_at"])
+            self.assertNotIn("sensitive", str(jobs))
+
     def test_defaults(self):
-        for mode in co.MODES:
+        for mode in (*co.MODES, co.LEGACY_MODE):
             cfg = dict(coexist_mode=mode)
             self.assertTrue(co.learning(cfg))
             self.assertTrue(co.sleep_enabled(cfg))

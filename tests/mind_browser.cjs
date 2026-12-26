@@ -54,11 +54,16 @@ async function exercise(browser,embedded){
   const f=embedded?page.frames()[1]:page.mainFrame();
   if(embedded)assert.equal(await f.evaluate(()=>window.origin),'null');
   for(let i=0;i<tabs.length;i++){
-    if(i)await f.locator('.nv-tab').nth(i).click();
+    if(i){
+      const target=f.locator('.nv-tab[href="'+tabs[i]+'"]');
+      if(!await target.count())await f.locator('.nv-diagnostics').click();
+      await target.click();
+    }
     await f.waitForURL(url=>url.pathname===tabs[i]);
     await f.locator(content[i]).first().waitFor();
     if(i===0){
-      assert.match(await f.locator('.mi-basis').innerText(),/海边还是山里/);
+      assert.equal(await f.locator('.mi-basis,.mi-plan,.nv-tab[href="/mind-tools"]').count(),0);
+      assert.equal(await f.locator('.mi-reading a[href^="/mind-history?turn="]').count(),1);
       assert.match(await f.locator('.mi-reading').innerText(),/语音 · 未成功/);
     }
     if(i===5)assert.match(await f.locator('#mi-content').innerText(),/输入 410 · 输出 65/);
@@ -79,6 +84,7 @@ async function exercise(browser,embedded){
       if(embedded)assert.equal(new URL(f.url()).searchParams.get('__nebula_embed'),'fixture');
     }
     if(i===4){
+      assert.match(await f.locator('.mi-basis').innerText(),/海边还是山里/);
       await f.locator('.mi-entry').last().click();
       assert.equal(await f.locator('.mi-reading h2').innerText(),'第二条');
     }

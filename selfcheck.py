@@ -801,7 +801,7 @@ def _evaluate(fn):
         import coexistence
         if fn==check_affect_ledger and not coexistence.mood_enabled(cfg):
             return health.item("情绪账本","off","情绪记录已关闭或让位")
-        if fn in (check_assembly,health.pact_check) and (not cfg.get("enabled",True) or coexistence.external(cfg)):
+        if fn in (check_assembly,health.pact_check) and (not cfg.get("enabled",True) or all(coexistence.final_speaker(cfg, private) == "agent" for private in (True, False))):
             return health.item("回复材料" if fn==check_assembly else "表达理解","off","当前回复由其他模块负责")
         if fn in (check_data,check_units) and not coexistence.extracting(cfg):
             return health.item("记忆积累" if fn==check_data else "历史材料","off","自动提取已关闭或让位")

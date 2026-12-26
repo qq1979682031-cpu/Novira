@@ -221,7 +221,10 @@
   }
   mountCommunity();
 
-  function paintNavigation() {
+  const diagnostics = ['/selfcheck','/status','/budget','/mind-history','/mind-actions','/mind-tools','/trace']
+    .map(url => groups.flatMap(g => g.items).find(([,href]) => href === url));
+  const technical = href => diagnostics.some(([,url]) => url === href);
+  function paintNavigation(pro = technical(path)) {
     const group = groups.find(item => item.id === active);
     if (!group) return;
     primary.querySelectorAll('[data-nv-group]').forEach(node => {
@@ -231,7 +234,20 @@
       else node.removeAttribute('aria-current');
     });
     tabs.replaceChildren();
-    group.items.forEach(([label,href]) => {
+    const daily = group.items.filter(([,href]) => !technical(href));
+    const hasTools = daily.length !== group.items.length;
+    const switcher = document.createElement('button');
+    switcher.type = 'button';
+    switcher.className = 'nv-tab nv-diagnostics';
+    switcher.textContent = pro ? '‹ 返回日常' : '诊断';
+    switcher.setAttribute('aria-expanded', String(pro));
+    switcher.onclick = () => {
+      paintNavigation(!pro);
+      tabs.querySelector('.nv-diagnostics')?.focus({preventScroll:true});
+      tabs.scrollLeft = 0;
+    };
+    if (pro) tabs.append(switcher);
+    (pro ? diagnostics : daily).forEach(([label,href]) => {
       const url = new URL(href,location.origin);
       const view = url.searchParams.get('view');
       const local = home && url.pathname === '/' && group.id !== 'settings';
@@ -244,14 +260,15 @@
       node.textContent = label;
       tabs.append(node);
     });
-    if (group.id === 'mind') {
+    if (!pro && hasTools) tabs.append(switcher);
+    if (pro || group.id === 'mind') {
       const current = tabs.querySelector('.is-active');
       if (current) requestAnimationFrame(()=>{
         const delta = current.getBoundingClientRect().left - tabs.getBoundingClientRect().left;
         tabs.scrollLeft += delta - (tabs.clientWidth - current.offsetWidth) / 2;
       });
     }
-    if (group.id === 'home') {
+    if (!pro && group.id === 'home') {
       const picker = document.createElement('button');
       picker.className = 'nv-appearance';
       picker.type = 'button';

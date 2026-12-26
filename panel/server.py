@@ -2851,8 +2851,8 @@ SETTINGS_CATEGORIES = [
     },
     {
         "key": "coexistence",
-        "title": "插件共存",
-        "note": "完整模式由星芽完整负责；自由组合/插件共存的私聊、群聊最终说话者可以单独覆盖。外部对话限本人私聊，需对方经过 AstrBot 的标准对话流程。",
+        "title": "功能分工",
+        "note": "完整模式由星芽完整负责；自由组合的私聊、群聊最终说话者可以单独覆盖。外部对话限本人私聊，需对方经过 AstrBot 的标准对话流程。",
         "items": [
             _e("plugin", "coexist_mode", "工作模式", list(_co.MODES), "保存后约 2 秒生效。其他栏目的开关仍然有效。"),
             _e("plugin", "final_speaker_private", "私聊最终说话者", list(_co.FINAL_OPTIONS), "关闭组织回复时交给 AstrBot。选择 Agent 后，可由星芽提供表达指导，仍由 Agent 生成和发送。"),
@@ -3801,6 +3801,7 @@ def capability_map():
 @app.get("/api/settings")
 def settings_get():
     data = _load_settings()
+    data["plugin"] = _sharing.panel_config(data.get("plugin") or {})
     # 动态说明在这里生成——settings_get 不走 _setting_specs，
     # 所以占位必须在本函数替换，且每次请求重新算，不缓存。
     status = ""
@@ -4044,6 +4045,10 @@ def _save_settings(body: SettingsSave):
             except (ImportError, ValueError, TypeError):
                 rejected.append(f"{path}: 时间校验不可用")
                 continue
+        if (file_key == "plugin" and path.startswith(("coexist_", "final_speaker_"))
+                and _co.external(data.get("plugin", {}))):
+            data["plugin"] = _sharing.panel_config(data["plugin"])
+            touched.add("plugin")
         accepted.append(f"{file_key}::{path}")
         if _dig_get(data.get(file_key, {}), path) == value:
             continue
@@ -4545,7 +4550,7 @@ def _prompt_profile(preview=None):
 
     cfg = dict(preview or pp.config())
     routing = _read_json(PLUGIN_CONF, {})
-    if _co.external(routing):
+    if _sharing.needs_view(routing):
         from web_runtime import settings_ack
         if settings_ack(PLUGIN_CONF, PLUGIN_DATA).get("matched"):
             view = _read_json(os.path.join(PLUGIN_DATA, "settings_runtime.json"), {}).get("coexist_providers")
@@ -4749,6 +4754,7 @@ _BREEZE_PY = sys.executable
 
 
 def _breeze_state():
+    from runtime_evidence import breeze_state, breeze_history
     data = {}
     try:
         with open(_BREEZE_STATE, encoding="utf-8") as fh:
@@ -4756,15 +4762,18 @@ def _breeze_state():
     except Exception:
         data = {}
     try:
-        with open(_BREEZE_LOG, encoding="utf-8", errors="replace") as fh:
-            lines = fh.read().splitlines()[-8:]
+        with open(_BREEZE_LOG, "rb") as fh:
+            fh.seek(max(0, os.fstat(fh.fileno()).st_size - 32768))
+            lines = fh.read().decode("utf-8", errors="replace").splitlines()[-16:]
     except Exception:
         lines = []
+    history, last_receipt = breeze_history(lines)
     return {
         "ok": True,
         "installed": os.path.exists(_BREEZE_SCRIPT),
-        "state": data,
-        "log": lines,
+        "state": breeze_state(data),
+        "last_receipt": last_receipt,
+        "log": history,
     }
 
 
@@ -4785,12 +4794,12 @@ def breeze_claim():
             timeout=180,
             cwd=_BREEZE_DIR,
         )
-        return {
-            "ok": proc.returncode == 0,
-            "out": (proc.stdout or "")[-400:],
-            "err": (proc.stderr or "")[-300:],
-            **_breeze_state(),
-        }
+        result = _breeze_state()
+        state = result["state"]
+        result["ok"] = proc.returncode == 0 and state.get("claimed_today") is True
+        if not result["ok"]:
+            result["reason"] = state.get("error") or "尚未确认领取成功，请先核对领取状态"
+        return result
     except Exception as exc:
         return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
 
