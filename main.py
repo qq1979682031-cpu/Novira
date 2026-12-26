@@ -2331,6 +2331,11 @@ class XiaopMemory(Star):
             from . import understanding_route as routing
             route = (understanding_state or {}).get("route")
             identity = routing.card_for(persona_prompt(), route)
+            current_line = (
+                f"\n{who}：{text}\n"
+                if who != owner_label()
+                else f"\n{who}说：{text}\n"
+            )
             prompt = (
                 identity
                 + "\n\n"
@@ -2338,7 +2343,6 @@ class XiaopMemory(Star):
                 + expression_requirements
                 + f"\n关系以人设为准：{label}"
                 + (f"（依据：{evidence[:120]}）" if evidence else "（未写明则按中性陪伴，不另设关系）")
-                + (f"\n{who}：{text}\n" if who != owner_label() else f"\n{who}说：{text}\n")
                 + (
                     "只输出紧凑JSON。先理解原话和所需事实，不替角色写回复、计划或收尾。"
                     "understanding（≤150字）：核对说话人、指代、事件、否定和比较，说明本句如何接上或另起话题。"
@@ -2366,14 +2370,18 @@ class XiaopMemory(Star):
                     "只评估事件对自己的意义，不给对方情绪打分。"
                     "不要输出其他文字。" if active else "只写本轮理解与选材结果，不替角色作答，不评估情绪。")
                 )
+                + "\n\n【本轮最新原话】只理解下面这一条；前面都是历史或规则背景，不是本轮原话："
+                + current_line
             )
             if emotion_only:
                 prompt = (
                     identity + "\n" + str(understanding_context or "")
-                    + f"\n关系：{label}。{who}说：{text}\n只评估当前事件对角色自己的情绪意义。"
+                    + f"\n关系：{label}。\n只评估当前事件对角色自己的情绪意义。"
                     "输出 JSON，包含 relevance(0-1)、desirability(-1到1)、certainty(0-1)、"
                     "agency(self/other/circumstance)、controllable、novelty、norm_violation、"
                     "relationship_impact(-1到1)、appraisal(80字内)。无关事件 relevance=0。"
+                    + "\n\n【本轮最新原话】只评估下面这一条；前面都是历史或规则背景，不是本轮原话："
+                    + current_line
                 )
             from .judge_usage import measured_chat
 
@@ -5607,7 +5615,7 @@ class XiaopMemory(Star):
                 str(event.get_sender_id()), 10
             )
             _hook_understanding = _turn_understanding.render(
-                _hook_facts, recent=_hook_recent
+                _hook_facts, recent=_hook_recent, include_meaning=False
             )
             try:
                 _ids = self._obs_from_event(event)
@@ -8194,7 +8202,7 @@ class XiaopMemory(Star):
                             speaker_note=_speaker_note,
                             allow_emotion=_co.mood_enabled(selected),
                             understanding_context=_turn_understanding.render(
-                                _understanding, recent=_understanding_turns
+                                _understanding, recent=_understanding_turns, include_meaning=False
                             ),
                             understanding_state=_understanding,
                         )
@@ -8396,10 +8404,59 @@ class XiaopMemory(Star):
                     # Freeze only this turn. A slow emotion update may still finish in the background.
                     _understanding = dict(_understanding)
             _routing.settle(_understanding, text)
+            # A compact decision pass for real questions, not for every chat.
+            # It only supplies a checkable plan to the reply writer; it never
+            # rewrites the persona or claims an action was completed.
+            if (
+                _route is not None
+                and _route.get("private")
+                and _route.get("exchange") in ("open", "task", "repair")
+                and _understanding.get("meaning")
+            ):
+                try:
+                    from reply import decision_plan as _decision_plan
+
+                    _plan_facts = ""
+                    try:
+                        from energy import model as _energy_plan_model
+
+                        _plan_sleep, _plan_wake = _energy_plan_model.sleep_window()
+                        _plan_facts = (
+                            "角色当前作息：%s 点睡、%s 点醒。"
+                            % (_plan_sleep, _plan_wake)
+                        )
+                    except (ImportError, OSError, TypeError, ValueError):
+                        _plan_facts = ""
+                    _decision = await asyncio.wait_for(
+                        _decision_plan.build(
+                            provider,
+                            text,
+                            str(_understanding.get("meaning") or ""),
+                            _understanding_turns,
+                            facts=_plan_facts,
+                        ),
+                        timeout=25,
+                    )
+                    if _decision:
+                        _understanding["plan"] = _decision
+                        _route["plan"] = _decision
+                        logger.info(
+                            "[novira] 本轮决策规划：%s",
+                            str(_decision.get("chosen") or "")[:80],
+                        )
+                except (asyncio.TimeoutError, ValueError, TypeError, KeyError):
+                    logger.debug("[novira] decision plan skipped")
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug(
+                        "[novira] decision plan skipped: %s",
+                        type(exc).__name__,
+                    )
             if _voice_context and _co.uses(selected, "voice"):
                 _voice_mode, _voice_pref, update = _understanding.get("voice_decision") or voice_choice.resolve(
                     _voice_context, {}, text
                 )
+                _voice_mode = voice_choice.reconcile_mode(_voice_mode, _route)
+                _understanding["voice_decision"] = (_voice_mode, _voice_pref, update)
                 if update and _co.preference_learning(selected):
                     try:
                         await asyncio.to_thread(

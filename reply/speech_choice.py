@@ -76,6 +76,8 @@ def request_for(
     expression_example=None,
     mood_context="",
     no_recalled_history=False,
+    meaning_already_in_context=False,
+    meaning_missing=False,
 ):
     """Build the final contract for any current understood owner-private turn.
 
@@ -90,6 +92,9 @@ def request_for(
         expression_example: The same admitted example as an explicit demonstration.
         mood_context: A revalidated numeric mood rendered by the local formatter.
         no_recalled_history: Retrieval supplied no memory or archive excerpts.
+        meaning_already_in_context: The meaning is already in the quoted material.
+        meaning_missing: Include the current meaning here because the caller
+            rendered the understanding block without it.
 
     Returns:
         One ordinary generation request without draft utterances, or None
@@ -146,10 +151,19 @@ def request_for(
                     1,
                 )
             instructions.insert(0, expression_reference)
-    # Keep the interpretation of an answered exchange in the quoted material,
-    # never in the system instructions or in an assistant turn.
+    # Keep the interpretation in the quoted material, never in the system
+    # instructions or in an assistant turn. Casual turns render without the
+    # interpretation block, so they still need this one copy; answered turns
+    # keep the wording it had before.
     connection = ""
-    if exchange == "settled" and expression.get("answered") is True:
+    if (
+        not meaning_already_in_context
+        and (
+            meaning_missing
+            or (exchange == "settled" and expression.get("answered") is True)
+        )
+        and str(state.get("meaning") or "").strip()
+    ):
         connection = str(state.get("meaning") or "").strip()[:150]
     guidance = _GUIDANCE.get(exchange, "")
     if (

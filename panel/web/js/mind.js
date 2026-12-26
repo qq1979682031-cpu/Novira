@@ -81,6 +81,23 @@
     card.append(el('div','mi-eyebrow',when(r)+'   ·   '+label(r.status)),el('h2','',summary(r)));
     if(r.meaning)card.append(el('p','mi-meaning',r.meaning));
     else card.append(el('p','',r.private?'这轮没有可用的理解摘要。':'这段会话只保留调度概况。'));
+    if(r.plan?.chosen){
+      const plan=el('details','mi-plan');
+      const head=el('summary');
+      const title=el('span','mi-plan-title',r.plan.chosen);
+      title.title=r.plan.chosen;
+      head.append(el('span','mi-plan-label','本轮规划'),title,el('span','mi-plan-caret','⌄'));
+      head.lastChild.setAttribute('aria-hidden','true');
+      const body=el('div','mi-plan-body');
+      body.append(el('p','mi-mini','只用于想清楚，不是台词'));
+      if(r.plan.goal)body.append(item('目标',r.plan.goal));
+      if(r.plan.constraints?.length)body.append(item('条件',r.plan.constraints.join('；')));
+      if(r.plan.options?.length)body.append(item('候选',r.plan.options.map(o=>o.choice+(o.fits?' ✓':' ✗')).join('；')));
+      body.append(item('结论',r.plan.chosen));
+      if(r.plan.caveat)body.append(item('取舍',r.plan.caveat));
+      plan.append(head,body);
+      card.append(plan);
+    }
     if(r.timed_out)card.append(el('p','','本轮未及时取得完整判断，已沿用常规流程。'));
     card.append(item('判断依据',label(r.identity)+' · 近期 '+r.recent+' 条'));
     if(r.facts?.length)card.append(item('现场记录',r.facts.map(k=>({sleep:'作息记录',busy:'忙碌安排',energy:'当前精力'})[k]).join('、')));
@@ -141,6 +158,7 @@
     material.append(el('p','mi-mini','选入材料只表示已提供给回复模型。'));
     actions.append(item('调度',label(r.mode)),item('理解建议',r.selected?describe(r.selected):'未指定'),
       item('备选工具',describe(r.available)),item('调用记录',describe(r.calls)));
+    if(r.plan?.chosen)actions.append(item('规划结论',r.plan.chosen));
     for(const [op,ok] of r.results||[])actions.append(item('图像操作 · '+label(op),ok?'成功':'未完成'));
     if(r.fallback)actions.append(item('工具流程','异常后已尝试文字回复'));
     actions.append(item('送达记录',describe([...(r.sent?[r.sent+' 条文字']:[]),...(r.receipts||[])],label(r.status))));

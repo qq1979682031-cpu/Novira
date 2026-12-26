@@ -168,6 +168,20 @@ def render(state=None, *, recent=None, media_context="", include_meaning=True):
             "初步解读只见局部前文，先核对完整对话与材料；其中的推测或缺失不作结论："
             + str(state["meaning"])[:200]
         )
+    plan = (state or {}).get("plan") if include_meaning else None
+    if isinstance(plan, dict) and plan.get("chosen"):
+        lines = ["【本轮内部规划】只用于把问题想完整，不要复述过程或说这是内部计划。"]
+        if plan.get("goal"):
+            lines.append("目标：" + str(plan["goal"])[:180])
+        if plan.get("constraints"):
+            lines.append(
+                "条件：" + "；".join(str(x)[:160] for x in plan["constraints"][:6])
+            )
+        if plan.get("chosen"):
+            lines.append("结论：" + str(plan["chosen"])[:300])
+        if plan.get("caveat"):
+            lines.append("取舍：" + str(plan["caveat"])[:200])
+        parts.append("\n".join(lines))
     if media_context:
         parts.append(str(media_context))
     return "\n".join(parts)

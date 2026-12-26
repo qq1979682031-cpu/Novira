@@ -384,7 +384,7 @@ async def prepare(plugin, event, req, owner, selected=None):
                     understanding_state=facts,
                     allow_emotion=mood_enabled(cfg),
                     understanding_context=turn_understanding.render(
-                        facts, recent=recent[-10:]
+                        facts, recent=recent[-10:], include_meaning=False
                     ),
                 )
             if task is not None:

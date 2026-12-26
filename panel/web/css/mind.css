@@ -43,6 +43,15 @@
 .mi-line span,.mi-mini{color:var(--quiet)}
 .mi-line strong{font-weight:500;text-align:right}
 .mi-mini{font-size:13px;padding:7px 0 15px}
+#mind-page .mi-plan{margin:0 0 14px;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+#mind-page .mi-plan>summary{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 0!important;list-style:none}
+#mind-page .mi-plan>summary::-webkit-details-marker{display:none}
+.mi-plan-label{flex:none;font-size:12px;letter-spacing:.08em;color:var(--gold)}
+.mi-plan-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--paper)}
+.mi-plan-caret{flex:none;font-size:12px;color:var(--quiet);transition:transform .18s}
+.mi-plan[open] .mi-plan-caret{transform:rotate(180deg)}
+.mi-plan-body{padding:0 0 12px}
+#mind-page .mi-plan .mi-line{padding:9px 0;font-size:13px}
 #mind-page a.mi-link{margin-top:18px;color:var(--gold)!important;text-decoration:none;font-weight:500;display:inline-block}
 #mind-page button.mi-entry{display:grid;width:100%;text-align:left;align-items:center;grid-template-columns:155px minmax(0,1fr) auto;gap:10px!important;padding:14px 4px!important;background:transparent!important;border:none!important;border-top:1px solid var(--border)!important;border-radius:0!important;color:var(--quiet)!important}
 .mi-entry b{font-weight:500;color:var(--paper);text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-size:14px}

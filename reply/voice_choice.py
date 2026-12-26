@@ -134,6 +134,23 @@ def resolve(ctx, decision, text):
     return mode, pref, update
 
 
+def reconcile_mode(mode, route):
+    """Keep the voice text instruction aligned with the tools actually offered.
+
+    ``auto`` lets the writer call speak_aloud later, so it is only valid when
+    this turn's selected tool set includes voice. Other route modes (standard,
+    fallback) already keep speak_aloud in their allowed tools.
+    """
+    if (
+        mode == "auto"
+        and isinstance(route, dict)
+        and route.get("mode") == "selected"
+        and "voice" not in (route.get("selected") or [])
+    ):
+        return "text"
+    return mode
+
+
 def unit(ctx, mode, pref):
     if mode == "voice":
         note = "本轮正在录语音，只写说出口的内容。若对方明确点播某句话，按本意回应，仍可拒绝。"

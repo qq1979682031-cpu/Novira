@@ -35,6 +35,38 @@ _copy_legacy()
 MAX_TURNS = 120
 
 
+def _restore_voice_order(items: list[dict[str, Any]]) -> bool:
+    """Move a mid-turn voice receipt after the user message it answered.
+
+    Voice is sent while a turn is still running, so its delivery hook appends
+    the assistant row before the turn's user row is written. Text replies do
+    not have this path. Only swap that specific adjacent inversion, and leave
+    ordinary asynchronous turn order (e.g. the next message arriving while a
+    text reply was generating) untouched.
+    """
+    changed = False
+    index = 0
+    while index + 1 < len(items):
+        current, following = items[index], items[index + 1]
+        if (
+            current.get("role") == "assistant"
+            and current.get("voice") is True
+            and following.get("role") == "user"
+        ):
+            try:
+                current_at = float(current.get("at") or 0)
+                following_at = float(following.get("at") or 0)
+            except (TypeError, ValueError):
+                current_at = following_at = 0
+            if current_at > 0 and 0 < following_at < current_at:
+                items[index], items[index + 1] = following, current
+                changed = True
+                index = max(0, index - 1)
+                continue
+        index += 1
+    return changed
+
+
 class History:
     def __init__(self, path: Path | str | None = None) -> None:
         if path:
@@ -61,6 +93,8 @@ class History:
                 for k, v in raw.items()
                 if isinstance(v, list)
             }
+            for items in self.data.values():
+                _restore_voice_order(items)
 
     def turns(self, session_id: str, limit: int = 20) -> list[dict[str, Any]]:
         self.load()
@@ -131,6 +165,7 @@ class History:
         items.append(item)
         if len(items) > MAX_TURNS:
             del items[: len(items) - MAX_TURNS]
+        _restore_voice_order(items)
 
     def last_message_id(self, session_id: str) -> str:
         """最近一条用户消息的身份，供指代消歧用。没有就是空串。"""

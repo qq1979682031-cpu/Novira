@@ -2257,6 +2257,14 @@ async def reply(
             wording_constraints=_wording_constraints,
             behavior_context=behavior_context,
             expression_preferences=_expression_preferences,
+            meaning_already_in_context=(
+                bool((understanding or {}).get("meaning"))
+                and not _social_interpretation
+            ),
+            meaning_missing=(
+                bool((understanding or {}).get("meaning"))
+                and _social_interpretation
+            ),
             no_recalled_history=not conversation_context and not any(
                 u.get("kind") in ("memory", "scene", "archive") for u in kept_units
             ),

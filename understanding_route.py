@@ -249,7 +249,7 @@ def persist(state, media):
     row = {k: r[k] for k in (
         "at", "private", "recent", "text", "mode", "status", "identity", "selected", "exchange",
         "focus", "retrieved", "hits", "materials", "available", "calls", "schema", "archive",
-        "delivery", "sent", "tokens", "judge_tokens", "timed_out", "fallback", "room"
+        "delivery", "sent", "tokens", "judge_tokens", "timed_out", "fallback", "room", "plan"
     ) if k in r}
     row["id"] = signature([r["at"], r["sha"]])
     if r["private"]:

@@ -807,6 +807,21 @@ class Replays(unittest.IsolatedAsyncioTestCase):
         self.assertIn(state["meaning"], str(answered["contexts"]))
         self.assertNotIn(state["meaning"], answered["system_prompt"])
         self.assertGreater(answered["connection_chars"], len(state["meaning"]))
+        state["expression"]["answered"] = False
+        casual = sc.request_for(state, txt, msgs, meaning_missing=True)
+        self.assertIn(state["meaning"], str(casual["contexts"]))
+        state["expression"]["exchange"] = "sharing"
+        self.assertIn(
+            state["meaning"],
+            str(sc.request_for(state, txt, msgs, meaning_missing=True)["contexts"]),
+        )
+        state["expression"]["exchange"] = "settled"
+        state["expression"]["answered"] = True
+        deduped = sc.request_for(
+            state, txt, msgs, meaning_already_in_context=True
+        )
+        self.assertEqual(deduped["connection_chars"], 0)
+        self.assertNotIn(state["meaning"], str(deduped["contexts"]))
         self.assertTrue(sc.use_example(state, txt + "!"))
         state["expression"]["exchange"] = "open"
         self.assertTrue(sc.use_example(state, txt))
@@ -1262,6 +1277,40 @@ class Replays(unittest.IsolatedAsyncioTestCase):
         alternate = vc.scope_for("bot2", "12", "moon")
         self.assertFalse(vc.prepare("", turns, 90, scope=alternate)["recent_modes"])
 
+    def test_voice_history_keeps_user_before_voice(self):
+        from test_novira.reply.history import History
+
+        path = Path(self.store.db_path).parent / "voice-order.json"
+        history = History(path)
+        history.append("12", "user", "上一轮", 1)
+        history.append("12", "assistant", "上一轮回复", 2)
+        history.append("12", "assistant", "语音回复", 10, {"voice": True})
+        history.append("12", "user", "放心", 5)
+        history.append("12", "assistant", "听你说话就顺口夸了", 12, {"voice": True})
+        history.append("12", "user", "干嘛突然夸爸爸", 11)
+        history.append("12", "user", "宝贝的声音也很好听", 20)
+        history.save()
+        self.assertEqual(
+            [t["text"] for t in History(path).turns("12")],
+            [
+                "上一轮",
+                "上一轮回复",
+                "放心",
+                "语音回复",
+                "干嘛突然夸爸爸",
+                "听你说话就顺口夸了",
+                "宝贝的声音也很好听",
+            ],
+        )
+        # A text reply followed by the next turn's earlier-timestamped message
+        # is ordinary asynchronous turn order and must not be rewritten.
+        history.append("12", "assistant", "文字回复", 40, {"voice": False})
+        history.append("12", "user", "下一轮早到的话", 35)
+        self.assertEqual(
+            [t["text"] for t in history.turns("12")][-2:],
+            ["文字回复", "下一轮早到的话"],
+        )
+
     async def test_voice_confirmed_once_or_intact_text(self):
         from test_novira.reply import voice_choice as vc
 
@@ -1508,12 +1557,18 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
 
     def test_transfer_and_voice_respect_offered_tools(self):
         u = self.route
+        from test_novira.reply import voice_choice as vc
         keep = ("schedule_followup", "speak_aloud", "persona_change")
         r = self.turn(["cross_chat", "voice"])
         self.assertEqual(u.choose(r, keep, {}, "voice"), keep[:1])
         self.assertEqual(u.choose(r, keep[1:], {}, "voice"), ())
         self.assertEqual(u.choose(self.turn(["persona"]), keep, {}, "auto"), keep[-1:])
         self.assertEqual(u.choose(self.turn([]), keep, {}, "auto"), ())
+        self.assertEqual(vc.reconcile_mode("auto", self.turn(["voice"])), "auto")
+        self.assertEqual(vc.reconcile_mode("auto", self.turn([])), "text")
+        self.assertEqual(vc.reconcile_mode("auto", self.turn(["persona"])), "text")
+        self.assertEqual(vc.reconcile_mode("voice", self.turn([])), "voice")
+        self.assertEqual(vc.reconcile_mode("auto", {"mode": "standard", "selected": []}), "auto")
         self.assertFalse(u.delivery_hint(r))
         u.offered(r, Obj(tools=[Obj(name=keep[0])], openai_schema=lambda: [{}]))
         self.assertEqual(r["available"], [keep[0]])
