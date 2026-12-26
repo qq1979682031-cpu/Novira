@@ -62,6 +62,7 @@ button.primary:hover{filter:brightness(1.1)}
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
 <link rel="stylesheet" href="/web/css/compact.css?v=11104">
+<link rel="stylesheet" href="/web/css/reading.css?v=11105">
 </head>
 <body data-layout="persona">
 <div class="wrap">
@@ -169,11 +170,11 @@ button.primary:hover{filter:brightness(1.1)}
   load();
 })();
 </script>
-<section class="card" id="selfEdits">
-  <h2>她自己改过的版本</h2>
+<details class="card nv-disclosure" id="selfEdits">
+  <summary>她自己改过的版本 <span id="editCount"></span></summary>
   <div class="note">她想改的时候，会先说清「为什么想改」「可能对她有什么坏处」「她怕你不喜欢哪点」，再来问你；你答应了才动手。每次改之前都留一份，可以退回去。</div>
   <div id="editList" class="note">读取中…</div>
-</section>
+</details>
 <script>
 (async () => {
   const box = document.getElementById('editList');
@@ -182,15 +183,20 @@ button.primary:hover{filter:brightness(1.1)}
     try {
       const d = await (await fetch('/api/persona-history', {cache: 'no-store'})).json();
       const vs = d.versions || [];
+      document.getElementById('editCount').textContent=vs.length+' 版';
       if (!vs.length) { box.textContent = '她还没改过自己的人设。'; return; }
-      box.innerHTML = vs.map(v => `
-        <div style="display:flex;gap:12px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)">
-          <span class="mono">#${v.id}</span>
-          <span>${new Date(v.at * 1000).toLocaleString()}</span>
-          <span>${v.reason || '-'}</span>
-          <span class="note">她怕：${v.risk || '-'} / ${v.his_feel || '-'} · 他当时说：${v.his_words || '-'}</span>
-          <button data-id="${v.id}" class="restore">退回这一版</button>
-        </div>`).join('');
+      box.replaceChildren();
+      for(const v of vs){
+        const entry=document.createElement('article');
+        const time=document.createElement('time'),reason=document.createElement('strong');
+        const note=document.createElement('div'),restore=document.createElement('button');
+        time.textContent='#'+v.id+' · '+new Date(v.at*1000).toLocaleString();
+        reason.textContent=v.reason||'未记录原因';
+        note.textContent='她怕：'+(v.risk||'—')+' / '+(v.his_feel||'—')+' · 他当时说：'+(v.his_words||'—');
+        restore.className='restore';restore.dataset.id=v.id;restore.textContent='退回这一版';
+        entry.append(time,reason,note,restore);
+        box.append(entry);
+      }
       box.querySelectorAll('button.restore').forEach(b => {
         b.onclick = async () => {
           if (!confirm('确定退回这一版？当前这版也会留一份。')) return;

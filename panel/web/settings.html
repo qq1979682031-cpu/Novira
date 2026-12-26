@@ -153,6 +153,7 @@ aside #nav{margin-top:4px;padding-top:6px}
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
 <link rel="stylesheet" href="/web/css/compact.css?v=11104">
+<link rel="stylesheet" href="/web/css/reading.css?v=11105">
 </head>
 
 <body data-layout="settings">
@@ -372,6 +373,90 @@ aside #nav{margin-top:4px;padding-top:6px}
        +'<div><select id="pick-'+part+'" class="role-select" data-part="'+part+'">'+optionHtml+'</select></div></div>';
   }
 
+  // Group existing inputs by stable keys. Moving the nodes keeps draft values and delegation.
+  const sections={
+    forgetting:[
+      ['淡出与归档',/^(soft_floor|hard_floor)$/],
+      ['记忆时长',/^(base_half_life|max_half_life)/],
+      ['回想与巩固',/^(strong_recall|weak_)/],
+      ['身份、关系与约定',/^category_.*\.(身份|关系|约定|底线)$/],
+      ['个人偏好与相处',/^category_.*\.(自我|习惯|相处|疼爱|喜好)$/],
+      ['事件与其他记忆',/^category_/]
+    ],
+    memory:[
+      ['记忆与背景',/^(enabled|inject_core)$/],
+      ['入库与去重',/^(dedupe|category_guard)::|^eval_enabled$/],
+      ['检索与筛选',/^(inject_recall|memory_top|recall_rerank)/],
+      ['语义检索',/^semantic_/],
+      ['旧事、表情与学习',/^(proactive_|meme_|lesson_)/]
+    ],
+    affect:[
+      ['情绪与相处',/^(affect_mode|behavior_mode|experience_|contact_events|rate_scale)/],
+      ['七维情绪的消退速度',/^tau_/],
+      ['表达与回忆',/^(speak_up_at|enabled|strength|proactive_anger_gate)$/]
+    ],
+    reply:[
+      ['回复与接管',/^(reply_enabled|unified_speech|group_reply_enabled)/],
+      ['人设与表达',/^(persona|affect|energy|rules|clean_)/],
+      ['分段与引用',/^(max_bubbles_|quote_probability|private_quiet_seconds)/],
+      ['上下文与运行',/^(group_context_lines|image_pool_keep|history_turns|llm_timeout|selftest_on_start)$/]
+    ],
+    proactive:[
+      ['主动联系',/^(enabled|busy_pause_proactive|send_enabled|score_threshold|allow_group)$/],
+      ['间隔与次数',/^(cooldown_|idle_|unanswered_limit|daily_cap|per_session_cap)/],
+      ['时段与状态',/^(quiet_hours|active_hours|min_affinity_stage|energy_min|respect_night)$/],
+      ['约定与等待',/^(promise_nudge|tick_seconds|wait_)/]
+    ],
+    abilities:[
+      ['基础设置',/^(enabled|min_gap_minutes)$/],
+      ['发布说说',/^qq_extra\.qzone_(auto_post|write_confirm|daily_|post_chance)/],
+      ['空间浏览与互动',/^qq_extra\.qzone_/],
+      ['签名与资料卡',/^qq_extra\.(signature_|profile_)/],
+      ['戳一戳',/^qq_extra\.poke_/]
+    ],
+    energy:[
+      ['精力消耗与恢复',/^(curve_shift|enabled|talk_cost|recover_rate)$/],
+      ['精力状态',/^(tired_below|sleepy_below|clear_above|sleep_zero)$/],
+      ['睡眠与唤醒',/^(wake_|p_silent_(soon|mid|near))/],
+      ['连续沉默与概率范围',/^(silent_max_streak|p_silent_)/]
+    ],
+    web:[
+      ['联网查询',/^websearch::/],
+      ['日常学习与活动',/^study::/],
+      ['空闲时自学',/^idle_study::/]
+    ]
+  };
+  const openGroups=new Map();
+  function groupRows(category,items){
+    const rules=sections[category],container=$('items');
+    if(!rules||items.length<10)return;
+    const buckets=rules.map(()=>[]).concat([[]]);
+    const rows=Array.from(container.children);
+    if(rows.length!==items.length||!rows.every(row=>row.classList.contains('row')))return;
+    items.forEach((item,i)=>{
+      const key=item.file+'::'+item.path;
+      let index=rules.findIndex(([,pattern])=>pattern.test(key));
+      if(index<0)index=rules.findIndex(([,pattern])=>pattern.test(item.path));
+      buckets[index<0?rules.length:index].push(rows[i]);
+    });
+    const groups=[];
+    buckets.forEach((nodes,i)=>{
+      if(!nodes.length)return;
+      const fold=document.createElement('details'),title=document.createElement('summary');
+      const label=rules[i]?.[0]||'其他设置',key=category+'/'+label;
+      const count=document.createElement('span');
+      count.textContent=nodes.length+' 项';
+      title.textContent=label;
+      title.append(count);
+      fold.className='nv-disclosure';
+      fold.open=openGroups.get(key)??(groups.length===0);
+      fold.ontoggle=()=>openGroups.set(key,fold.open);
+      fold.append(title,...nodes);
+      groups.push(fold);
+    });
+    container.replaceChildren(...groups);
+  }
+
   function renderMain() {
 
     const cat = cats.find((c) => c.key === active);
@@ -440,6 +525,7 @@ aside #nav{margin-top:4px;padding-top:6px}
         + '</div><div>' + control(item) + '</div></div>'
         + (mode!=='完整模式' && item.path==='coexist_mode' ? summary : '');
     }).join('');
+    groupRows(cat.key,visible);
 
   }
 

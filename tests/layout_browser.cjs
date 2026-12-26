@@ -8,7 +8,23 @@ const list=(n,create)=>Array.from({length:n},(_,i)=>create(i));
 const stamp='2026-12-23 18:40';
 const text='测试一段需要换行的较长文字。'.repeat(4);
 const images=list(10,id=>({id,thumb:'/api/img',url:'/api/img',category:'test',tags:[]}));
+const presets=['soft_floor','hard_floor','base_half_life.slow','max_half_life','weak_recall',
+  'category_base.关系','category_cap.自我','category_factor.底线','category_factor.其他','future_option'];
 const fixtures={
+  '/api/status':{now:stamp,diary:{next:stamp}},
+  '/api/breeze/status':{installed:true,state:{logged_in:true,claimed_today:false},log:['<div>sample</div>'.repeat(90)]},
+  '/api/understanding':{has_card:true,profile:'测试'},
+  '/api/persona':{items:[]},
+  '/api/persona-history':{versions:[{at:100,id:18,reason:'<b>test</b>',risk:text}]},
+  '/api/budget':{enabled:true,day:stamp,initialized:true,limits:{tokens:9000,calls:100},purpose_limits:{},
+    purposes:[],waiting:[{queue:'job',id:99,state:'pending'}],
+    auxiliary:{items:[{kind:'表达理解',known_calls:1,known_tokens:100,estimated_calls:1,estimated_tokens:21,calls:2}]}},
+  '/api/lessons':{ok:true,pending:list(9,id=>({id,lesson:text,topic:'主题'})),active:[{id:103,lesson:'已生效'}]},
+  '/api/interests':{interests:[{topic:"it's a test",at:100,weight:1}]},
+  '/api/settings':{categories:[
+    {key:'forgetting',title:'遗忘',items:presets.map(path=>({file:'forgetting',path,label:path,value:1,type:'float'}))},
+    {key:'identity',title:'身份',items:[]}
+  ]},
   '/api/memes/items':{items:images},'/api/memes/stats':{total:10,categories:[]},
   '/api/studio/items':{items:images},
   '/api/learning':{items:list(9,id=>({id,state:'current',payload:{topic:'主题',understanding:text,sources:[{quote:'原话'}]}}))},
@@ -21,11 +37,16 @@ const fixtures={
 async function run(browser,width){
   const p=await browser.newPage({viewport:{width,height:844},reducedMotion:'reduce'});
   p.setDefaultTimeout(4000);
-  const errors=[];
+  const errors=[],saved=[];
   p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url()),u=url.pathname;
-    if(url.host!=='panel.test'||req.method()!=='GET')return route.abort();
+    if(url.host!=='panel.test')return route.abort();
+    if(req.method()==='POST'&&u==='/api/settings'){
+      saved.push(req.postDataJSON());
+      return route.fulfill({json:{ok:true,accepted:['forgetting::soft_floor'],changed:1}});
+    }
+    if(req.method()!=='GET')return route.abort();
     if(req.resourceType()==='document'||u.startsWith('/web/')){
       const name=u.startsWith('/web/')?u.slice(5):u==='/mind-actions'?'mind.html':u.slice(1)+'.html';
       const file=path.resolve(web,name);
@@ -84,12 +105,67 @@ async function run(browser,width){
     await next();
     assert.equal(await p.locator(selector).count(),last);
   }
+  await visit('status');
+  await p.locator('#breezeWrap strong').waitFor();
+  assert.equal(await p.locator('#breezeWrap strong').textContent(),'今日未领取');
+  assert.equal(await p.locator('#breezeLog').isVisible(),false);
+  if(width<760)assert((await p.locator('#breezeWrap .card').boundingBox()).width>width*.8);
+  if(width<760)assert(await p.locator('#breezeWrap dl').evaluate(dl=>
+    Array.from(dl.children).every(item=>item.clientWidth>=dl.clientWidth-1)));
+  await p.locator('#breezeWrap summary').click();
+  await fits('#breezeLog');
+  assert.equal(await p.locator('#breezeLog div').count(),0);
+  assert((await p.locator('#breezeLog').boundingBox()).height<301);
+  await visit('budget');
+  await p.locator('#auxiliary tr').first().waitFor();
+  for(const id of ['purposes','auxiliary','waiting']){
+    assert(await p.locator('#'+id).evaluate(e=>{
+      const table=e.closest('.nocturne-table');
+      return table.scrollWidth<=table.clientWidth+1 && !!e.querySelector('td[data-label]');
+    }),id+' at '+width);
+  }
+  await visit('understanding');
+  const field=p.locator('#profile');
+  await p.locator('#stat:not(:empty)').waitFor();
+  const min=(await field.boundingBox()).height;
+  assert(min<210);
+  await field.fill(text.repeat(30));
+  assert((await field.boundingBox()).height>min);
+  await field.fill('短句');
+  assert((await field.boundingBox()).height<=min+1);
+  await visit('persona');
+  await p.locator('#editCount:not(:empty)').waitFor();
+  assert.equal(await p.locator('#editList').isVisible(),false);
+  await p.locator('#selfEdits summary').click();
+  assert.equal(await p.locator('#editList strong').textContent(),'<b>test</b>');
+  await visit('lessons');
+  await p.locator('#pending .row').first().waitFor();
+  assert.equal(await p.locator('[role=tabpanel]:visible').count(),1);
+  await next();
+  await p.locator('#tabActive').click();
+  await p.locator('#active .row').waitFor();
+  await p.keyboard.press('ArrowRight');
+  await p.locator('#interests .row').waitFor();
+  await p.locator('#tabPending').click();
+  assert.equal(await p.locator('#pending .row').count(),1);
+  await visit('settings');
+  await p.locator('#items details[open]').waitFor();
+  assert.equal(await p.locator('#items .row').count(),presets.length);
+  const input=p.locator('[data-key="forgetting::soft_floor"]');
+  await input.fill('0.22');
+  await p.locator('#items summary').first().click();
+  await p.locator('#nav [data-key=identity]').click();
+  await p.locator('#nav [data-key=forgetting]').click();
+  assert.equal(await input.inputValue(),'0.22');
+  await p.locator('#save').click();
+  await p.locator('#msg').filter({hasText:'已保存'}).waitFor();
+  assert.deepEqual(saved,[{values:[{file:'forgetting',path:'soft_floor',value:'0.22'}]}]);
   assert.deepEqual(errors,[]);
   await p.close();
 }
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH});
-  try{await Promise.all([390,1649].map(width=>run(browser,width)));}
+  try{await Promise.all([320,390,1649].map(width=>run(browser,width)));}
   finally{await browser.close();}
   console.log('PASS desktop and mobile panel interaction tests');
 })().catch(e=>{console.error(e);process.exitCode=1;});

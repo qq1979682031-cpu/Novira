@@ -41,8 +41,9 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+<link rel="stylesheet" href="/web/css/reading.css?v=11105">
 </head>
-<body>
+<body data-layout="understanding">
 <div class="wrap">
   <div class="head">
     <h1>判定卡</h1>
@@ -52,7 +53,7 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
     这张卡保留角色的性格、关系和分寸，供理解对话、判断群聊和识别图片意图时参考。正文沿用聊天偏好中的人设设置。<br>
     人设卡更新后会自动重建；你也可以在这里改，或按当前人设卡重新生成。
   </div>
-  <textarea id="profile" placeholder="还没有判定卡。点下面的「按人设卡重新生成」。"></textarea>
+  <textarea id="profile" rows="4" aria-label="判定卡内容" placeholder="还没有判定卡。点下面的「按人设卡重新生成」。"></textarea>
   <div class="row">
     <button class="primary" id="save">保存</button>
     <button id="rebuild">按人设卡重新生成</button>
@@ -63,8 +64,23 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 const ta = document.getElementById('profile');
 const stat = document.getElementById('stat');
 
+// Use native content sizing where possible. Older WebViews need a measured height.
+function fitProfile(){
+  if(CSS.supports('field-sizing','content'))return;
+  const top=ta.scrollTop;
+  ta.style.height='auto';
+  ta.style.height=(ta.scrollHeight+ta.offsetHeight-ta.clientHeight)+'px';
+  ta.scrollTop=top;
+}
+if(!CSS.supports('field-sizing','content')){
+  ta.addEventListener('input',fitProfile);
+  window.addEventListener('resize',fitProfile);
+  window.addEventListener('load',fitProfile);
+  document.fonts?.ready.then(fitProfile);
+}
 function show(d) {
   ta.value = d.profile || '';
+  fitProfile();
   const n = (d.profile || '').length;
   stat.textContent = d.has_card
     ? `${n} 字 · 指纹 ${(d.fingerprint || '').slice(0, 8)}`
@@ -90,7 +106,7 @@ document.getElementById('rebuild').onclick = async () => {
   const r = await fetch('/api/understanding/rebuild', { method: 'POST' });
   const d = await r.json();
   if (d.ok && d.queued) { stat.textContent = d.message; setTimeout(load, 12000); }
-  else if (d.ok) { ta.value = d.profile; stat.textContent = `已重建 · ${d.chars} 字`; }
+  else if (d.ok) { ta.value = d.profile; fitProfile(); stat.textContent = `已重建 · ${d.chars} 字`; }
   else stat.textContent = '重建失败：' + (d.error || '');
 };
 

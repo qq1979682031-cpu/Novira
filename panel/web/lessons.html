@@ -46,33 +46,62 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
 <link rel="stylesheet" href="/web/css/compact.css?v=11104">
 <script src="/web/js/pages.js?v=11104"></script>
+<link rel="stylesheet" href="/web/css/reading.css?v=11105">
 </head>
 <body data-layout="lessons">
 <div class="wrap">
   <h1>学到的知识</h1>
   <p class="sub">她自己看过、学到的内容。采纳了的会变成她说话时的做法。<b>不点采纳就不会生效</b>；同时在用最多 5 条，每轮最多带 2 条。 <a href="/">← 返回概览</a></p>
 
-  <div class="card">
-    <h2>待你决定</h2>
-    <div id="pending"></div>
+  <div class="nv-lesson-tabs" role="tablist" aria-label="知识分类">
+    <button role="tab" id="tabPending" aria-controls="lessonPending" aria-selected="true">待决定 <span id="pendingCount"></span></button>
+    <button role="tab" id="tabActive" aria-controls="lessonActive" aria-selected="false" tabindex="-1">已采纳 <span id="activeCount"></span></button>
+    <button role="tab" id="tabInterests" aria-controls="lessonInterests" aria-selected="false" tabindex="-1">兴趣 <span id="interestCount"></span></button>
   </div>
-
-  <div class="card">
-    <h2>已采纳 <span class="pill" id="activeCount">0</span></h2>
-    <div id="active"></div>
+  <p id="lessonError" role="alert" hidden></p>
+  <div class="card" role="tabpanel" id="lessonPending" aria-labelledby="tabPending">
+    <div id="pending">读取中…</div>
   </div>
-
-  <div class="card">
-    <h2>她自己惦记的东西 <span class="pill" id="interestCount">0</span></h2>
+  <div class="card" role="tabpanel" id="lessonActive" aria-labelledby="tabActive" hidden>
+    <div id="active">读取中…</div>
+  </div>
+  <div class="card" role="tabpanel" id="lessonInterests" aria-labelledby="tabInterests" hidden>
     <p class="sub" style="margin:0 0 8px">她自己记下的兴趣。看完还想看会往上加，看乏了就自己划掉；两个月没再提的会自己放掉（不是删除，只是不再挂着）。这里的移除是不让她再翻。</p>
     <div id="interests"></div>
   </div>
 </div>
 <script>
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const tabs=Array.from(document.querySelectorAll('.nv-lesson-tabs [role=tab]'));
+function selectTab(target){
+  for(const button of tabs){
+    const selected=button===target;
+    button.tabIndex=selected?0:-1;
+    button.setAttribute('aria-selected',String(selected));
+    document.getElementById(button.getAttribute('aria-controls')).hidden=!selected;
+  }
+}
+tabs.forEach((button,i)=>{
+  button.onclick=()=>selectTab(button);
+  button.onkeydown=e=>{
+    const index={ArrowRight:(i+1)%tabs.length,ArrowLeft:(i+tabs.length-1)%tabs.length,Home:0,End:tabs.length-1}[e.key];
+    if(index===undefined)return;
+    e.preventDefault();selectTab(tabs[index]);tabs[index].focus();
+  };
+});
 async function load(){
-  const d = await (await fetch('/api/lessons', {cache:'no-store'})).json();
-  if(!d.ok){ document.getElementById('pending').innerHTML = '<p class="empty">读取失败：' + esc(d.reason) + '</p>'; return; }
+  const error=document.getElementById('lessonError');
+  error.hidden=true;
+  let d;
+  try{
+    d=await (await fetch('/api/lessons',{cache:'no-store'})).json();
+    if(!d.ok)throw Error(d.reason||'请刷新重试');
+  }catch(e){
+    error.textContent='读取知识失败：'+e.message;error.hidden=false;
+    for(const id of ['pending','active'])document.getElementById(id).replaceChildren();
+    return;
+  }
+  document.getElementById('pendingCount').textContent=(d.pending||[]).length;
   const pend = document.getElementById('pending');
   if ((d.pending || []).length) NvPages.show(pend,d.pending,8,rows=>{
     const list=document.createElement('div');
@@ -103,7 +132,7 @@ async function load(){
     return list;
   },'已采纳');
   else act.innerHTML = '<p class="empty">还没有采纳的。</p>';
-  await loadInterests();
+
 }
 function fmtAt(ts){
   if(!ts) return '时间没记';
@@ -153,7 +182,7 @@ async function loadInterests(){
           <div class="lesson">${esc(x.topic)}${x.is_new ? ' <span class="pill">新</span>' : ''}</div>
           <div class="meta">${esc(x.note || '')} · 记下 ${fmtAt(x.at)}${x.last_at ? ' · ' + fmtAgo(x.last_at) + '还想看' : ''} · 想继续的程度 ${Number(x.weight).toFixed(1)}</div>
         </div>
-        <div><button class="bad" onclick="dropInterest('${encodeURIComponent(x.topic)}')">移除</button></div>
+        <div><button class="bad" data-topic="${encodeURIComponent(x.topic)}" onclick="dropInterest(this.dataset.topic)">移除</button></div>
       </div>`).join('')}
     `).join('');
     return page;
@@ -172,6 +201,7 @@ async function act(what, id){
   load();
 }
 load();
+loadInterests();
 </script>
 </body>
 </html>
