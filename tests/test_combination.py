@@ -313,7 +313,7 @@ class Modules(unittest.IsolatedAsyncioTestCase):
             if len(calls)==1:
                 data.update(wish="一起玩",hold=True)
             else:
-                data.update(said1=False)
+                data.update(note1="保留")
             st.update(evidence=dict(anchor=text,relation="new"),
                       expression=dict(text_sha=r["sha"],exchange="settled"),
                       closing=dict(text_sha=r["sha"],action="reply",reason="test"))

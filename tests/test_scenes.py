@@ -1560,7 +1560,7 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         self.route.persist(st,{})
         self.assertNotIn("电影",str(self.route.overview(st["route"]["key"])))
         self.assertFalse(self.inner_turn(11,channel="different")["route"]["_seen"])
-        check = self.inner_turn(12,said1=False)
+        check = self.inner_turn(12,note1="保留")
         self.assertIn("好，晚安",iw.guide(check["route"]))
         self.assertNotIn("电影",iw.hint(check))
         self.route.persist(check,{})
@@ -1572,6 +1572,142 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         self.route.persist(talk,{})
         self.assertFalse(self.inner_turn(16)["route"]["_seen"])
 
+    def test_pending_wish_must_be_decided_before_becoming_active(self):
+        from test_novira import inner_world as iw
+        key = self.route.scope()
+        dest = self.route.signature([key, "qq", "12"])
+        with patch.object(iw.who, "_load_config", return_value={}):
+            for i, (answer, expected) in enumerate([
+                ("释怀", False), ("已说", False), ("", False), (False, False), ("保留", True)
+            ]):
+                at = 10000 * (i + 1)
+                self.route.configure(key, {}, clear=True)
+                st = self.inner_turn(at, channel=dest, hold=True, wish="约你看流星雨")
+                self.route.persist(st, {})
+                follow = self.inner_turn(at+5, channel=dest, note1=answer,
+                                         text="今天不去，改天约" if expected else "别再约我看流星雨")
+                self.assertIn("释怀", iw.guide(follow["route"]))
+                self.route.persist(follow, {})
+                self.assertEqual(bool(iw.background("12", at+3600, umo="qq:FriendMessage:12")), expected)
+                self.assertEqual(bool(iw.background("12", at+3600, diary=(at, at+3600))), expected)
+                if not answer:
+                    self.assertFalse(self.inner_turn(at+2*iw.DAY+1, channel=dest)["route"]["_seen"])
+
+    def test_active_wish_outside_shortlist_is_not_renewed(self):
+        from test_novira import inner_world as iw
+        for i, wish in enumerate(("去看电影", "一起钓鱼", "约你打球", "去看电影")):
+            self.route.persist(self.inner_turn(100+i, hold=True, wish=wish), {})
+        with closing(self.route._open()) as db:
+            self.assertEqual(db.execute("SELECT at,expires FROM inner_notes WHERE wish='去看电影'").fetchall(),
+                             [(100, 100+2*iw.DAY)])
+        self.route.persist(self.inner_turn(200, note1="已说", note2="已说"), {})
+        self.route.persist(self.inner_turn(201, note1="保留"), {})
+        st = self.inner_turn(202, text="电影还想看吗", need="互动", move="回应",
+                             note1="提起", hold=True, wish="想提之前看电影那件事")
+        self.assertIn("去看电影", iw.hint(st))
+        self.route.persist(st, {})
+        self.assertFalse(self.inner_turn(203)["route"]["_seen"])
+
+    def test_review_same_later_evidence_does_not_restart_an_apology(self):
+        from test_novira import inner_review as rev, inner_world as iw
+        at = time.time()
+        key = self.route.scope()
+        dest = self.route.signature([key, "qq", "12"])
+        for hours, text, reply in [(24,"去不了","又偷懒了"), (23,"没去","你偷懒啦"),
+                                   (2,"昨晚住院了","还好吗")]:
+            st = self.inner_turn(at-hours*3600, channel=dest, need="陪伴", move="回应", text=text)
+            st["route"]["_spoken"] = reply
+            self.route.persist(st, {})
+        data = dict(mode="repair", lesson="assume", quote="偷懒", later=1, evidence="住院", after="还好吗")
+        self.assertEqual(rev.finish(rev.batch(key, at), data, at), "done")
+        with patch.object(iw.who, "_load_config", return_value={}):
+            note = iw.background("12", at+2000, umo="qq:FriendMessage:12")
+            iw.used(note, at+2001)
+            again = rev.batch(key, at+2100)
+            self.assertEqual(rev.finish(again, dict(data, later=2), at+2100), "skip")
+            self.assertIsNone(iw.background("12", at+5000, umo="qq:FriendMessage:12"))
+
+    def test_sparse_review_with_missing_middle_stays_private(self):
+        from test_novira import inner_review as rev
+        at = time.time()
+        for i, msg in enumerate(("比赛失利","我尽力了","刚吃饭","谢谢你道歉","天晴了","回家啦")):
+            st = self.inner_turn(at-36000+i*60, need="陪伴" if not i else "互动", move="回应", text=msg)
+            st["route"]["_spoken"] = "去凑数的" if not i else "知道啦"
+            self.route.persist(st, {})
+        job = rev.batch(self.route.scope(), at)
+        self.assertEqual(len(job["rows"]), 5)
+        self.assertTrue(job["partial"])
+        data = dict(mode="repair", lesson="tone", quote="凑数", later=1, evidence="尽力", after="知道啦")
+        self.assertEqual(rev.validate(job, data)[0], "调整")
+
+    def test_five_week_private_continuity(self):
+        """630 simulated private turns. Real SQLite, scripted choices, no provider."""
+        from test_novira import inner_world as iw, inner_review as ir
+        start = 1800000000
+        dest = "qq:FriendMessage:12"
+        endings = ("释怀", "保留", "已说")
+        for i, interest in enumerate(("流星雨", "排球", "海边散步")):
+            with patch.object(iw.who, "persona_id", return_value="role" + str(i)), \
+                    patch.object(iw.who, "_load_config", return_value={}):
+                key = self.route.scope()
+                ch = self.route.signature([key, "qq", "12"])
+                self.assertEqual(self.route.overview(key)["turns"], [])
+                presented = set()
+                for day in range(35):
+                    now = start + day * iw.DAY
+                    wish = f"第{day}次想约你去{interest}"
+                    result = endings[(day+i) % 3]
+                    for step in range(6):
+                        at = now + 60*step
+                        kw = dict(channel=ch, message=f"{day}-{step}", text="午饭吃完了",
+                                  need="互动", move="回应")
+                        spoken = "我也吃过啦"
+                        if step == 0:
+                            kw.update(need="空间", move="留白", text="我想休息了", hold=True, wish=wish)
+                            spoken = "晚安" if result != "已说" else "周末一起去" + interest + "吗？"
+                        elif step == 1:
+                            kw.update(note1=result, text={"释怀":"不想去，别再约我了",
+                                      "保留":"改天一起去", "已说":"看到了"}[result])
+                        elif step == 2:
+                            kw.update(text="让我说会儿，先别支招", need="倾听", move="倾听")
+                            spoken = "好，你说"
+                        elif step == 3:
+                            kw.update(text="现在能给些建议吗", need="回答")
+                            spoken = "先跟同事换个班试试？"
+                        st = self.inner_turn(at, **kw)
+                        r = st["route"]
+                        r["_spoken"] = spoken
+                        self.assertLessEqual(len(r["_seen"]), 3)
+                        guide = iw.guide(r)
+                        self.assertLess(len(guide), 600)
+                        if step == 3:
+                            self.assertNotIn("不提方案", iw.hint(st))
+                        for j, other in enumerate(("流星雨", "排球", "海边散步")):
+                            if j != i:
+                                self.assertNotIn(other, guide)
+                        self.route.persist(st, {})
+                    when = now+5*3600
+                    action = iw.background("12", when, umo=dest)
+                    self.assertEqual(bool(action), result == "保留")
+                    if action:
+                        self.assertIn(wish, action["text"])
+                        self.assertNotIn(action["id"], presented)
+                        presented.add(action["id"])
+                        iw.used(action, when+1)
+                        self.assertIsNone(iw.background("12", when+2, umo=dest))
+                    job = ir.batch(key, when+10)
+                    self.assertIsNotNone(job)
+                    self.assertLessEqual(len(job["rows"]), 5)
+                    self.assertEqual(ir.finish(job, {"mode":"skip"}, when+10), "skip")
+                    self.assertEqual(ir.finish(job, {"mode":"skip"}, when+11), "changed")
+                self.assertEqual(len(self.route.overview(key)["turns"]), 80)
+                with closing(self.route._open()) as db:
+                    for table, cap in (("inner_samples", 48), ("inner_notes", 32)):
+                        total = db.execute(f"SELECT count(*) FROM {table} WHERE scope=?", (key,)).fetchone()[0]
+                        self.assertLessEqual(total, cap)
+                self.assertIsNone(ir.batch(key, start+43*iw.DAY))
+                self.assertFalse(self.inner_turn(start+66*iw.DAY, channel=ch)["route"]["_seen"])
+
     def test_no_synthetic_inner_record(self):
         for i, changes in enumerate([dict(fallback=True),dict(status="unconfirmed"),
                                     dict(_spoken=""),dict(_spoken="想看星星呀"),
@@ -1581,7 +1717,7 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
             self.route.persist(state,{})
         self.assertFalse(self.inner_turn(10)["route"]["_seen"])
         self.route.persist(self.inner_turn(11,hold=True,wish="想看星星"),{})
-        self.route.persist(self.inner_turn(12,said1=True,said2=False),{})
+        self.route.persist(self.inner_turn(12,note1="已说",note2="保留"),{})
         self.assertFalse(self.inner_turn(13)["route"]["_seen"])
 
     def test_inner_replay_clear_and_expiry(self):
@@ -1589,7 +1725,7 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         first=self.inner_turn(10,hold=True,wish="想看星星",message="a")
         self.route.persist(first,{})
         self.route.persist(self.inner_turn(12,hold=True,wish="想看星星",message="a"),{})
-        pending=self.inner_turn(13,said1=False)
+        pending=self.inner_turn(13,note1="保留")
         self.assertEqual(len(pending["route"]["_seen"]),1)
         self.assertFalse(self.inner_turn(10+2*iw.DAY)["route"]["_seen"])
         key=first["route"]["key"]
@@ -1836,6 +1972,29 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
             r=self.inner_turn(21,**{**kw,**changes})["route"]
             self.assertNotIn("_change",r)
             self.assertNotIn("_feedback",r)
+
+    def test_resolved_misunderstanding_stays_out_of_diary_and_replies(self):
+        from test_novira import inner_world as iw
+        old = dict(role="assistant", text="又来凑数啦", action_scope="sample")
+        st = self.inner_turn(20, recent=[old], relation="correct", prior="凑数",
+                             move="修正", revise="应该认真对待这次比赛", exchange="repair")
+        self.route.persist(st, {})
+        settled = self.inner_turn(100, need="互动", move="回应", note1="释怀")
+        self.assertNotIn("这次比赛", iw.hint(settled))
+        self.route.persist(settled, {})
+        self.assertFalse(self.inner_turn(110)["route"]["_seen"])
+        with patch.object(iw.who, "_load_config", return_value={}):
+            self.assertIsNone(iw.background("12", 120, diary=(0,120)))
+
+    def test_personal_stance_is_for_this_turn_only(self):
+        from test_novira import inner_world as iw
+        st = self.inner_turn(1, need="互动", move="婉拒", text="我不喝咖啡，你也得讨厌咖啡",
+                             wish="我自己喜欢黑咖啡", hold=False)
+        self.assertIn("我自己喜欢黑咖啡", iw.hint(st))
+        st["route"]["_spoken"] = "你可以不喝，我还是喜欢黑咖啡。"
+        self.route.persist(st, {})
+        self.assertFalse(self.inner_turn(5)["route"]["_seen"])
+        self.assertNotIn("黑咖啡", iw.hint(self.inner_turn(6)))
 
     def test_quiet_background_scope_and_settlement(self):
         from test_novira import inner_world as iw

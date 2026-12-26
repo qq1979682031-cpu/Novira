@@ -160,7 +160,8 @@ def batch(key, now, db=None):
             chosen = [old] + list(reversed(later if len(later) <= 4 else later[:2] + later[-2:]))
             if len(chosen) == 1 and old["scene"] not in ("倾听", "陪伴", "空间"):
                 continue
-            return dict(key=key, epoch=epoch, channel=old["channel"], rows=[dict(x) for x in chosen])
+            return dict(key=key, epoch=epoch, channel=old["channel"],
+                        partial=len(later) > 4, rows=[dict(x) for x in chosen])
     return None
 
 
@@ -193,7 +194,10 @@ def validate(job, data):
     for fragment, original in ((quote, rows[0]["sent"]), (evidence, rows[idx]["source"])):
         if not isinstance(fragment, str) or len(fragment.strip()) < 2 or fragment not in original:
             return None
-    speak = (data["mode"] == "repair" and idx > 0 and rows[-1]["scene"] != "空间"
+    # Skipped follow-ups might already contain a correction. Avoid reopening
+    # an incident from a partial transcript, even when both quotes are real.
+    speak = (data["mode"] == "repair" and idx > 0 and not job.get("partial")
+             and rows[-1]["scene"] != "空间"
              and data.get("after") == rows[idx]["sent"] and len(rows[idx]["sent"]) <= 100)
     return ("反思" if speak else "调整", LESSONS[lesson], quote, evidence, idx)
 
@@ -215,6 +219,14 @@ def finish(job, data, now):
         if not decision:
             return "skip" if isinstance(data,dict) and data.get("mode")=="skip" else "invalid"
         kind, lesson, quote, evidence, idx = decision
+        # Multiple earlier replies may be contradicted by the same later
+        # message. Give that incident at most one chance to be raised.
+        if kind == "反思" and db.execute(
+                "SELECT 1 FROM inner_notes WHERE scope=? AND channel=? AND expires>? "
+                "AND json_extract(detail,'$.origin')='review' "
+                "AND json_extract(detail,'$.later_at')=? AND state IN ('反思','已参考')",
+                (key, channel, now, job["rows"][idx]["at"])).fetchone():
+            return "skip"
         ident = route.signature([old["id"], "review"])
         detail = dict(turn=old["turn"], prior=quote, later=evidence, original_at=old["at"],
                       later_at=job["rows"][idx]["at"], origin="review")

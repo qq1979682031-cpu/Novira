@@ -2355,7 +2355,7 @@ class XiaopMemory(Star):
                     "只输出紧凑JSON，不拟回复。"
                     + (turn_basis.GUIDE if understanding_state is not None else "")
                     + "understanding简述本句，核对说话人、指代、否定、比较和纠正，时间数量统一单位验算。未见不等于没说过。"
-                    "仅本人明确问你内心时feelings_asked=true、feelings_question摘原话，意见、引述、假设等不算。"
+                    "本人问你的内心或当时没说的话，填feelings_asked=true、feelings_question摘原话，意见、引述、假设不算。"
                     + (inner_world.mood(voice_mood) if route and route.get("_choice") and not voice_context else "")
                     + closing_instruction
                     + voice_choice.instruction(voice_context, voice_mood)
@@ -2377,7 +2377,7 @@ class XiaopMemory(Star):
                     "不要输出其他文字。" if active else "只写本轮理解与选材结果，不替角色作答，不评估情绪。")
                 )
                 + inner_world.guide(route)
-                + ("仅返回上述字段，JSON写完即停。" if route and route.get("_choice") else "")
+                + ("只填已列字段各一次，禁止扩展。最后写need和move，紧接右花括号结束。" if route and route.get("_choice") else "")
                 + "\n\n【本轮最新原话】只理解这一条，JSON从anchor开始："
                 + current_line
             )

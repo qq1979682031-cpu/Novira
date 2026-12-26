@@ -180,7 +180,12 @@ def request_for(
     if no_recalled_history and retrieval.get("query"):
         guidance += "本轮没有补充旧对话或记忆。初步理解、对方的提问和你的心情都不能证明你记得。缺失的细节直接说记不清，到这里就够了，不猜当时情景或忘记的原因。自己的新主意就当场提，眼前能答就直接答。"
     if (state.get("route") or {}).get("choice"):
-        guidance += "不编旧心事或经历，不把未说当说过。"
+        if state["route"]["choice"].get("move") in ("坚持", "婉拒"):
+            guidance += "以角色自己的意愿作答，分清谁喜欢什么，别把对方的自述安到自己身上。"
+        if exchange == "feelings":
+            guidance += "旧心事只可依据背景中标明的未说出口的意愿，不从旧对话反推。没依据可说记不清或不想说。"
+        else:
+            guidance += "不编旧心事或经历，不把未说当说过。"
     delivery = INSTRUCTION + ("\n" + guidance if guidance else "")
     system_parts = [
         message["content"]

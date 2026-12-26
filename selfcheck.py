@@ -727,6 +727,7 @@ def check_understanding():
     example = dict(rows=[dict(source="比赛结束",sent="开个玩笑"),dict(source="我准备了很久",sent="我知道了",scene="互动")])
     verdict = dict(mode="repair",lesson="tone",quote="开个玩笑",later=1,evidence="准备了很久",after="我知道了")
     ok = (ok and inner_review.validate(example,verdict)[0] == "反思"
+          and inner_review.validate(dict(example,partial=True),verdict)[0] == "调整"
           and inner_review.validate(example,dict(verdict,evidence="编造的")) is None
           and inner_review.validate(example,dict(verdict,after="缺失"))[0] == "调整")
     trial = dict(sha=sig, prefs=route.DEFAULT, private=True, mode="fallback", _choice=True, _channel="trial", _learn=False)
@@ -737,13 +738,17 @@ def check_understanding():
     ok = (ok and trial.get("_hold") == "私密样本" and bool(inner_world.hint(state)) and "私密样本" not in inner_world.hint(state)
           and not inner_world.enabled(trial, {"interaction"})
           and not inner_world.enabled(dict(trial,private=False), set()))
+    for decision, expected in (("释怀","释怀"), ("保留","保留"), ("已说","删除"), ("","")):
+        probe = dict(trial, sealed=False, _seen={"1": ("demo",1,"待核","测试","收到","去看星星",1)})
+        inner_world.decide(dict(state,route=probe), dict(need="互动",move="回应",note1=decision))
+        ok = ok and probe.get("_updates",{}).get("1","") == expected
     import coordination
     coordinated = (coordination.conflict("asleep", False, 0) == "asleep"
                    and coordination.conflict("clear", True, 0) == "dialogue"
                    and coordination.conflict("clear", False, 10, 9) == "incoming"
                    and not coordination.conflict("disabled", False, 0))
     return dict(name=name, state="ok" if ok and coordinated else "bad",
-                detail=("原话核对、内在世界边界、自主反思依据、规划、工具权限、语音回执和行为协调检查通过" if ok and coordinated
+                detail=("原话核对、内在世界边界、心事去留、自主反思依据、规划、工具权限、语音回执和行为协调检查通过" if ok and coordinated
                         else "行为协调测试未通过" if ok else "工具调度测试未通过"),
                 hint="" if ok and coordinated else "请核对插件版本及文件是否完整。")
 

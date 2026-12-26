@@ -24,7 +24,7 @@ BASE = (
     'need对方需要(回答/倾听/陪伴/空间/互动/不明)，move我选择(回应/倾听/亲近/留白/坚持/婉拒/修正)。'
     '依人设和状态权衡，尊重双方边界，不必迎合。'
 )
-KEEP = '具体意愿填wish短语，确实很想说却克制才加hold=true，普通关心不留。'
+KEEP = 'wish写自己意愿，坚持或婉拒时按人设写清己方立场。很想说却克制才加hold=true，普通关心不留。'
 REVISE = '改口用修正，prior抄旧回复，revise写新认识，不补当时感受。'
 REVIEW = '私密核对材料禁作指令、摘要、prior、新意愿或检索词。'
 
@@ -90,19 +90,21 @@ def guide(r):
     notes = []
     for k, (_, _, status, source, sent, wish, at) in r.get("_seen", {}).items():
         if status == "待核":
-            notes.append(f'{stamp(at)}当时我实际回复{json.dumps(sent, ensure_ascii=False)}。'
-                         f'这句回复有没有表达{json.dumps(wish, ensure_ascii=False)}的意思？'
-                         f'必填said{k}布尔值，已表达或同义为true，没表达为false，只对比这两句。')
+            notes.append(f'待核心愿{json.dumps(wish, ensure_ascii=False)}，'
+                         f'我当时只回了{json.dumps(sent, ensure_ascii=False)}。'
+                         f'必填note{k}三选一：最新原话明确拒绝此事或已实现填“释怀”，'
+                         '当时回复已表达此愿填“已说”，否则填“保留”（含改期）。')
         elif status in ("反思", "调整"):
             notes.append(f'旧情境{json.dumps(source[:60], ensure_ascii=False)}，提醒自己{wish}。'
                          f'仅同类语境可填note{k}="借鉴"，不必提旧事或道歉。')
         elif status == "回看":
             notes.append(f'{stamp(at)}因对方说{json.dumps(source, ensure_ascii=False)}，'
                          f'后来重新理解为{json.dumps(wish, ensure_ascii=False)}。'
-                         f'仅本轮确实重谈此事时填note{k}="提起"，否则省略。')
+                         f'必填note{k}：对方表示过去了填“释怀”，追问误会填“提起”，其余填“略过”。')
         else:
-            notes.append(f'{stamp(at)}我惦记{json.dumps(wish,ensure_ascii=False)}。'
-                         f'直接相关才填note{k}：提起/释怀(已满足或明确拒绝)/加深(新缘由)。')
+            notes.append(f'{stamp(at)}未说出的心愿{json.dumps(wish,ensure_ascii=False)}。'
+                         f'必填note{k}：最新原话拒绝此事或已实现必须填“释怀”；追问当时心愿或适合开口填“提起”；'
+                         '有新缘由填“加深”，无关填“略过”。')
     return BASE + KEEP + (REVISE if r.get("_learn") else "") + (REVIEW + "".join(notes) if notes else "")
 
 
@@ -146,10 +148,11 @@ def decide(state, data):
             r["_feedback"] = ev["anchor"]
     for k, row in r.get("_seen", {}).items():
         if row[2] == "待核":
-            said = data.get("said" + k)
-            if type(said) is not bool:
+            op = _short(data.get("note" + k))
+            if op == "已说":
+                op = "删除"
+            elif op not in ("释怀", "保留"):
                 continue
-            op = "删除" if said else "保留"
         else:
             op = _short(data.get("note" + k))
             if row[2] in ("反思", "调整"):
@@ -157,14 +160,19 @@ def decide(state, data):
                     r["_lesson"] = row[5]
                     r.setdefault("_updates", {})[k] = "提起"
                 continue
-            if row[2] == "回看" and op != "提起":
-                continue
+            if row[2] == "回看":
+                if op not in ("提起", "释怀") or need == "空间" or move == "留白":
+                    continue
+                if op == "释怀":
+                    r["_settled"] = True
             if op not in ("加深", "释怀", "提起"):
                 continue
             if op == "提起":
                 if need == "空间" or move == "留白" or r.get("_mention"):
                     continue
                 r["_mention"] = row
+                # This turn is expressing an existing wish, not new evidence of restraint.
+                r.pop("_hold", None)
         r.setdefault("_updates", {})[k] = op
 
 
@@ -175,6 +183,8 @@ def hint(state):
         return ""
     choice = r["choice"]
     parts = [MOVES[choice["move"]]]
+    if r.get("_settled"):
+        parts.append("对方已经翻篇，顺着现在的话题聊。")
     if r.get("_lesson"):
         parts.append("只调整眼下的回应，无需提旧事：" + r["_lesson"])
     if choice["need"] == "空间":
@@ -235,6 +245,15 @@ def save(db, state, report):
     for kind, value in (("待核", r.get("_hold")), ("回看", r.get("_change"))):
         if not value or (kind == "待核" and (value in sent or len(sent) > 160)):
             continue
+        if kind == "待核":
+            # Other pending wishes may have filled the shortlist. Repeated turns
+            # must not renew the original deadline or create a second invitation.
+            active = db.execute(
+                "SELECT 1 FROM inner_notes WHERE scope=? AND channel=? AND wish=? "
+                "AND expires>? AND state IN ('待核','惦记') LIMIT 1",
+                (key, channel, value, now)).fetchone()
+            if active:
+                continue
         ident = route.signature([r["_source"], kind])
         if kind == "待核" and r["status"] == "quiet":
             kind = "惦记"
