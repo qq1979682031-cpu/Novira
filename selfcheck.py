@@ -724,6 +724,13 @@ def check_understanding():
           and snapshot({"receipts": {"voice": True}}) == {"voice": "accepted"})
     import inner_world
     import inner_review
+    import inner_learning as practice
+    first = (0, "a", "b", "user")
+    later = (practice.DAY, "c", "d", "review")
+    ok = (ok and practice.eligible([first, later])
+          and not practice.eligible([first, (10, "c", "d", "user")])
+          and not practice.eligible([first, (practice.DAY, "a", "d", "user")])
+          and not practice.eligible([(0, "a", "b", "review"), later]))
     example = dict(rows=[dict(source="比赛结束",sent="开个玩笑"),dict(source="我准备了很久",sent="我知道了",scene="互动")])
     verdict = dict(mode="repair",lesson="tone",quote="开个玩笑",later=1,evidence="准备了很久",after="我知道了")
     ok = (ok and inner_review.validate(example,verdict)[0] == "反思"
@@ -748,7 +755,7 @@ def check_understanding():
                    and coordination.conflict("clear", False, 10, 9) == "incoming"
                    and not coordination.conflict("disabled", False, 0))
     return dict(name=name, state="ok" if ok and coordinated else "bad",
-                detail=("原话核对、内在世界边界、心事去留、自主反思依据、规划、工具权限、语音回执和行为协调检查通过" if ok and coordinated
+                detail=("原话核对、内在世界边界、心事去留、自主反思依据、长期纠错、规划、工具权限、语音回执和行为协调检查通过" if ok and coordinated
                         else "行为协调测试未通过" if ok else "工具调度测试未通过"),
                 hint="" if ok and coordinated else "请核对插件版本及文件是否完整。")
 

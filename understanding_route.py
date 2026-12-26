@@ -10,7 +10,8 @@ import sqlite3
 import time
 from contextlib import closing
 
-DEFAULT = dict(card=True, recall=True, tools=True, record=True, inner=True, reflection=True)
+TEXT_LIMIT = 108
+DEFAULT = dict(card=True, recall=True, tools=True, record=True, inner=True, reflection=True, practice=True)
 GROUPS = {
     "web": ("look_up",),
     "history": ("search_chat_archive",),
@@ -82,9 +83,17 @@ def configure(key, changes, clear=False):
         values, epoch = _prefs(db, key)
         values.update(changes)
         reset_inner = clear or not values["record"] or not values["inner"]
-        if reset_inner or changes.get("reflection") is False:
-            db.execute("DELETE FROM inner_samples WHERE scope=?", (key,))
+        reset_review = reset_inner or changes.get("reflection") is False
+        reset_practice = reset_inner or changes.get("practice") is False
+        if reset_review or reset_practice:
             epoch += 1
+        if reset_review:
+            db.execute("DELETE FROM inner_samples WHERE scope=?", (key,))
+            db.execute("DELETE FROM inner_evidence WHERE scope=? AND origin='review'", (key,))
+        if reset_practice:
+            db.execute("DELETE FROM inner_evidence WHERE scope=?", (key,))
+            db.execute("UPDATE turns SET data=json_remove(data,'$.practice') WHERE scope=? "
+                       "AND json_extract(data,'$.practice') IS NOT NULL", (key,))
         if reset_inner:
             db.execute("DELETE FROM inner_notes WHERE scope=?", (key,))
         elif changes.get("reflection") is False:
@@ -110,7 +119,7 @@ def begin(text, private, at, recent):
     with closing(_open()) as db:
         prefs, epoch = _prefs(db, key)
     return dict(key=key, epoch=epoch, prefs=prefs, sha=signature(text), at=at,
-                private=private, recent=len(recent), text=str(text)[:108] if private and prefs["record"] else "",
+                private=private, recent=len(recent), text=str(text)[:TEXT_LIMIT] if private and prefs["record"] else "",
                 mode="fallback", status="interrupted", available=[], calls=[], results=[])
 
 

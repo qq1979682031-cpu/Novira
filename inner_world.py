@@ -105,7 +105,8 @@ def guide(r):
             notes.append(f'{stamp(at)}未说出的心愿{json.dumps(wish,ensure_ascii=False)}。'
                          f'必填note{k}：最新原话拒绝此事或已实现必须填“释怀”；追问当时心愿或适合开口填“提起”；'
                          '有新缘由填“加深”，无关填“略过”。')
-    return BASE + KEEP + (REVISE if r.get("_learn") else "") + (REVIEW + "".join(notes) if notes else "")
+    return (BASE + KEEP + (REVISE if r.get("_learn") else "") + inner_review.learning.guide(r)
+            + (REVIEW + "".join(notes) if notes else ""))
 
 
 def decide(state, data):
@@ -174,6 +175,9 @@ def decide(state, data):
                 # This turn is expressing an existing wish, not new evidence of restraint.
                 r.pop("_hold", None)
         r.setdefault("_updates", {})[k] = op
+    inner_review.learning.decide(r, data, match)
+    if r.get("_retire") and r.get("_lesson") == inner_review.LESSONS[r["_retire"]]:
+        r.pop("_lesson", None)
 
 
 def hint(state):
@@ -185,6 +189,8 @@ def hint(state):
     parts = [MOVES[choice["move"]]]
     if r.get("_settled"):
         parts.append("对方已经翻篇，顺着现在的话题聊。")
+    if r.get("_apply"):
+        parts.append("同类情境参考：" + inner_review.LESSONS[r["_apply"]] + "，以眼前需要为准。")
     if r.get("_lesson"):
         parts.append("只调整眼下的回应，无需提旧事：" + r["_lesson"])
     if choice["need"] == "空间":

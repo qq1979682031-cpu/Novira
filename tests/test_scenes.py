@@ -1553,6 +1553,108 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         r.update(status="sent", _spoken="好，晚安")
         return st
 
+    def correction(self, at, text="先听我讲完好吗", prior="你应该直接辞职", lesson="listen",
+                   channel="sample", origin="sample", **kw):
+        return self.inner_turn(at, text=text, prior=prior, relation="correct", channel=channel,
+                               recent=[dict(text=prior, role="assistant", action_scope=origin)],
+                               need="倾听", move="倾听", exchange="repair", lesson=lesson, **kw)
+
+    def test_practice_learns_only_after_independent_feedback_and_respects_current_turn(self):
+        from test_novira import inner_world as iw
+        day = iw.DAY
+        key = self.route.scope()
+        a = self.correction(day)
+        a["route"]["judge_tokens"] = [932, 125]
+        self.route.persist(a, {})
+        row = self.route.overview(key)["turns"][0]
+        self.assertEqual(row["practice"][0], "待印证")
+        self.assertEqual(row["judge_tokens"], [932, 125])
+        self.route.persist(self.correction(2*day, "你又抢着给建议了", "找主管说说吧"), {})
+        self.assertEqual(self.route.overview(key)["turns"][0]["practice"][0], "可参考")
+        opts = dict(text="今天又被客户骂了", need="倾听", move="倾听", listen="参考", exchange="sharing")
+        st = self.inner_turn(day*28, **opts)
+        self.assertEqual(st["route"]["_skills"], ["listen"])
+        self.assertIn("先听完", iw.hint(st))
+        self.route.persist(st, {})
+        self.assertEqual(self.route.overview(key)["turns"][0]["practice"][0], "本轮参考")
+        for change in (dict(need="回答", move="回应"), dict(exchange="task"), dict(move="留白"),
+                       dict(need="空间"), dict(listen="略过"), dict(listen=["参考"]),
+                       dict(channel="another"), dict(private=False), dict(off={"learning"}),
+                       dict(off={"memory"}), dict(off={"compose"}), dict(off={"history"})):
+            other = self.inner_turn(day*29, **{**opts, **change})
+            self.assertNotIn("_apply", other["route"])
+            self.assertNotIn("先听完", iw.hint(other))
+        self.assertEqual(self.inner_turn(day*61, **opts)["route"]["_skills"], [])
+
+    def test_practice_duplicates_missing_receipts_and_reset(self):
+        from test_novira import inner_world as iw
+        day = iw.DAY
+        key = self.route.scope()
+        self.route.persist(self.correction(day), {})
+        self.route.persist(self.correction(day+3600, "不要着急啊", "应该辞了吧"), {})
+        self.route.persist(self.correction(3*day, "先听我讲完！好吗？", "换工作吧"), {})
+        self.route.persist(self.correction(4*day, "我还没说完", "你应该直接辞职。"), {})
+        for i, patch_route in enumerate([{"status":"failed"}, {"timed_out":True}, {"fallback":True},
+                                         {"_spoken":""}, {"_signals":{"voice"}}]):
+            st = self.correction(5*day+i, "别出主意啦", "早点搬吧")
+            st["route"].update(patch_route)
+            self.route.persist(st, {})
+        for opts in (dict(origin="other"), dict(private=False), dict(lesson=[]), dict(off={"learning"})):
+            self.route.persist(self.correction(6*day, "我想先讲完", "跟他谈谈", **opts), {})
+        self.assertEqual(self.inner_turn(day*7)["route"]["_skills"], [])
+        pending = self.correction(8*day, "不需要建议啦", "问问家人")
+        self.route.configure(key, {"practice":False})
+        self.assertNotIn("_skills", self.inner_turn(day*9)["route"])
+        self.route.configure(key, {"practice":True})
+        self.route.persist(pending, {})
+        self.assertFalse(any("practice" in t for t in self.route.overview(key)["turns"]))
+        with closing(self.route._open()) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM inner_evidence").fetchone()[0], 0)
+
+    def test_practice_retraction_requires_original_and_prevents_late_revival(self):
+        day = 86400
+        self.route.persist(self.correction(day), {})
+        self.route.persist(self.correction(3*day, "又给建议了", "去问问老师"), {})
+        late = self.correction(4*day, "先听一下嘛", "先找同事")
+        undo = "以后直接给建议吧"
+        for t in ["朋友说“"+undo+"”是什么意思", "这一次给建议吧"]:
+            self.route.persist(self.inner_turn(5*day, text=t, listen="撤下", undo=undo), {})
+        self.assertEqual(self.inner_turn(6*day)["route"]["_skills"], ["listen"])
+        self.route.persist(self.inner_turn(7*day, text=undo, listen="撤下", undo=undo), {})
+        self.assertEqual(self.route.overview(self.route.scope())["turns"][0]["practice"][0], "撤下")
+        self.route.persist(late, {})
+        self.route.persist(self.correction(9*day, "只想先倾诉一下", "你可以请假"), {})
+        self.assertEqual(self.inner_turn(10*day)["route"]["_skills"], [])
+
+    def test_practice_retention_is_bounded_and_scoped(self):
+        from test_novira import inner_learning as learning
+        key = self.route.scope()
+        with closing(self.route._open()) as db, db:
+            for n in range(51):
+                self.assertTrue(learning.add(db, key, "sample", str(n), n*86400, "tone",
+                                             f"反馈{n}", f"回答{n}", "user"))
+            self.assertEqual(db.execute("SELECT count(*) FROM inner_evidence").fetchone()[0], 48)
+            self.assertEqual(learning.available(db, "another", "sample", 51*86400), [])
+            self.assertEqual(learning.available(db, key, "sample", 51*86400), ["tone"])
+            self.assertNotIn("反馈", str(db.execute("SELECT * FROM inner_evidence").fetchall()))
+        self.route.configure(key, {"record": False})
+        with closing(self.route._open()) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM inner_evidence").fetchone()[0], 0)
+
+    def test_practice_verified_review_can_only_corroborate(self):
+        from test_novira import inner_review as review
+        now = time.time()
+        self.route.persist(self.correction(now-5*86400, "这不好笑别开玩笑了", "这不又输了嘛", "tone"), {})
+        job, data = self.review_scene(now)
+        self.assertEqual(review.finish(job, data, now), "done")
+        self.assertEqual(self.inner_turn(now+2)["route"]["_skills"], ["tone"])
+        rows = self.route.overview(job["key"])["turns"]
+        self.assertEqual(rows[1]["practice"][0], "可参考")
+        self.route.configure(job["key"], {"reflection": False})
+        self.assertEqual(self.inner_turn(now+3)["route"]["_skills"], [])
+        self.route.persist(self.correction(now+4, "别拿生病开玩笑", "有借口啦", "tone"), {})
+        self.assertEqual(self.inner_turn(now+5)["route"]["_skills"], ["tone"])
+
     def test_private_held_and_matched(self):
         from test_novira import inner_world as iw
         st = self.inner_turn(10, wish="再聊聊电影",hold=True)

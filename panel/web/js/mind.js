@@ -177,6 +177,7 @@
     if(transport(r))actions.append(item('执行结果',transport(r)));
     if(r.precaution)actions.append(item('本轮参考的纠错提醒',r.precaution));
     if(r.calibration?.length)actions.append(item('本轮拦截或重写',r.calibration.join(' · ')));
+    if(Array.isArray(r.practice))actions.append(item('纠错经验 · '+r.practice[0],r.practice[1]));
     if(r.choice)actions.append(item('本轮取舍',r.choice.need+' · '+r.choice.move));
     for(const [id,phase] of r.inner_events||[]){
       const detail=el('details','mi-plan'),head=el('summary'),body=el('div','mi-plan-body');
@@ -230,22 +231,24 @@
       ['card','优先使用判定卡','理解时参考精简人设。卡片缺失或与人设不符时，自动读完整人设。'],
       ['recall','按需取回记忆','本人私聊中，现场足够时跳过普通记忆检索。已确认的要求、常驻资料和到期约定保留。'],
       ['tools','按需提供工具','根据这轮需要挑选已启用的工具。关闭后沿用原工具名单，仍遵守让位和权限设置。'],
-      ['inner','内在世界','本人私聊中结合彼此意愿决定如何回应。开启记录后，可保留少量心事，供后续理解、主动联系和日记参考。关闭时清空心事。'],
-      ['reflection','空闲时反思','需开启内在世界、记录和学习。仅回看本人私聊，每天最多一次，使用后台模型及学习预算。关闭会清除待回顾片段和自主反思结果。'],
+      ['inner','内在世界','本人私聊中结合彼此意愿决定如何回应。开启记录后，可保留少量心事，供后续理解、主动联系和日记参考。关闭时清空心事、反思和纠错经验。'],
+      ['reflection','空闲时反思','需开启内在世界、记录和学习。仅回看本人私聊，每天最多一次，使用后台模型及学习预算。关闭会清除待回顾片段、自主反思结果及其提供的纠错依据。'],
+      ['practice','长期纠错经验','需开启内在世界、记录和学习。本人私聊中，60 天内同类反馈相隔至少 24 小时，且至少一次由你明确纠正，才供相似场景参考。最多留 48 条依据，不额外调用模型。关闭会清空这项经验。'],
       ['record','保存理解记录','本机保存最近 80 轮理解、120 条行为和最多 32 条心事与回看，另存最多 48 条私聊回顾片段或拦截原因，关闭时一并清空。']
     ]){
       const row=el('label','mi-setting'),text=el('div'),check=el('input');
       check.type='checkbox';check.checked=data.preferences[key];check.setAttribute('role','switch');check.setAttribute('aria-label',name);
       check.onchange=()=>{
-        if(key==='inner'&&!check.checked&&!confirm('关闭内在世界并清空当前角色的心事和回看？已有日记、对话与理解记录会保留。')){check.checked=true;return;}
+        if(key==='inner'&&!check.checked&&!confirm('关闭内在世界并清空当前角色的心事、回看和纠错经验？已有日记、对话与理解记录会保留。')){check.checked=true;return;}
         if(key==='reflection'&&!check.checked&&!confirm('关闭空闲反思并清空本角色的待回顾片段和自主反思结果？已有心事和聊天保留。')){check.checked=true;return;}
-        if(key==='record'&&!check.checked&&!confirm('暂停记录并清空当前角色的理解、行为记录与心事？聊天和记忆会保留。')){check.checked=true;return;}
+        if(key==='practice'&&!check.checked&&!confirm('关闭长期纠错经验并清空当前角色的纠错依据？聊天、记忆和独立的短期反思会保留。')){check.checked=true;return;}
+        if(key==='record'&&!check.checked&&!confirm('暂停记录并清空当前角色的理解、行为记录、心事和纠错经验？聊天和记忆会保留。')){check.checked=true;return;}
         update({changes:{[key]:check.checked}});
       };
       text.append(el('b','',name),el('p','',tip));row.append(text,check);panel.append(row);
     }
     const clear=el('button','','清空理解记录');
-    clear.onclick=()=>{if(confirm('只清空当前角色的理解、行为记录与心事？聊天和记忆会保留。'))update({clear:true});};
+    clear.onclick=()=>{if(confirm('只清空当前角色的理解、行为记录、心事和纠错经验？聊天和记忆会保留。'))update({clear:true});};
     panel.append(clear);return panel;
   }
   const activity=page==='state'||page==='actions';

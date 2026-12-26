@@ -21,16 +21,16 @@ SIGNALS = {
     "voice": "语音", "draw": "画图", "file": "保存", "image": "图片",
     "web": "查询", "cross_chat": "跨会话联系", "wording": "措辞",
 }
-LESSONS = {
-    "listen": "先听完，再看是否需要建议",
-    "tone": "留意玩笑的分寸",
-    "space": "给对方留些空间",
-    "assume": "区分原话和自己的猜测",
-    "stance": "保留自己的立场，不勉强答应",
-}
+if __package__:
+    from . import inner_learning as learning
+else:
+    import inner_learning as learning
+
+LESSONS = learning.LESSONS
 
 
 def schema(db):
+    learning.schema(db)
     db.execute("""CREATE TABLE IF NOT EXISTS inner_samples(
         scope TEXT, channel TEXT, id TEXT, at REAL, turn TEXT, source TEXT, sent TEXT,
         scene TEXT, signals TEXT, reviewed INTEGER, PRIMARY KEY(scope,channel,id))""")
@@ -53,6 +53,7 @@ def remember(db, state, report):
     anchor = (state.get("evidence") or {}).get("anchor")
     if not anchor or anchor not in r["text"]:
         return
+    learning.remember(db, r, report)
     # Each successful retry retires one corresponding reminder. A missing receipt is neutral.
     used = r.get("_calibrated")
     if used:
@@ -66,11 +67,13 @@ def remember(db, state, report):
                        (rest, r["key"],r["_channel"],origin,previous))
     # A fallback can teach a delivery precaution, never a relationship lesson.
     eligible = (r["prefs"]["reflection"] and 0 < len(spoken) <= 160
-                and not signals and not r.get("_change") and not r.get("_mention")
+                and not signals and not r.get("_retire") and not r.get("_feedback")
+                and not r.get("_change") and not r.get("_mention")
                 and r["choice"]["move"] != "修正" and r.get("exchange") not in ("task", "repair"))
     key, now = r["key"], r["at"]
     db.execute("DELETE FROM inner_samples WHERE scope=? AND at<=?", (key, now-7*DAY))
-    if spoken and (r["choice"]["move"] == "修正" or r.get("_feedback") or r.get("_change")):
+    if spoken and (r["choice"]["move"] == "修正" or r.get("_feedback")
+                   or r.get("_change")):
         # A live correction supersedes open review candidates in this session.
         db.execute("UPDATE inner_samples SET reviewed=1 WHERE scope=? AND channel=? AND at<?",
                    (key,r["_channel"],now))
@@ -89,6 +92,8 @@ def remember(db, state, report):
 
 
 def prepare(db, r):
+    if r["prefs"].get("practice"):
+        r["_skills"] = learning.available(db, r["key"], r["_channel"], r["at"])
     r["_cautions"] = db.execute(
         "SELECT id,scene,signals FROM inner_samples WHERE scope=? AND channel=? AND at>? AND at<? "
         "AND signals!='' ORDER BY at DESC LIMIT 6",
@@ -219,6 +224,9 @@ def finish(job, data, now):
         if not decision:
             return "skip" if isinstance(data,dict) and data.get("mode")=="skip" else "invalid"
         kind, lesson, quote, evidence, idx = decision
+        if db.execute("SELECT 1 FROM inner_evidence WHERE scope=? AND channel=? AND code=? "
+                      "AND origin='reset' AND at>=?", (key, channel, data["lesson"], old["at"])).fetchone():
+            return "skip"
         # Multiple earlier replies may be contradicted by the same later
         # message. Give that incident at most one chance to be raised.
         if kind == "反思" and db.execute(
@@ -227,6 +235,16 @@ def finish(job, data, now):
                 "AND json_extract(detail,'$.later_at')=? AND state IN ('反思','已参考')",
                 (key, channel, now, job["rows"][idx]["at"])).fetchone():
             return "skip"
+        if (prefs.get("practice") and idx and not job.get("partial")
+                and data.get("after") == job["rows"][idx]["sent"]):
+            later = job["rows"][idx]
+            if learning.add(db, key, channel, later["id"], later["at"], data["lesson"],
+                            later["source"], old["sent"], "review"):
+                phase = "可参考" if data["lesson"] in learning.available(db, key, channel, now) else "待印证"
+                db.execute("UPDATE turns SET data=json_set(data,'$.practice',json_array(?,?)) "
+                           "WHERE scope=? AND at=? AND json_extract(data,'$.id')=? "
+                           "AND json_extract(data,'$.practice') IS NULL",
+                           (phase, lesson, key, old["at"], old["turn"]))
         ident = route.signature([old["id"], "review"])
         detail = dict(turn=old["turn"], prior=quote, later=evidence, original_at=old["at"],
                       later_at=job["rows"][idx]["at"], origin="review")

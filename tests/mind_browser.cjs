@@ -12,10 +12,10 @@ async function exercise(browser,embedded){
   const errors=[];
   const turns=['第一条','第二条'].map((text,id)=>({id:String(id),private:true,text,at:100+id,results:[],receipts:[]}));
   Object.assign(turns[0],{evidence:{relation:'follow',anchor:'第二个',prior:'海边还是山里',role:'assistant'},
-    choice:{need:'互动',move:'回应'},inner_events:[['abcd123','待核']],
+    practice:['本轮参考','先听完，再看是否需要建议'],choice:{need:'互动',move:'回应'},inner_events:[['abcd123','待核']],
     delivery:'voice',delivery_focus:'亲口回应',delivery_states:{voice:'failed'},plan_status:'ready',
     plan_tokens:{prompt_tokens:410,completion_tokens:65}});
-  const prefs={reflection:true,inner:true,record:true,recall:true,card:true,tools:true};
+  const prefs={practice:true,reflection:true,inner:true,record:true,recall:true,card:true,tools:true};
   let unavailable=false, requests=0;
   page.on('pageerror',e=>errors.push(e.message));
   const headers={'Access-Control-Allow-Origin':'null','Access-Control-Allow-Headers':'X-Nebula-Embed,Content-Type','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
@@ -84,6 +84,7 @@ async function exercise(browser,embedded){
     }
     if(i===5){
       await f.locator('.mi-select').selectOption('0');
+      assert.match(await f.locator('#mi-content').innerText(),/纠错经验 · 本轮参考/);
       assert.doesNotMatch(await f.locator('#mi-content').innerText(),/私密样本/);
       await f.getByText('私聊核对').click();
       await f.getByText('私密样本').waitFor({timeout:4000});
@@ -91,7 +92,8 @@ async function exercise(browser,embedded){
       assert.match(await f.locator('#mi-content').innerText(),/第二条/);
     }
     if(i===6){
-      assert.equal(await f.locator('.mi-setting input').count(),6);
+      assert.equal(await f.locator('.mi-setting input').count(),7);
+      assert.equal(await f.getByRole('switch',{name:'长期纠错经验'}).isChecked(),true);
       assert.equal(await f.getByRole('switch',{name:'空闲时反思'}).isChecked(),true);
       await f.locator('.mi-setting input').first().click();
       await f.getByText('偏好已保存').waitFor();
