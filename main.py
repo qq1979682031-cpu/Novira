@@ -915,7 +915,23 @@ class XiaopMemory(Star):
         except Exception as exc:
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
+    async def _stop_panel(self):
+        """Let our own panel release its port before AstrBot loads a new instance."""
+        closing = getattr(self, "_panel_closing", None)
+        if closing is None:
+            return
+        closing.set()
+        server = getattr(self, "_panel_server", None)
+        if server is not None:
+            server.should_exit = True
+        thread = getattr(self, "_panel_thread", None)
+        if thread is not None and thread.is_alive():
+            await asyncio.to_thread(thread.join, 6)
+            if thread.is_alive():
+                logger.warning("[novira] 面板仍在结束请求，请检查端口后再重载")
+
     async def terminate(self):
+        await self._stop_panel()
         rooms = getattr(self, "_room_queue", None)
         if rooms is not None:
             await rooms.close()
@@ -10990,6 +11006,8 @@ class XiaopMemory(Star):
 
         import threading
 
+        closing = self._panel_closing = threading.Event()
+
         def _run():
             try:
                 import importlib.util
@@ -11013,7 +11031,7 @@ class XiaopMemory(Star):
                 _os.environ.setdefault("NEBULA_HOST", host)
                 _os.environ.setdefault("NEBULA_PLUGIN_DIR", str(_p.PLUGIN_DIR))
                 spec = importlib.util.spec_from_file_location(
-                    "xiaop_panel_server", server_py
+                    __package__ + ".panel.server", server_py
                 )
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
@@ -11021,14 +11039,19 @@ class XiaopMemory(Star):
                     "[novira] 面板已启动：http://%s:%d"
                     % ("127.0.0.1" if host == "0.0.0.0" else host, port)
                 )
-                uvicorn.run(module.app, host=host, port=port, log_level="warning")
+                config = uvicorn.Config(module.app, host=host, port=port, log_level="warning",
+                                        timeout_graceful_shutdown=4)
+                server = self._panel_server = uvicorn.Server(config)
+                if not closing.is_set():
+                    server.run()
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "[novira] 自带面板没起来（不影响聊天）：%s"
                     % type(exc).__name__
                 )
 
-        threading.Thread(target=_run, name="xiaop-panel", daemon=True).start()
+        self._panel_thread = threading.Thread(target=_run, name="xiaop-panel", daemon=True)
+        self._panel_thread.start()
 
     def _panel_config(self):
         """面板相关配置（面板进程按需读取，这里读一次保持配置镜像一致）。"""

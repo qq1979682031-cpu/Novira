@@ -2386,9 +2386,7 @@ def api_status():
 @app.get("/api/runtime-evidence")
 def api_runtime_evidence():
     """Read witnessed outcomes without sending, generating or changing data."""
-    from runtime_evidence import collect
-
-    return collect(DB, PLUGIN_DIR, PLUGIN_DATA)
+    return _evidence.collect(DB, PLUGIN_DIR, PLUGIN_DATA)
 
 
 @app.get("/api/recent")
@@ -2816,9 +2814,13 @@ def _e(file, path, label, options, note=""):
     }
 
 
-import coexistence as _co
-
-import sharing as _sharing
+if __package__ and __package__.endswith(".panel"):
+    from .. import coexistence as _co, sharing as _sharing
+    from . import runtime_evidence as _evidence
+else:
+    import coexistence as _co
+    import sharing as _sharing
+    import runtime_evidence as _evidence
 
 SETTINGS_CATEGORIES = [
     {
@@ -4754,7 +4756,6 @@ _BREEZE_PY = sys.executable
 
 
 def _breeze_state():
-    from runtime_evidence import breeze_state, breeze_history
     data = {}
     try:
         with open(_BREEZE_STATE, encoding="utf-8") as fh:
@@ -4767,11 +4768,11 @@ def _breeze_state():
             lines = fh.read().decode("utf-8", errors="replace").splitlines()[-16:]
     except Exception:
         lines = []
-    history, last_receipt = breeze_history(lines)
+    history, last_receipt = _evidence.breeze_history(lines)
     return {
         "ok": True,
         "installed": os.path.exists(_BREEZE_SCRIPT),
-        "state": breeze_state(data),
+        "state": _evidence.breeze_state(data),
         "last_receipt": last_receipt,
         "log": history,
     }

@@ -154,9 +154,8 @@ def snapshot(plugin, event=None, req=None):
     return {"providers": found, "plugins": available}
 
 
-def _choice(config, key):
+def _choice(config, raw):
     """Old free-mode settings often contain inactive automatic or named policies."""
-    raw = config.get("coexist_policy_" + key)
     if valid_policy(raw) and (raw == "自动让位" or raw.startswith("指定:")):
         return raw
     if config.get("coexist_mode") == "插件共存":
@@ -167,11 +166,17 @@ def _choice(config, key):
     return "星芽优先"
 
 
+def policies(original):
+    for key in ROLES:
+        raw = original.get("coexist_policy_" + key, "自动")
+        yield key, _choice(original, raw)
+
+
 def panel_config(config):
     """Project old settings without writing them or changing the effective speaker."""
     values = dict(config)
-    for key in ROLES:
-        values["coexist_policy_" + key] = _choice(config, key)
+    for key, choice in policies(config):
+        values["coexist_policy_" + key] = choice
     if config.get("coexist_mode") == "插件共存":
         values["coexist_mode"] = "自由组合"
         for room in ("private", "group"):
@@ -183,8 +188,8 @@ def panel_config(config):
 
 def needs_view(config):
     return config.get("coexist_mode") in ("插件共存", "自由组合") and any(
-        config.get("coexist_" + key, True) and _choice(config, key) != "星芽优先"
-        for key in ROLES
+        config.get("coexist_" + key, True) and choice != "星芽优先"
+        for key, choice in policies(config)
     )
 
 
@@ -201,8 +206,7 @@ def apply_view(original, view):
     values = dict(original)
     if original.get("coexist_mode") not in ("插件共存", "自由组合"):
         return values
-    for key in ROLES:
-        choice = _choice(original, key)
+    for key, choice in policies(original):
         if choice == "自动让位":
             give_way = bool(view.get("providers", {}).get(key))
         elif choice.startswith("指定:"):

@@ -200,6 +200,23 @@ class Modules(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(jobs[1]["due_at"])
             self.assertNotIn("sensitive", str(jobs))
 
+    async def test_reload_stops_only_the_owned_panel(self):
+        import threading
+        app = main.XiaopMemory.__new__(main.XiaopMemory)
+        await app._stop_panel()
+        app._panel_closing = threading.Event()
+        app._panel_server = Obj(should_exit=False)
+        app._panel_thread = threading.Thread(target=app._panel_closing.wait, args=(3,))
+        app._panel_thread.start()
+        await app._stop_panel()
+        self.assertTrue(app._panel_server.should_exit)
+        self.assertFalse(app._panel_thread.is_alive())
+
+    def test_schema_observes_the_real_policy_reads(self):
+        from selfcheck_schema import check_config_mirror
+        check = check_config_mirror()
+        self.assertEqual(check["state"], "ok", check["detail"])
+
     def test_defaults(self):
         for mode in (*co.MODES, co.LEGACY_MODE):
             cfg = dict(coexist_mode=mode)
