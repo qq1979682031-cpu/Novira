@@ -1538,9 +1538,8 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         self.route = route
 
     def inner_turn(self, at, *, off=(), message="", recent=None, private=True,
-                   channel="sample", relation="new", prior="", **extra):
+                   channel="sample", relation="new", prior="", text="今天我想安静一会", **extra):
         from test_novira import inner_world as iw, turn_understanding as basis
-        text = "今天我想安静一会"
         r = self.route.begin(text, private, at, recent or [])
         iw.prepare(r, channel, off, message)
         data = dict(need="空间",move="留白",anchor=text,relation=relation,prior=prior,
@@ -1601,6 +1600,201 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         self.route.persist(self.inner_turn(15,hold=True,wish="想去游泳"),{})
         self.route.configure(key,{},clear=True)
         self.assertFalse(self.inner_turn(16)["route"]["_seen"])
+
+    def review_scene(self, now, *, channel="sample"):
+        from test_novira import inner_review as review
+        for at, text, sent in [(now-26*3600, "比赛落选了", "果然是去凑数的"),
+                               (now-3600, "准备了三个月都白费了", "我听着呢")]:
+            st = self.inner_turn(at,channel=channel,need="陪伴",move="回应",text=text)
+            st["route"]["_spoken"] = sent
+            self.route.persist(st,{})
+        job = review.batch(self.route.scope(), now)
+        return job, dict(mode="repair",lesson="tone",quote="去凑数的",later=1,evidence="准备了三个月",after="我听着呢")
+
+    def test_review_new_evidence_and_one_mention(self):
+        from test_novira import inner_review as review, inner_world as iw
+        now = time.time()
+        dest = self.route.signature([self.route.scope(),"qq","12"])
+        job, data = self.review_scene(now,channel=dest)
+        self.assertEqual(review.finish(job,data,now),"done")
+        self.assertEqual(review.finish(job,data,now+1),"changed")
+        report = self.route.overview(job["key"])["turns"][-1]
+        ident, kind = report["inner_events"][0]
+        self.assertEqual(kind,"反思")
+        detail = iw.inspect_note(job["key"],ident)
+        self.assertEqual((detail["sent"],detail["later"]),("果然是去凑数的","准备了三个月"))
+        self.assertNotIn("去凑数的",str(report))
+        self.assertFalse(self.inner_turn(now+5,channel=dest,text="帮我讲讲红楼梦")["route"]["_seen"])
+        self.assertFalse(self.inner_turn(now+5,channel="other",text="比赛落选了")["route"]["_seen"])
+        with patch.object(iw.who,"_load_config",return_value={}):
+            self.assertIsNone(iw.background("12",now+4000,umo="qq:GroupMessage:12"))
+            item=iw.background("12",now+4000,umo="qq:FriendMessage:12")
+            self.assertIn("去凑数的",item["text"])
+            self.assertIn("准备了三个月",item["text"])
+            iw.used(item,now+4001)
+            self.assertIsNone(iw.background("12",now+4002,umo="qq:FriendMessage:12"))
+
+    def test_review_refuses_fabricated_evidence_and_silent_learning(self):
+        from test_novira import inner_review as review, inner_world as iw
+        now = time.time()
+        job, data = self.review_scene(now)
+        for change in [dict(quote="哈哈哈"),dict(evidence="好痛苦"),dict(later=True),
+                       dict(later=-1),dict(mode="promise"),dict(lesson="改写人格"),dict(mode="skip")]:
+            self.assertIsNone(review.validate(job,dict(data,**change)))
+        data.update(later=0,evidence="比赛落选")
+        self.assertEqual(review.validate(job,data)[0],"调整")
+        self.assertEqual(review.finish(job,data,now),"done")
+        st=self.inner_turn(now+30,text="比赛又落选了",need="倾听",move="倾听",note1="借鉴")
+        self.assertIn("玩笑的分寸",iw.hint(st))
+        self.assertNotIn("凑数",iw.hint(st))
+        self.assertIsNone(iw.background("12",now+3600,diary=(now-100,now+3600)))
+        self.route.persist(st,{})
+        self.assertFalse(self.inner_turn(now+40,text="比赛落选")["route"]["_seen"])
+
+    def test_review_clear_persona_change_and_stale_response(self):
+        from test_novira import inner_review as review
+        now = time.time()
+        job, data = self.review_scene(now)
+        with patch.object(review.who,"persona_id",return_value="another"):
+            self.assertIsNone(review.batch(self.route.scope(),now))
+            self.assertEqual(review.finish(job,data,now),"changed")
+        self.route.persist(self.inner_turn(now-1,need="互动",move="回应"),{})
+        self.assertEqual(review.finish(job,data,now),"changed")
+        self.route.configure(job["key"],dict(reflection=False))
+        self.route.configure(job["key"],dict(reflection=True))
+        self.assertIsNone(review.batch(job["key"],now+3600))
+        self.assertEqual(review.finish(job,data,now+3600),"changed")
+
+    def test_intercepts_are_local_cautions_not_dialogue(self):
+        from test_novira import inner_review as review, inner_world as iw
+        st = self.inner_turn(10,need="回答",move="回应")
+        review.observe(st["route"],"voice","untrusted draft")
+        self.route.persist(st,{})
+        later = self.inner_turn(20,need="回答",move="回应",tools=["voice"])
+        self.assertIn("语音只按实际回执",iw.hint(later))
+        for args in [dict(tools=[]),dict(channel="other"),dict(off={"learning"})]:
+            self.assertNotIn("实际回执",iw.hint(self.inner_turn(21,**dict({"tools":["voice"]},**args))))
+        self.assertNotIn("实际回执",iw.hint(self.inner_turn(2*iw.DAY+20,tools=["voice"])))
+        self.assertIsNone(review.batch(self.route.scope(),30000))
+        with review.closing(self.route._open()) as db:
+            self.assertEqual(db.execute("SELECT source,sent,signals FROM inner_samples").fetchall(),
+                             [("","","voice")])
+        self.route.persist(later,dict(receipts=dict(voice=True)))
+        after=self.inner_turn(30,need="回答",move="回应",tools=["voice"])
+        self.assertNotIn("语音只按实际回执",iw.hint(after))
+        self.assertEqual(self.route.overview(self.route.scope())["turns"][0]["precaution"],"语音")
+        st=self.inner_turn(100,need="陪伴",move="回应")
+        review.observe(st["route"],"wording")
+        self.route.persist(st,{})
+        self.assertIn("用词范围",iw.hint(self.inner_turn(101,need="陪伴",move="回应")))
+        self.assertNotIn("用词范围",iw.hint(self.inner_turn(102,need="回答",move="回应")))
+
+    def test_review_token_shortlist(self):
+        from test_novira import inner_review as rev
+        rows=[(str(i),30,"惦记",name,"好的",name,30) for i,name in enumerate(
+            ("看电影","博物馆","周末一起爬山"))]
+        self.assertEqual(rev.select_notes(rows,dict(text="爬山那事呢",at=3000)),[rows[2]])
+        self.assertEqual(len(rev.select_notes(rows,dict(text="你当时还有什么想说的",at=3000))),1)
+        unrelated = [(k,at,"调整",name,sent,wish,t) for k,at,_,name,sent,wish,t in rows]
+        self.assertFalse(rev.select_notes(unrelated,dict(text="今天加班",at=3000)))
+        self.assertEqual(len(rev.select_notes(rows,dict(text="早",at=40))),1)
+
+    def test_review_superseded_by_live_reply(self):
+        from test_novira import inner_review as rev
+        now = time.time()
+        job, data = self.review_scene(now)
+        st = self.inner_turn(now-40,need="倾听",move="修正",text="那件事")
+        st["route"]["_spoken"]="我昨天开的玩笑不合适，对不起。"
+        self.route.persist(st,{})
+        self.assertEqual(rev.finish(job,data,now),"changed")
+        self.assertIsNone(rev.batch(job["key"],now+3600))
+        self.assertEqual(rev.validate(job,dict(data,after="没有说过"))[0],"调整")
+
+    async def test_review_loop_budget_and_scope(self):
+        from unittest.mock import AsyncMock
+        from test_novira import inner_review as rev, model_http, model_budget
+        import test_novira
+        now=time.time()
+        job, data = self.review_scene(now)
+        budget = model_budget.ModelBudget(self.route.database().with_name("budget.db"),20000,5)
+        with closing(sqlite3.connect(budget.path)) as db, db:
+            db.execute("CREATE TABLE dialogue_learning_calls(day TEXT)")
+        plugin=Obj(config={},budget=budget,learner=Obj(enabled=True,daily_limit=2))
+        guard=Obj(key=job["key"], allowed=Mock(return_value=True))
+        response=dict(usage=dict(prompt_tokens=345,completion_tokens=55,total_tokens=400),
+                      choices=[dict(message=dict(content=json.dumps(data)))])
+        with patch.object(test_novira,"model_source",Obj(resolve=lambda:("test","local","demo")),create=True), \
+                patch.object(rev.who,"persona_prompt",return_value="慢热的棋友"), \
+                patch.object(model_http,"completion",new=AsyncMock(return_value=response)) as ask:
+            for cfg in [dict(coexist_mode="插件共存"),dict(dialogue_learning_enabled=False),
+                        dict(coexist_mode="自由组合",coexist_life=False)]:
+                plugin.config=cfg
+                await rev.tick(plugin,guard)
+            plugin.config={}
+            self.assertIsNone(rev.reserve(budget,0,job,500,now))
+            ask.assert_not_awaited()
+            await rev.tick(plugin,guard)
+            await rev.tick(plugin,guard)
+            ask.assert_awaited_once()
+            self.assertIn("慢热的棋友",ask.call_args.args[0])
+            self.assertEqual(budget.summary()["purposes"][0]["known_tokens"],400)
+            from test_novira.budget_status import read_budget_status
+            summary=read_budget_status(budget.path,{})
+            self.assertEqual(summary["known_tokens"],400)
+            self.assertIn("空闲反思 1 次（400 Token）",summary["note"])
+            self.assertEqual(self.route.overview(job["key"])["turns"][-1]["inner_events"][0][1],"反思")
+
+    async def test_review_disabled_after_reservation_releases_budget(self):
+        from unittest.mock import AsyncMock
+        import test_novira
+        from test_novira import inner_review as rev, model_http, model_budget, budget_status
+        job, _ = self.review_scene(time.time())
+        budget = model_budget.ModelBudget(self.route.database().with_name("cancel.db"), 20000, 5)
+        with closing(sqlite3.connect(budget.path)) as db, db:
+            db.execute("CREATE TABLE dialogue_learning_calls(day TEXT)")
+        plugin = Obj(config={}, budget=budget, learner=Obj(enabled=True, daily_limit=2))
+        guard = Obj(key=job["key"], allowed=Mock(return_value=True))
+        original = rev.reserve
+
+        def switch_off(*args):
+            key = original(*args)
+            self.assertTrue(key)
+            self.route.configure(job["key"], {"reflection": False})
+            return key
+
+        with (patch.object(test_novira, "model_source", Obj(resolve=lambda: ("test","local","demo")), create=True),
+              patch.object(rev.who, "persona_prompt", return_value="测试"),
+              patch.object(rev, "reserve", side_effect=switch_off),
+              patch.object(model_http, "completion", new=AsyncMock()) as ask):
+            await rev.tick(plugin, guard)
+            ask.assert_not_awaited()
+        summary = budget_status.read_budget_status(budget.path, {})
+        self.assertEqual(summary["counted_calls"], 0)
+        self.assertEqual(summary["in_flight_reserved"], 0)
+        self.assertNotIn("今日空闲反思", summary["note"])
+
+    async def test_review_timeout_costs_only_one_reservation(self):
+        from unittest.mock import AsyncMock
+        from test_novira import inner_review as rev, model_http, model_budget
+        import test_novira
+        job,_ = self.review_scene(time.time())
+        budget = model_budget.ModelBudget(self.route.database().with_name("timeout.db"),20000,5)
+        with closing(sqlite3.connect(budget.path)) as db, db:
+            db.execute("CREATE TABLE dialogue_learning_calls(day TEXT)")
+        plugin=Obj(config={},budget=budget,learner=Obj(enabled=True,daily_limit=2))
+        guard=Obj(key=job["key"], allowed=Mock(return_value=True))
+        with patch.object(test_novira,"model_source",Obj(resolve=lambda:("test","local","demo")),create=True), \
+                patch.object(rev.who,"persona_prompt",return_value="测试"), \
+                patch.object(model_http,"completion",new=AsyncMock(side_effect=TimeoutError)) as ask:
+            with self.assertRaises(TimeoutError):
+                await rev.tick(plugin,guard)
+            await rev.tick(plugin,guard)
+            ask.assert_awaited_once()
+            tally=budget.summary()["purposes"][0]
+            self.assertEqual(tally["counted_calls"],1)
+            self.assertGreater(tally["unknown_reserved"],0)
+            self.assertEqual(tally["known_tokens"],0)
+            self.assertNotIn("inner_events",self.route.overview(job["key"])["turns"][-1])
 
     def test_inner_feature_boundaries(self):
         from test_novira import inner_world as iw

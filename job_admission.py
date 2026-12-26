@@ -114,6 +114,11 @@ class JobAdmission:
                 used = con.execute(
                     f"SELECT COUNT(*) FROM {call_table} WHERE day=?", (day,)
                 ).fetchone()[0]
+                if purpose == "learning":
+                    used += con.execute(
+                        "SELECT COUNT(*) FROM memory_model_budget WHERE day=? "
+                        "AND request_key LIKE 'novira:reflection:%' AND state!='released'", (day,)
+                    ).fetchone()[0]
                 if used >= call_limit:
                     next_day = datetime.combine(
                         (now or datetime.now().astimezone())

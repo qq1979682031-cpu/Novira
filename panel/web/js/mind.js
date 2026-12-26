@@ -175,6 +175,8 @@
       item('备选工具',describe(r.available)),item('调用记录',describe(r.calls)));
     if(r.delivery)actions.append(item('表达选择',[label(r.delivery),r.delivery_focus].filter(Boolean).join(' · ')));
     if(transport(r))actions.append(item('执行结果',transport(r)));
+    if(r.precaution)actions.append(item('本轮参考的纠错提醒',r.precaution));
+    if(r.calibration?.length)actions.append(item('本轮拦截或重写',r.calibration.join(' · ')));
     if(r.choice)actions.append(item('本轮取舍',r.choice.need+' · '+r.choice.move));
     for(const [id,phase] of r.inner_events||[]){
       const detail=el('details','mi-plan'),head=el('summary'),body=el('div','mi-plan-body');
@@ -193,7 +195,9 @@
           body.replaceChildren();
           if(!x){body.append(el('p','mi-mini','记录已清除、淡忘或角色已切换。'));return;}
           body.append(item('记录时间',when(x)),item('当前状态',x.status),item('原话片段',x.source));
-          if(x.prior)body.append(item('关联前文',x.prior));
+          if(x.original_at)body.append(item('原对话时间',when({at:x.original_at})));
+          if(x.prior)body.append(item(x.original_at?'回复摘录':'关联前文',x.prior));
+          if(x.later)body.append(item('核对依据 · '+when({at:x.later_at}),x.later));
           body.append(item('当时回应',x.sent||'未回复'),item('意愿或新看法',x.wish));
           body.append(el('p','mi-mini','待核内容尚未确认。已参考仅代表提供了材料，不能证明说过或做过。'));
         }catch{body.textContent='核对失败，重新展开可重试。';}
@@ -227,12 +231,14 @@
       ['recall','按需取回记忆','本人私聊中，现场足够时跳过普通记忆检索。已确认的要求、常驻资料和到期约定保留。'],
       ['tools','按需提供工具','根据这轮需要挑选已启用的工具。关闭后沿用原工具名单，仍遵守让位和权限设置。'],
       ['inner','内在世界','本人私聊中结合彼此意愿决定如何回应。开启记录后，可保留少量心事，供后续理解、主动联系和日记参考。关闭时清空心事。'],
-      ['record','保存理解记录','本机保存最近 80 轮理解、120 条行为和最多 32 条心事与回看，包含私聊片段。关闭时一并清空。']
+      ['reflection','空闲时反思','需开启内在世界、记录和学习。仅回看本人私聊，每天最多一次，使用后台模型及学习预算。关闭会清除待回顾片段和自主反思结果。'],
+      ['record','保存理解记录','本机保存最近 80 轮理解、120 条行为和最多 32 条心事与回看，另存最多 48 条私聊回顾片段或拦截原因，关闭时一并清空。']
     ]){
       const row=el('label','mi-setting'),text=el('div'),check=el('input');
       check.type='checkbox';check.checked=data.preferences[key];check.setAttribute('role','switch');check.setAttribute('aria-label',name);
       check.onchange=()=>{
         if(key==='inner'&&!check.checked&&!confirm('关闭内在世界并清空当前角色的心事和回看？已有日记、对话与理解记录会保留。')){check.checked=true;return;}
+        if(key==='reflection'&&!check.checked&&!confirm('关闭空闲反思并清空本角色的待回顾片段和自主反思结果？已有心事和聊天保留。')){check.checked=true;return;}
         if(key==='record'&&!check.checked&&!confirm('暂停记录并清空当前角色的理解、行为记录与心事？聊天和记忆会保留。')){check.checked=true;return;}
         update({changes:{[key]:check.checked}});
       };
@@ -245,11 +251,11 @@
   const activity=page==='state'||page==='actions';
   const tasks={wake:'起床问候',sleep:'睡前问候',poke:'久未联系',ordinary:'主动找话',follow:'等待后跟进',
     miss:'忙碌时联系',reminder:'约好提醒',transfer:'跨会话转达',signature:'QQ 签名',post:'空间说说',
-    like:'空间点赞',comment:'空间评论',feed:'浏览空间',study:'自主学习',diary:'自动日记',reply:'私聊回复',
+    like:'空间点赞',comment:'空间评论',feed:'浏览空间',study:'自主学习',reflection:'空闲反思',diary:'自动日记',reply:'私聊回复',
     rest:'入睡',rise:'醒来',revisit:'回看往事'};
   const outcomes={done:'已完成',pending:'待确认',scheduled:'已安排',accepted:'接口已接受',sent:'已发出',
     quiet:'安静收尾',unconfirmed:'未确认',skipped:'跳过',deferred:'暂缓',failed:'失败',interrupted:'中断'};
-  const reasons={unknown:'暂无可核对的状态',no_wake:'还没有实际醒来记录',waiting:'等待问候时机',ready:'仍在问候时段',
+  const reasons={no_change:'没有需要改口的地方',unverified:'未核实原话',unknown:'暂无可核对的状态',no_wake:'还没有实际醒来记录',waiting:'等待问候时机',ready:'仍在问候时段',
     greeted:'已经问候过',opened:'已主动联系过',talked:'醒后已有私聊',expired:'已过问候时段',declined:'她这次没打算开口',
     asleep:'处于睡眠时段',quiet:'对方希望安静',sleep:'对方说要休息',away:'对方暂时离开',cooldown:'前一次联系仍在间隔内',
     disabled:'未启用或已让位',dialogue:'正在处理私聊',incoming:'期间收到新的私聊',reserved:'优先等起床问候的决定',

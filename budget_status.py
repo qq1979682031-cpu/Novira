@@ -80,6 +80,14 @@ def read_budget_status(path, config, now=None):
                 (day,),
             ).fetchall()
             result["purposes"] = [dict(r) for r in rows]
+            reviewed = con.execute(
+                "SELECT state, actual FROM memory_model_budget WHERE day=? AND request_key=? AND state IN ('sent','settled','unknown')",
+                (day, "novira:reflection:" + day)
+            ).fetchone()
+            if reviewed:
+                amount = (str(reviewed["actual"]) + " Token" if reviewed["state"] == "settled"
+                          else "用量未确认" if reviewed["state"] == "unknown" else "尚未结算")
+                result["note"] += " 今日空闲反思 1 次（" + amount + "），已计入相处学习。"
             for key in (
                 "known_tokens",
                 "unknown_reserved",

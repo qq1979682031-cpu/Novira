@@ -2741,6 +2741,8 @@ async def reply(
                             if _t and _t in result_text and _t not in banned:
                                 banned.append(_t)
         if banned:
+            if route and kind == "private" and attempts == 1:
+                plugin_module("inner_review").observe(route, "wording")
             messages[-1]["content"] += (
                 "\n\n刚才那句用了这些套话，换一种说法，不要再用：" + "、".join(banned)
             )
@@ -2829,6 +2831,8 @@ async def reply(
         recording=_voice.get("mode") == "voice", pending=_pending_voice,
     )
     if _dropped_claims:
+        if route and kind == "private":
+            plugin_module("inner_review").observe(route, *_dropped_claims)
         _receipt_log(
             {
                 "event": "claim_dropped",

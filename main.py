@@ -4724,6 +4724,11 @@ class XiaopMemory(Star):
         while True:
             try:
                 if self._module_on("life") and self._bool("enabled", True):
+                    try:
+                        from . import inner_review
+                        await inner_review.tick(self, _coord.Automatic(self))
+                    except Exception as exc:
+                        logger.warning("Private review unavailable: %s", type(exc).__name__)
                     # 她自己想看点东西的时候，就去看（像人闲着翻手机）。
                     # 这是她的动作，不是后台替她查——要不要看、看什么，都是她自己定的。
                     try:
@@ -8978,6 +8983,9 @@ class XiaopMemory(Star):
 
                     _promise = _fu.find_promise(result.get("text") or "")
                     if _promise and not getattr(event, "_novira_followup_queued", ""):
+                        if _route and is_owner_private:
+                            from . import inner_review
+                            inner_review.observe(_route, "cross_chat")
                         _fixed = _fu.remove_promises(result.get("text") or "")
                         result["text"] = _fixed or "好，我知道啦。"
                         result["bubbles"] = []
@@ -9040,6 +9048,9 @@ class XiaopMemory(Star):
                 _before_drop = str(result.get("text") or "")
                 _after_drop = _drop_terms(_before_drop)
                 if _after_drop != _before_drop:
+                    if _route and is_owner_private:
+                        from . import inner_review
+                        inner_review.observe(_route, "wording")
                     result["text"] = _after_drop or "嗯。"
             except Exception:
                 pass
@@ -9051,6 +9062,9 @@ class XiaopMemory(Star):
 
                 _said = str(result.get("text") or "")
                 if _claims_search(_said) and _ws.last_search_at() < _turn_started_at:
+                    if _route and is_owner_private:
+                        from . import inner_review
+                        inner_review.observe(_route, "web")
                     _fixed = _strip_search_claim(_said)
                     result["text"] = _fixed
                     logger.info(

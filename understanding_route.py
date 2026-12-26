@@ -10,7 +10,7 @@ import sqlite3
 import time
 from contextlib import closing
 
-DEFAULT = dict(card=True, recall=True, tools=True, record=True, inner=True)
+DEFAULT = dict(card=True, recall=True, tools=True, record=True, inner=True, reflection=True)
 GROUPS = {
     "web": ("look_up",),
     "history": ("search_chat_archive",),
@@ -81,9 +81,14 @@ def configure(key, changes, clear=False):
         db.execute("BEGIN IMMEDIATE")
         values, epoch = _prefs(db, key)
         values.update(changes)
-        if clear or not values["record"] or not values["inner"]:
-            db.execute("DELETE FROM inner_notes WHERE scope=?", (key,))
+        reset_inner = clear or not values["record"] or not values["inner"]
+        if reset_inner or changes.get("reflection") is False:
+            db.execute("DELETE FROM inner_samples WHERE scope=?", (key,))
             epoch += 1
+        if reset_inner:
+            db.execute("DELETE FROM inner_notes WHERE scope=?", (key,))
+        elif changes.get("reflection") is False:
+            db.execute("DELETE FROM inner_notes WHERE scope=? AND json_extract(detail,'$.origin')='review'", (key,))
         if clear or not values["record"]:
             db.execute("DELETE FROM turns WHERE scope=?", (key,))
             db.execute("DELETE FROM actions WHERE scope=?", (key,))
@@ -317,7 +322,12 @@ def persist(state, media):
                 from .inner_world import save
             else:
                 from inner_world import save
+            if __package__:
+                from .inner_review import remember
+            else:
+                from inner_review import remember
             row["choice"] = r["choice"]
+            remember(db, state, row)
             save(db, state, row)
         db.execute("INSERT INTO turns VALUES(?,?,?)", (key, r["at"], json.dumps(row, ensure_ascii=False)))
         db.execute("DELETE FROM turns WHERE rowid IN (SELECT rowid FROM turns WHERE scope=? "
