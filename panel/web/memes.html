@@ -89,8 +89,9 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+<link rel="stylesheet" href="/web/css/compact.css?v=11104">
 </head>
-<body>
+<body data-layout="memes">
 <div class="wrap">
   <div class="head">
     <h1>表情库</h1>
@@ -138,26 +139,46 @@ let cats = [];
 
 function tagList(it) { return Array.isArray(it.tags) ? it.tags : []; }
 
+const preview = document.createElement('dialog');
+preview.className='nv-viewer';
+preview.setAttribute('aria-label','表情预览');
+preview.innerHTML='<img alt=""><button type="button">关闭</button>';
+document.body.append(preview);
+preview.onclick=()=>preview.close();
 function card(it) {
   const el = document.createElement('div');
   el.className = 'card';
-  const tags = tagList(it).slice(0, 3).map(t => `<span class="tag">${t}</span>`).join('');
+
   const cap = (it.caption || '').trim();
     const imageUrl = new URL('/api/memes/img/' + Number(it.id), location.href);
     if (window.__nebulaEmbedToken) imageUrl.searchParams.set('__nebula_embed', window.__nebulaEmbedToken);
   el.innerHTML = `
     <div class="thumb">
-      <img loading="lazy" src="${imageUrl.href}" alt="">
-      <span class="chip">${it.category || 'other'}</span>
+      <button type="button" class="nv-zoom" aria-label="放大表情"><img loading="lazy" alt=""></button>
+      <span class="chip"></span>
       <div class="acts">
         <button class="edit" data-id="${it.id}">编辑</button>
         <button class="del" data-id="${it.id}">删除</button>
       </div>
     </div>
     <div class="body">
-      <div class="cap ${cap ? '' : 'empty'}">${cap || '还没有描述'}</div>
-      <div class="tags">${tags}</div>
+      <div class="cap ${cap ? '' : 'empty'}"></div>
+      <div class="tags"></div>
     </div>`;
+  const img=el.querySelector('img');
+  img.src=imageUrl.href;
+  img.alt=cap;
+  el.querySelector('.chip').textContent=it.category || 'other';
+  el.querySelector('.cap').textContent=cap || '还没有描述';
+  for(const t of tagList(it).slice(0,3)){
+    const tag=document.createElement('span');
+    tag.className='tag';tag.textContent=t;el.querySelector('.tags').append(tag);
+  }
+  el.querySelector('.nv-zoom').onclick=()=>{
+    const full=preview.querySelector('img');
+    full.src=img.src;full.alt=cap;
+    preview.showModal();
+  };
   el.querySelector('.edit').onclick = (e) => { e.stopPropagation(); openEdit(it); };
   el.querySelector('.del').onclick = async (e) => {
     e.stopPropagation();

@@ -1,0 +1,167 @@
+/* Reading density for data panels. Keep the theme palette and scene canvases intact. */
+body.novira[data-layout]:not(.nocturne-dashboard) {
+  --nv-radius:14px;
+  --panel-pad:clamp(15px,1.4vw,21px);
+}
+body.novira[data-layout]:not(.nocturne-dashboard) :is(main,.wrap) :where(h1,h2,h3,p,.row,.note,.badge,.card) { overflow-wrap:anywhere }
+body.novira[data-layout]:not(.nv-gallery):not(.nocturne-dashboard) :is(.card,.panel,.req,.rel) {padding:var(--panel-pad)!important}
+body.novira[data-layout].nocturne-document :is(main,.wrap)>header:first-child,
+body.novira[data-layout].nocturne-document>header {margin-bottom:18px!important;padding-bottom:14px!important}
+body.novira[data-layout] .nv-page-heading{margin-bottom:16px!important}
+body.novira[data-layout] .nv-page-description {margin-top:5px!important}
+body.novira[data-layout] :is(.card,.panel,.req,.rel,details,.row,.slot)>*{min-width:0}
+body.novira .nv-pages {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin:12px 0;scroll-margin-top:calc(var(--nv-header) + 14px)}
+body.novira .nv-pages span {margin-right:auto;font-size:13px;color:var(--quiet);font-variant-numeric:tabular-nums}
+body.novira .nv-pages button {padding:5px 12px!important;min-height:32px!important;font-size:13px!important}
+body.novira .nv-pages button:focus-visible,body.novira summary:focus-visible {outline:2px solid var(--gold);outline-offset:2px}
+body.novira :is(.nv-material-fold,.nv-tip,.day,.req)>summary {list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+body.novira :is(.nv-material-fold,.nv-tip,.day,.req)>summary::-webkit-details-marker{display:none}
+body.novira :is(.nv-material-fold,.nv-tip,.day,.req)>summary::after {content:"";width:7px;height:7px;flex:none;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);color:var(--gold);margin:0 5px 3px auto}
+body.novira :is(.nv-material-fold,.nv-tip,.day,.req)[open]>summary::after{transform:rotate(225deg);margin-bottom:-3px}
+body.novira .nv-material-fold {margin:20px 0;scroll-margin-top:15px}
+body.novira .nv-material-fold>summary {border-radius:12px;background:color-mix(in srgb,var(--surface) 74%,transparent);border:1px solid var(--border);padding:12px 18px!important;color:var(--paper)!important}
+body.novira .nocturne-overview-metrics>.ov-card {padding:18px 20px!important}
+body.novira .nocturne-overview-metrics>.ov-card h3 {margin-bottom:13px!important}
+body.novira .nocturne-overview-metrics>.ov-card dl>div {padding:5px 0!important}
+body.novira .nocturne-overview-metrics>.ov-card dl>div:first-child {padding-bottom:12px!important;margin-bottom:6px!important}
+body.novira .nocturne-overview-aside .ov-card dl>div {padding:4px 0!important}
+
+/* Compare a few fields at a time. Keep the sky, controls and readings in view. */
+#mind-page .mi-head {margin-bottom:16px}
+#mind-page .mi-head .nv-page-heading {margin-bottom:0!important}
+#mind-page .mi-box {padding:clamp(15px,1.5vw,22px);border-radius:var(--nv-radius)}
+#mind-page .mi-box h2 {margin-bottom:10px}
+#mind-page .mi-grid {gap:16px;margin-bottom:16px}
+#mind-page .mi-line {padding:7px 0;gap:10px;grid-template-columns:6em minmax(0,1fr)}
+#mind-page .mi-line strong {min-width:0;overflow-wrap:anywhere}
+#mind-page .mi-eyebrow {margin-bottom:10px}
+#mind-page .mi-meaning {margin-bottom:12px;line-height:1.7}
+#mind-page .mi-basis {margin-bottom:12px}
+#mind-page .mi-setting {padding:12px 0;gap:18px}
+#mind-page .mi-setting p {font-size:13px;line-height:1.6}
+#mind-page .mi-setting b {font-size:14px;margin:0 0 2px}
+#mind-page .mi-prefs {max-width:1120px}
+#mind-page .mi-counts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,172px),1fr));column-gap:22px}
+#mind-page .mi-counts .mi-line {grid-template-columns:minmax(0,1fr) auto;font-size:13px}
+#mind-page .mi-tools {align-items:start}
+#mind-page .mi-date {color:var(--gold)!important;font-size:13px!important;margin:14px 0 6px!important}
+#mind-page .mi-event {padding:9px 2px}
+#mind-page button.mi-entry {padding:10px 4px!important}
+#mind-page .mi-select {width:min(100%,640px);text-overflow:ellipsis}
+@media(min-width:931px){
+  #mind-page .mi-grid.mi-home {grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+  #mind-page .mi-board {width:min(100%,clamp(480px,76vh,740px));margin:10px auto 42px}
+  #mind-page .mi-sky {min-height:355px;border-radius:var(--nv-radius)}
+  #mind-page .mi-prefs {display:grid;grid-template-columns:1fr 1fr;column-gap:30px}
+  #mind-page .mi-prefs h2 {grid-column:1/-1}
+  #mind-page .mi-prefs>button {place-self:center end}
+  #mind-page .mi-event {grid-template-columns:120px 120px 100px minmax(0,1fr)}
+  #mind-page .mi-box:has(.mi-events .mi-date) {max-width:1120px;margin-inline:auto}
+  #mind-page .mi-box:has(.mi-events) .mi-event .mi-reason {text-align:right}
+}
+@media(max-width:930px){
+  #mind-page .mi-board {max-width:560px}
+  #mind-page .mi-tools .mi-mini {overflow-wrap:anywhere}
+}
+
+/* Lists and evidence */
+body.novira:is([data-layout=overview],[data-layout=wishes]) :is(th,td) {padding:10px 12px!important;vertical-align:middle;overflow-wrap:anywhere}
+body.novira[data-layout=overview] table :is(td,th):not(:nth-child(2)),
+body.novira[data-layout=wishes] table :is(.pill,.mono,th) {white-space:nowrap;overflow-wrap:normal;word-break:normal}
+body.novira[data-layout=overview] td:nth-child(2),body.novira #wishes td:nth-child(2) {width:100%}
+body.novira[data-layout=overview] td:nth-child(4){min-width:clamp(145px,16vw,212px);max-width:230px;white-space:normal!important;overflow-wrap:anywhere!important}
+body.novira[data-layout=overview] td .pill {display:inline-block;margin-right:4px}
+body.novira[data-layout=overview] .filters {display:flex;gap:8px;flex-wrap:wrap}
+body.novira[data-layout=overview] .cards .card {padding:14px 16px!important}
+body.novira[data-layout=wishes] main>section {margin-bottom:20px}
+body.novira .nv-lessons {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:14px;align-items:start}
+body.novira .nv-lessons .card {margin:0;overflow-wrap:anywhere}
+body.novira .nv-lessons .badge,body.novira .nv-lessons .counts span {background:color-mix(in srgb,var(--gold) 9%,transparent);color:var(--gold-bright);font-size:12px}
+body.novira .nv-lessons .badge.bad {color:var(--bad)}
+body.novira .nv-lessons details {border-color:var(--border);padding-top:6px;margin-top:10px}
+body.novira .nv-lessons .card h2 {font-size:17px!important;line-height:1.55!important;margin:3px 0 6px!important}
+body.novira .nv-tip {display:inline-block;max-width:100%;margin-bottom:5px}
+body.novira .nv-tip>summary {font-size:13px!important}
+body.novira[data-layout=trace] .req {padding:12px 18px!important;margin:10px 0}
+body.novira[data-layout=trace] .req>summary {padding:3px 0!important;color:var(--paper)!important}
+body.novira .nv-trace-count,body.novira .nv-versions {font-size:12px;color:var(--gold);letter-spacing:.01em}
+body.novira[data-layout=changelog] .day {margin-bottom:4px;border-bottom:1px solid var(--border)}
+body.novira[data-layout=changelog] .day-head {margin-bottom:0;padding:12px 0!important}
+body.novira[data-layout=changelog] .day-date {color:var(--paper)}
+body.novira[data-layout=behavior] .rule {padding:15px 0!important}
+body.novira[data-layout=behavior] .rule-summary {margin-top:7px!important}
+body.novira[data-layout=lessons] .row {padding:10px 0;grid-template-columns:minmax(0,1fr) auto}
+body.novira[data-layout=lessons] .row>div:last-child {flex-wrap:wrap}
+
+/* Galleries and forms */
+body.novira.nv-gallery .grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile)),1fr))!important;gap:14px!important}
+body.novira[data-layout=memes] {--tile:172px}
+body.novira[data-layout=studio] {--tile:236px}
+body.novira.nv-gallery .grid .card {min-width:0}
+body.novira.nv-gallery button.nv-zoom {display:block;width:100%;height:100%;padding:0!important;background:transparent!important;border:none!important;border-radius:0!important;cursor:zoom-in}
+body.novira.nv-gallery .thumb .chip {pointer-events:none;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}
+body.novira.nv-gallery .thumb:focus-within :is(.acts,.del) {opacity:1}
+body.novira.nv-gallery .acts {top:auto;bottom:6px}
+body.novira.nv-gallery .thumb :is(.edit,.del) {padding:4px 10px!important;font-size:12px!important;min-height:30px!important;background:var(--night)!important}
+body.novira.nv-gallery .cap.empty {padding:0!important;margin:0!important;min-height:0!important;border:none!important;background:none!important}
+body.novira.nv-gallery .tag {max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.novira .nv-viewer {margin:auto;max-width:96vw;max-height:94dvh;padding:0;background:var(--night);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+body.novira .nv-viewer::backdrop {background:rgba(4,7,14,.86)}
+body.novira .nv-viewer img {display:block;width:auto;height:auto;max-width:min(94vw,1200px);max-height:90dvh;object-fit:contain;cursor:zoom-out}
+body.novira[data-layout=memes] .nv-viewer img {width:min(75vw,560px);image-rendering:auto}
+body.novira .nv-viewer button {position:absolute;top:10px;right:10px;background:var(--night)!important}
+body.novira[data-layout=profile] #grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr))!important;gap:14px!important;align-items:start}
+body.novira[data-layout=profile] #grid .add {display:block;justify-self:start;max-width:100%;grid-column:1/-1;text-align:left;padding:10px 16px!important;border-style:dashed!important}
+body.novira[data-layout=profile] #grid .add[open] {display:flex;flex-flow:row wrap;justify-content:flex-start;gap:14px}
+body.novira[data-layout=profile] #grid .add .slot {grid-template-columns:auto minmax(0,1fr)!important}
+body.novira[data-layout=profile] .slot {grid-template-columns:minmax(65px,27%) minmax(0,1fr)}
+body.novira[data-layout=profile] .slot input {min-width:0}
+body.novira[data-layout=profile] .foot {flex-wrap:wrap}
+body.novira[data-layout=profile] #grid .add summary {list-style:none;color:var(--gold)!important}
+body.novira[data-layout=profile] #grid .add .foot {padding:0}
+body.novira .nv-choices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin:14px 0}
+body.novira .nv-choices .card {margin:0;min-width:0}
+body.novira .nv-choices .opts {display:flex;flex-wrap:wrap;gap:6px}
+body.novira.nocturne-settings .row {padding:13px 0!important;gap:20px!important}
+body.novira.nocturne-settings #nav button {min-height:34px!important;padding:6px 10px!important}
+body.novira[data-layout=persona] .panel {margin-top:14px}
+@media (hover:none),(max-width:760px){
+  body.novira.nv-gallery .thumb :is(.acts,.del) {opacity:1}
+}
+@media(max-width:760px){
+  body.novira[data-layout=memes] {--tile:138px}
+  body.novira[data-layout=studio] {--tile:148px}
+  body.novira.nv-gallery .grid {gap:10px!important}
+  body.novira.nv-gallery .thumb .del {top:auto;bottom:6px}
+  body.novira.nv-gallery .tools {position:static!important}
+  body.novira.nocturne-settings #nav button {width:auto;flex:none;white-space:nowrap!important}
+  body.novira.nocturne-settings .row {gap:8px!important;grid-template-columns:minmax(0,1fr) auto!important}
+  body.novira.nocturne-settings .row:not(:has(input.switch)) {grid-template-columns:minmax(0,1fr)!important}
+  body.novira.nocturne-settings .row :is(select,textarea,input:not(.switch)) {width:100%!important;max-width:none!important}
+  body.novira .nv-pages {gap:5px}
+  body.novira .nv-pages span {font-size:12px;letter-spacing:0}
+  body.novira .nv-pages button {padding:6px 9px!important;min-height:36px!important}
+  body.novira[data-layout=lessons] .row {grid-template-columns:minmax(0,1fr)}
+  body.novira[data-layout=trace] .req>summary .meta {order:3;width:100%}
+  body.novira[data-layout=trace] .req .row {flex-wrap:wrap}
+  body.novira .nocturne-overview-metrics>.ov-card {padding:14px!important}
+  body.novira .nocturne-overview-metrics>.ov-card dl>div:first-child dd {font-size:20px!important}
+  body.novira:is([data-layout=overview],[data-layout=wishes]) .nocturne-table {border-radius:12px;overflow:hidden}
+  body.novira:is([data-layout=overview],[data-layout=wishes]) :is(table,tbody) {display:block;min-width:0;width:100%;border:none!important}
+  body.novira:is([data-layout=overview],[data-layout=wishes]) thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  body.novira:is([data-layout=overview],[data-layout=wishes]) tbody tr {display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:13px;border-bottom:1px solid var(--border)}
+  body.novira:is([data-layout=overview],[data-layout=wishes]) tbody td {display:block;min-width:0;max-width:100%!important;padding:0!important;border:0!important;font-size:12px;color:var(--quiet)}
+  body.novira[data-layout=overview] #rows td:nth-child(2),body.novira #wishes td:nth-child(2),body.novira[data-layout=wishes] #commitment-section td:first-child {flex-basis:100%;order:-1;color:var(--paper);font-size:14px}
+  body.novira[data-layout=overview] .cards {grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px}
+  body.novira[data-layout=overview] .cards .card {padding:10px!important}
+  body.novira[data-layout=overview] #rows td:nth-child(4) {min-width:0!important;display:block}
+  body.novira[data-layout=overview] .filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.novira[data-layout=overview] .filters>* {width:100%}
+  body.novira[data-layout=wishes] td.mono {white-space:normal}
+  #mind-page .mi-setting {gap:12px}
+  #mind-page .mi-counts {grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}
+  #mind-page .mi-counts .mi-line {gap:4px}
+}
+@media(max-width:480px){
+  body.novira.nv-gallery .grid {grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}

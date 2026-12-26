@@ -44,8 +44,10 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+<link rel="stylesheet" href="/web/css/compact.css?v=11104">
+<script src="/web/js/pages.js?v=11104"></script>
 </head>
-<body>
+<body data-layout="lessons">
 <div class="wrap">
   <h1>学到的知识</h1>
   <p class="sub">她自己看过、学到的内容。采纳了的会变成她说话时的做法。<b>不点采纳就不会生效</b>；同时在用最多 5 条，每轮最多带 2 条。 <a href="/">← 返回概览</a></p>
@@ -72,7 +74,9 @@ async function load(){
   const d = await (await fetch('/api/lessons', {cache:'no-store'})).json();
   if(!d.ok){ document.getElementById('pending').innerHTML = '<p class="empty">读取失败：' + esc(d.reason) + '</p>'; return; }
   const pend = document.getElementById('pending');
-  pend.innerHTML = (d.pending || []).length ? d.pending.map(x => `
+  if ((d.pending || []).length) NvPages.show(pend,d.pending,8,rows=>{
+    const list=document.createElement('div');
+    list.innerHTML=rows.map(x => `
     <div class="row">
       <div>
         <div class="lesson">${esc(x.lesson)}</div>
@@ -82,15 +86,23 @@ async function load(){
         <button onclick="act('approve', ${x.id})">采纳</button>
         <button class="bad" onclick="act('reject', ${x.id})">丢弃</button>
       </div>
-    </div>`).join('') : '<p class="empty">没有待决定的。她学到新东西时，这里会出现候选。</p>';
+    </div>`).join('');
+    return list;
+  },'待决定');
+  else pend.innerHTML = '<p class="empty">没有待决定的。她学到新东西时，这里会出现候选。</p>';
   const act = document.getElementById('active');
   const cnt = document.getElementById('activeCount');
   if (cnt) cnt.textContent = (d.active || []).length;
-  if (act) act.innerHTML = (d.active || []).length ? d.active.map(x => `
+  if ((d.active || []).length) NvPages.show(act,d.active,8,rows=>{
+    const list=document.createElement('div');
+    list.innerHTML=rows.map(x => `
     <div class="row">
       <div><div class="lesson">${esc(x.lesson)}</div><div class="meta">来自「${esc(x.topic)}」</div></div>
       <div><button class="bad" onclick="act('reject', ${x.id})">撤回</button></div>
-    </div>`).join('') : '<p class="empty">还没有采纳的。</p>';
+    </div>`).join('');
+    return list;
+  },'已采纳');
+  else act.innerHTML = '<p class="empty">还没有采纳的。</p>';
   await loadInterests();
 }
 function fmtAt(ts){
@@ -128,10 +140,12 @@ async function loadInterests(){
       return;
     }
     // 按记下的那天分组，新的在上面；每条都写清什么时候记的、最近一次是什么时候。
+    NvPages.show(box,list,8,rows=>{
+    const page=document.createElement('div');
     const order = ['今天','昨天','更早'];
     const groups = {};
-    for(const x of list){ const k = dayKey(x.last_at || x.at); (groups[k] = groups[k] || []).push(x); }
-    box.innerHTML = order.filter(k => groups[k]).map(k => `
+    for(const x of rows){ const k = dayKey(x.last_at || x.at); (groups[k] = groups[k] || []).push(x); }
+    page.innerHTML = order.filter(k => groups[k]).map(k => `
       <div class="group">${k}</div>
       ${groups[k].map(x => `
       <div class="row">
@@ -142,6 +156,8 @@ async function loadInterests(){
         <div><button class="bad" onclick="dropInterest('${encodeURIComponent(x.topic)}')">移除</button></div>
       </div>`).join('')}
     `).join('');
+    return page;
+    },'感兴趣的话题');
   }catch(e){
     box.innerHTML = '<p class="empty">读取失败：' + esc(e && e.message ? e.message : e) + '</p>';
   }

@@ -88,8 +88,9 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+<link rel="stylesheet" href="/web/css/compact.css?v=11104">
 </head>
-<body>
+<body data-layout="studio">
 <div class="wrap">
   <div class="head">
     <h1>画室</h1>
@@ -163,7 +164,7 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
   <div class="empty" id="empty" style="display:none">还没有画过。让她画一张，这里就会出现。</div>
 </div>
 
-<div class="viewer" id="viewer"><img id="viewerImg" alt=""></div>
+<dialog class="nv-viewer" id="viewer" aria-label="作品预览"><img id="viewerImg" alt=""><button type="button">关闭</button></dialog>
 
 <script>
 const grid = document.getElementById('grid');
@@ -270,7 +271,10 @@ function render(){
     const thumb = document.createElement('div');
     thumb.className = 'thumb';
     const img = document.createElement('img');
-    img.src = it.thumb || (it.url + '&w=480');
+    img.loading = 'lazy';
+    const full=new URL(it.url||it.thumb,location.href);
+    if(window.__nebulaEmbedToken && full.origin===location.origin)full.searchParams.set('__nebula_embed',window.__nebulaEmbedToken);
+    img.src = it.thumb || (full.href + '&w=480');
     img.alt = it.prompt || '生成的图';
     const chip = document.createElement('span');
     chip.className = 'chip';
@@ -307,7 +311,10 @@ function render(){
         })
         .catch(() => { del.disabled = false; del.classList.remove('armed'); });
     });
-    thumb.append(img, chip, del);
+    const zoom=document.createElement('button');
+    zoom.type='button';zoom.className='nv-zoom';zoom.setAttribute('aria-label','放大作品');
+    zoom.append(img);
+    thumb.append(zoom, chip, del);
     const body = document.createElement('div');
     body.className = 'body';
     const cap = document.createElement('div');
@@ -315,7 +322,7 @@ function render(){
     cap.textContent = it.prompt || '（这张没有记录提示词）';
     body.append(cap);
     card.append(thumb, body);
-    card.addEventListener('click', () => { viewerImg.src = it.thumb || it.url; viewer.classList.add('on'); });
+    card.addEventListener('click', () => { viewerImg.src = it.url ? full.href : it.thumb; viewerImg.alt=img.alt; viewer.showModal(); });
     grid.append(card);
   }
 }
@@ -350,7 +357,7 @@ document.getElementById('anchorFile').addEventListener('change', (e) => {
 });
 q.addEventListener('input', render);
 document.getElementById('go').addEventListener('click', render);
-viewer.addEventListener('click', () => viewer.classList.remove('on'));
+viewer.addEventListener('click', () => viewer.close());
 let keyVisible = false;
 document.getElementById('showKey').addEventListener('click', async () => {
   const box = document.getElementById('apiKey');

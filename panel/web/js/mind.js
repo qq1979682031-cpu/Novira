@@ -165,11 +165,15 @@
   }
   function tools(r){
     if(!r)return details(null);
-    const outer=el('div','mi-grid'), material=box('送入回复的材料'), actions=box('能力与回执');
+    const outer=el('div','mi-grid mi-tools'), material=box('送入回复的材料'), actions=box('能力与回执');
     const m=Object.entries(r.materials||{});
     material.append(el('p','mi-mini',when(r)+'  ·  '+summary(r)));
     material.append(item('理解选材',describe(r.focus,'未指定')),item('普通记忆',r.retrieved==null?'—':r.retrieved?r.hits+' 条候选':'跳过'),item('旧对话',label(r.archive)));
-    for(const [k,n] of m)material.append(item(label(k),n+' 项'));
+    if(m.length){
+      const counts=el('div','mi-counts');
+      for(const [k,n] of m)counts.append(item(label(k),n+' 项'));
+      material.append(counts);
+    }
     material.append(el('p','mi-mini','选入材料只表示已提供给回复模型。'));
     actions.append(item('调度',label(r.mode)),item('理解建议',r.selected?describe(r.selected):'未指定'),
       item('备选工具',describe(r.available)),item('调用记录',describe(r.calls)));
@@ -282,12 +286,24 @@
     }
     const timeline=box(short?'最近行为':'行为时间线');
     if(!d.recording||!d.actions.length)timeline.append(el('p','mi-note',d.recording?'暂时没有行为记录。':'已暂停记录。可以在理解偏好中重新开启。'));
-    for(const r of d.actions.slice(0,short?5:120)){
-      const line=el('div','mi-event'),label=el('span','mi-result',outcomes[r.outcome]||'待核对');
-      label.dataset.status=r.outcome;
-      line.append(el('time','',stamp(r.at)),el('b','',tasks[r.action]||'其他行为'),label,el('span','mi-reason',reasons[r.cause]||''));
-      timeline.append(line);
+    const events=el('div','mi-events');
+    function draw(rows){
+      const fragment=document.createDocumentFragment();
+      let lastDay='';
+      for(const r of rows){
+        const day=new Date(r.at*1000).toLocaleDateString('zh-CN');
+        if(!short && lastDay!==day) fragment.append(el('h3','mi-date',day));
+        lastDay=day;
+        const line=el('div','mi-event'),label=el('span','mi-result',outcomes[r.outcome]||'待核对');
+        label.dataset.status=r.outcome;
+        line.append(el('time','',stamp(r.at)),el('b','',tasks[r.action]||'其他行为'),label,el('span','mi-reason',reasons[r.cause]||''));
+        fragment.append(line);
+      }
+      return fragment;
     }
+    if(short)events.append(draw(d.actions.slice(0,5)));
+    else NvPages.show(events,d.actions,12,draw,'行为记录');
+    timeline.append(events);
     if(short)timeline.append(link('全部行为记录  ↗','/mind-actions'));
     else timeline.append(el('p','mi-note','“接口已接受”表示发送请求获得肯定回执，无法据此判断对方是否已读。'));
     root.append(timeline);
@@ -327,6 +343,10 @@
       const response=await fetch(activity?'/api/mind/activity':'/api/mind',{cache:'no-store',signal:request.signal});
       if(!response.ok)throw Error();
       const body=await response.json();if(ticket!==seq)return;
+      // Keep a past page stable, but honor changes of scope, recording or cleared history.
+      if(auto&&page==='actions'&&data?.scope===body.scope&&data.recording===body.recording
+         && (JSON.stringify(data.actions)===JSON.stringify(body.actions)
+           || (body.actions.length && Number(root.querySelector('.mi-events')?.dataset.page)>0)))return;
       if(auto&&!info.textContent&&!activity&&data?.scope===body.scope&&data?.turns[0]?.id===body.turns[0]?.id&&JSON.stringify(data.preferences)===JSON.stringify(body.preferences))return;
       data=body;render();info.textContent='';
       return true;

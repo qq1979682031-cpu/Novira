@@ -122,7 +122,7 @@
     const top=document.createElement('div');top.className='nocturne-overview-top';
     const metrics=document.createElement('div');metrics.className='nocturne-overview-metrics';
     const materials=cards.find(card=>card.querySelector('#ovShareTotal'));
-    let materialSummary=null;
+    let materialSummary=null,fold=null;
     if(materials){
       materials.id='overviewMaterials';materials.classList.add('prompt-materials-card');
       materialSummary=document.createElement('article');materialSummary.className='ov-card prompt-summary-card';
@@ -132,7 +132,16 @@
       if(previous){while(previous.firstChild)total.append(previous.firstChild);previous.parentElement.remove()}
       const delta=document.createElement('p');delta.id='ovPromptSummaryDelta';delta.className='prompt-summary-delta';
       const link=document.createElement('button');link.type='button';link.className='prompt-summary-link';link.textContent='查看材料明细 ↓';link.setAttribute('aria-controls','overviewMaterials');
-      link.onclick=()=>materials.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+      fold=document.createElement('details');fold.className='nv-material-fold';
+      const toggle=document.createElement('summary');toggle.textContent='材料构成与估算差额';
+      fold.append(toggle,materials);
+      link.setAttribute('aria-expanded','false');
+      fold.ontoggle=()=>link.setAttribute('aria-expanded',String(fold.open));
+      link.onclick=()=>{
+        fold.open=true;
+        toggle.focus({preventScroll:true});
+        fold.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+      };
       materialSummary.append(label,total,delta,link);
     }
     // Reuse each data-bearing card once, keeping its original refresh hooks.
@@ -149,7 +158,7 @@
     if(forgetting){forgetting.classList.add('nocturne-overview-forgetting');forgetting.style.removeProperty('grid-column')}
     overview.replaceChildren(header,top);
     if(strip)overview.append(strip);
-    if(materials)overview.append(materials);
+    if(fold)overview.append(fold);
     if(forgetting)overview.append(forgetting);
     overview.append(lower);
     document.dispatchEvent(new Event('nebula:overview-layout'));

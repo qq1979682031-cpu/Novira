@@ -43,8 +43,10 @@ main{padding:18px 22px;display:grid;gap:14px;max-width:1200px}
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+<link rel="stylesheet" href="/web/css/compact.css?v=11104">
+<script src="/web/js/pages.js?v=11104"></script>
 </head>
-<body>
+<body data-layout="trace">
 <header>
   <h1>注入追踪</h1>
   <span class="note">每轮回复到底带了哪些材料、哪些被淘汰、为什么。只记 ID 与字数，不存提示词正文。</span>
@@ -77,18 +79,22 @@ async function load(){
   const rows = (r.traces || r.rows || r || []);
   const box = document.getElementById("list");
   if(!rows.length){ box.innerHTML = '<div class="empty">还没有装配记录。普通回复走过一次之后这里就会出现。</div>'; return; }
-  box.innerHTML = rows.map(t=>{
+  NvPages.show(box,rows,8,items=>{
+    const page=document.createElement('div');
+    page.innerHTML=items.map((t,i)=>{
     const kept = t.kept || [];
     const dropped = (t.dropped||[]).filter(d=>d && d.reason);
-    return `<section class="req">
-      <h2>${fmt(t.at)} <span class="meta">${esc(t.stage||"")} · ${esc(t.chars||0)} 字 · 形状 ${esc(t.shape||"-")}</span></h2>
+    return `<details class="req" ${i===0?"open":""}><summary>
+      <b>${fmt(t.at)}</b> <span class="meta">${esc(t.stage||"")} · ${esc(t.chars||0)} 字 · 形状 ${esc(t.shape||"-")}</span><span class="nv-trace-count">保留 ${kept.length} · 淘汰 ${dropped.length}</span></summary>
       <div class="row"><span class="k">保留</span><div>${chips(kept,false)}</div></div>
       <div class="row"><span class="k">淘汰</span><div>${chips(dropped,true)}</div></div>
       <div class="row"><span class="k">心境</span><div>${esc(t.mood_reason||"-")}${t.mood_age!=null?` <span class="note">（${Math.round(t.mood_age)} 秒前形成）</span>`:""}</div></div>
       <div class="row"><span class="k">时间块</span><div>${t.time_retained?"保留":"未保留"}</div></div>
       <div class="row"><span class="k">回忆</span><div>${t.recall_scope==="kept"?"本轮带上了带感受的回忆":"没有带回忆"}</div></div>
-    </section>`;
-  }).join("");
+    </details>`;
+    }).join("");
+    return page;
+  },'注入追踪');
 }
 load().catch(e=>{document.getElementById("list").innerHTML='<div class="empty">读取失败：'+esc(e)+'</div>';});
 </script>

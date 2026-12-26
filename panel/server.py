@@ -943,7 +943,7 @@ def overview():
 
 
 @app.get("/api/memory/list")
-def memory_list(kind: str = "", level: str = "", status: str = "", limit: int = 200):
+def memory_list(kind: str = "", level: str = "", status: str = "", limit: int = 200, offset: int = 0):
     where = []
     args = []
     if kind in (
@@ -969,6 +969,9 @@ def memory_list(kind: str = "", level: str = "", status: str = "", limit: int = 
         args.append(status)
     clause = (" WHERE " + " AND ".join(where)) if where else ""
     limit = max(1, min(500, int(limit)))
+    offset = max(0, offset)
+    items = []
+    more = False
     with closing(sqlite3.connect(DB)) as con:
         con.row_factory = sqlite3.Row
         rows = con.execute(
@@ -978,17 +981,21 @@ def memory_list(kind: str = "", level: str = "", status: str = "", limit: int = 
             + clause
             + " ORDER BY julianday(m.created_at) DESC,m.id DESC",
             tuple(args),
-        ).fetchall()
-    items = []
-    for row in rows:
-        if status == "active" and not store.injectable(row["id"]):
-            continue
-        item = dict(row)
-        item["mem_level"] = item.get("retention") or item.get("mem_level")
-        items.append(item)
-        if len(items) >= limit:
-            break
-    return {"items": items, "count": len(items)}
+        )
+        # Offset counts visible memories. Filtering after SQL pagination loses rows.
+        for row in rows:
+            if status == "active" and not store.injectable(row["id"], con=con):
+                continue
+            if offset:
+                offset -= 1
+                continue
+            if len(items) == limit:
+                more = True
+                break
+            item = dict(row)
+            item["mem_level"] = item.get("retention") or item.get("mem_level")
+            items.append(item)
+    return {"items": items, "count": len(items), "has_more": more}
 
 
 @app.get("/api/relationship")

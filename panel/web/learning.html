@@ -29,10 +29,12 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
-</head><body><main>
+<link rel="stylesheet" href="/web/css/compact.css?v=11104">
+<script src="/web/js/pages.js?v=11104"></script>
+</head><body data-layout="learning"><main>
 
 
-<header><h1><span data-persona>当前角色</span>的相处成长</h1></header>
+<header><h1><span data-persona>当前角色</span>的相处成长</h1><button id="refresh">刷新记录</button></header>
 
 
 <p class="intro">从真实相处里形成可以修正的理解。不是固定台词，不自动改写人设，也不用 <span data-address>你</span> 逐条批准。</p>
@@ -41,10 +43,10 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 <p id="mode" class="status">正在读取…</p>
 
 
-<p class="limit">生成回复不等于已经发送；发送成功不等于改变成功。只有后续明确反馈，才作为这次表现的依据。三次独立正向反馈也只算初步迹象。</p>
+<details class="nv-tip"><summary>反馈怎么计算</summary><p class="limit">生成回复不等于已经发送；发送成功不等于改变成功。只有后续明确反馈，才作为这次表现的依据。三次独立正向反馈也只算初步迹象。</p></details>
 
 
-<button id="refresh">刷新记录</button><p id="error"></p><section id="items"></section>
+<p id="error"></p><section id="items"></section>
 
 
 <footer>这里只查看理解、出处和表现记录。没有反馈时保持观察；明确否定的旧理解等待修订，不继续机械套用。旧版本保留作历史。</footer>
@@ -59,9 +61,52 @@ const el=(name,text,cls)=>{const x=document.createElement(name);if(text!==undefi
 const label={observing:'正在观察',needs_revision:'需要修正',initial_positive_feedback:'有初步正向反馈',observe_only:'只作观察，不用于回答',tentative:'暂定理解，可供参考',current:'当前版本',superseded:'已被新理解替代'};
 
 
-async function load(){if(window.BRAND_READY){try{await window.BRAND_READY}catch(e){}}document.querySelector('#error').textContent='';try{const response=await fetch('/api/learning',{cache:'no-store'});if(!response.ok)throw Error('暂时读不到成长记录，请稍后刷新。');const data=await response.json();document.querySelector('#mode').textContent=data.enabled?'自动理解与反馈通道已启用 · 本页只读':'新理解通道当前未启用 · 旧记录仍保留';const root=document.querySelector('#items');root.replaceChildren();if(!data.items.length){root.append(el('p','目前还没有可展示的相处理解。','empty'));return}for(const item of data.items){const p=item.payload||{},g=item.progress||{},f=g.feedback||{},d=g.delivery||{};const card=el('article',undefined,'card');card.append(el('span',label[item.state]||NebulaLabels.text(item.state,'state'),'badge'));card.append(el('span',label[p.learning_applicability]||'待观察','badge'));card.append(el('span',label[g.status]||'正在观察','badge'+(g.status==='needs_revision'?' bad':'')));if(p.learning_kind==='relationship'){const rc=p.relationship_context||{};card.append(el('span','相处与关系理解','badge'));card.append(el('p',(window.BRAND_ADDRESS||'对方')+'当时表达：'+(rc.reported_quote||'')));card.append(el('p',rc.horizon==='moment'?'这是当时/这次感受，不表示一直如此。':'这是有范围的暂定理解，不是关系分数或固定性格。','muted'))}card.append(el('h2',p.topic||'相处理解'));card.append(el('p','她现在的理解：'+(p.understanding||'')));card.append(el('p','适用范围：'+(p.scope||'')));card.append(el('p','尚不确定：'+(p.uncertainty||''),'muted'));const counts=el('div',undefined,'counts');for(const t of ['实际发送确认 '+(d.accepted||0)+' 次','正向反馈 '+(f.supports||0)+' 次','需要调整 '+(f.contradicts||0)+' 次','无法判断 '+(f.uncertain||0)+' 次'])counts.append(el('span',t));card.append(counts);if(!d.accepted)card.append(el('p','还没有完整的实际发送依据，不能说已经做到。','muted'));const detail=el('details');detail.append(el('summary','查看原话和版本'));detail.append(el('p','记录 #'+item.id+' · 第 '+item.revision+' 版'+(item.previous_id?' · 修订自 #'+item.previous_id:'')+' · '+item.created_at,'source'));detail.append(el('p','当时：'+(p.situation||'')));for(const source of p.sources||[]){detail.append(el('blockquote',source.quote||''));detail.append(el('p','原消息 '+source.message_id+' · '+(source.occurred_at||source.captured_at||'时间未知'),'source'))}card.append(detail);root.append(card)}}catch(error){document.querySelector('#error').textContent=error.message||'读取失败';document.querySelector('#mode').textContent='尚未完成读取'}}document.querySelector('#refresh').addEventListener('click',load);load();
-
-
+function draw(items){
+  const page=el('div',undefined,'nv-lessons');
+  for(const item of items){
+    const p=item.payload||{}, g=item.progress||{}, f=g.feedback||{}, d=g.delivery||{};
+    const card=el('article',undefined,'card');
+    card.append(el('span',label[item.state]||window.NebulaLabels?.text?.(item.state,'state')||'待观察','badge'),
+      el('span',label[g.status]||'正在观察','badge'+(g.status==='needs_revision'?' bad':'')),
+      el('h2',p.topic||'相处理解'),el('p',p.understanding||'尚无结论'));
+    const detail=el('details');
+    detail.append(el('summary','适用范围、反馈与原话'),
+      el('span',label[p.learning_applicability]||'待观察','badge'));
+    if(p.learning_kind==='relationship'){
+      const rc=p.relationship_context||{};
+      detail.append(el('span','相处与关系理解','badge'),
+        el('p',(window.BRAND_ADDRESS||'对方')+'当时表达：'+(rc.reported_quote||'')),
+        el('p',rc.horizon==='moment'?'仅限当时的感受。':'这是有范围的暂定理解。','muted'));
+    }
+    detail.append(el('p','适用范围：'+(p.scope||'未记录')),el('p','尚不确定：'+(p.uncertainty||'未记录'),'muted'));
+    const counts=el('div',undefined,'counts');
+    for(const t of ['实际发送确认 '+(d.accepted||0)+' 次','正向反馈 '+(f.supports||0)+' 次','需要调整 '+(f.contradicts||0)+' 次','无法判断 '+(f.uncertain||0)+' 次'])counts.append(el('span',t));
+    detail.append(counts);
+    if(!d.accepted)detail.append(el('p','还没有完整的实际发送依据，不能说已经做到。','muted'));
+    detail.append(el('p','记录 #'+item.id+' · 第 '+item.revision+' 版'+(item.previous_id?' · 修订自 #'+item.previous_id:'')+' · '+item.created_at,'source'),el('p','当时：'+(p.situation||'')));
+    for(const source of p.sources||[]){
+      detail.append(el('blockquote',source.quote||''),el('p','原消息 '+source.message_id+' · '+(source.occurred_at||source.captured_at||'时间未知'),'source'));
+    }
+    card.append(detail);page.append(card);
+  }
+  return page;
+}
+async function load(){
+  if(window.BRAND_READY){try{await window.BRAND_READY}catch(e){}}
+  const mode=document.querySelector('#mode'),error=document.querySelector('#error');
+  error.textContent='';
+  try{
+    const response=await fetch('/api/learning',{cache:'no-store'});
+    if(!response.ok)throw Error('暂时读不到成长记录，请稍后刷新。');
+    const data=await response.json();
+    mode.textContent=data.enabled?'自动理解与反馈通道已启用 · 本页只读':'新理解通道当前未启用 · 旧记录仍保留';
+    const root=document.querySelector('#items');
+    if(!data.items.length){root.replaceChildren(el('p','目前还没有可展示的相处理解。','empty'));return}
+    NvPages.show(root,data.items,8,draw,'相处成长');
+  }catch(e){error.textContent=e.message||'读取失败';mode.textContent='尚未完成读取'}
+}
+document.querySelector('#refresh').addEventListener('click',load);
+load();
 </script>
 
 

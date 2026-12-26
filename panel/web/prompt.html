@@ -60,8 +60,9 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+<link rel="stylesheet" href="/web/css/compact.css?v=11104">
 </head>
-<body>
+<body data-layout="prompt">
 <div class="wrap">
   <header>
     <h1>聊天偏好</h1>
@@ -69,6 +70,7 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
   </header>
   <p class="sub" id="sub">调整带入回复的背景材料。字符比例用于观察，不能当作模型的心理权重。</p>
 
+  <div class="nv-choices">
   <section class="card">
     <h2>人格分量</h2>
     <p class="note">人设越完整，越像她本人；越精简，留给情绪和记忆的空间越大。</p>
@@ -84,7 +86,9 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
   <section class="card">
     <h2>精力分量</h2><p class="note">体力单独影响表达节奏，与情绪分开控制。作息曲线在精力页面调整。</p>
     <div class="opts" id="energyOpts"></div>
-  </section><section class="card"><h2>记忆与历史</h2>
+  </section>
+  </div>
+  <section class="card"><h2>记忆与历史</h2>
     <p class="note">带得多，她更记得住事，但也更啰嗦、更贵。</p>
     <div style="display:grid;gap:14px;margin-top:6px">
       <div>
@@ -98,6 +102,7 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
     </div>
   </section>
 
+  <div class="nv-choices">
   <section class="card">
     <h2>输出要求</h2>
     <p class="note">完整版有六条约束（含禁止虚构、身体细节克制）；精简版只有三条。</p>
@@ -110,6 +115,7 @@ button.save{appearance:none;border:1px solid rgba(127,208,255,.55);background:li
     <div class="opts" id="cleanOpts"></div>
   </section>
 
+  </div>
   <section class="card">
     <h2>配置预览的字符比例</h2><p class="note">仅用于比较配置，不包含每轮完整材料。文本比例不代表模型影响权重，实际用量以模型服务返回为准。</p>
     <div class="bars" id="bars"></div>

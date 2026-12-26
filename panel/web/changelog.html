@@ -54,8 +54,9 @@ header a{color:var(--glow);text-decoration:none;font-size:12px;margin-left:auto}
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+<link rel="stylesheet" href="/web/css/compact.css?v=11104">
 </head>
-<body>
+<body data-layout="changelog">
 <div class="wrap">
   <header>
     <h1>更新日志</h1>
@@ -94,9 +95,9 @@ header a{color:var(--glow);text-decoration:none;font-size:12px;margin-left:auto}
       }
       document.getElementById('sub').textContent =
         `${entries.length} 条改动 · ${days.size} 天 · 最后更新 ${d.updated || '—'}${version}`;
-      box.innerHTML = Array.from(days.entries()).map(([date, list]) => `
-        <section class="day">
-          <div class="day-head"><span class="day-dot"></span><span class="day-date">${esc(date)}</span></div>
+      box.innerHTML = Array.from(days.entries()).map(([date, list],i) => `
+        <details class="day" ${i===0?"open":""}>
+          <summary class="day-head"><span class="day-dot"></span><span class="day-date">${esc(date)}</span><span class="nv-versions">${esc(list[0].title)}${list.length>1?" 等 "+list.length+" 个版本":""}</span></summary>
           ${list.map((e) => `
             <article class="entry">
               <h2>${esc(e.title)}</h2>
@@ -108,7 +109,7 @@ header a{color:var(--glow);text-decoration:none;font-size:12px;margin-left:auto}
               ${(e.items || []).length && !(e.sections || []).length
                 ? `<ul>${e.items.map((x) => renderItem(x)).join('')}</ul>` : ''}
             </article>`).join('')}
-        </section>`).join('');
+        </details>`).join('');
     } catch (err) {
       box.innerHTML = `<p class="empty">读取失败：${esc(err)}</p>`;
     }

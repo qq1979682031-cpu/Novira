@@ -78,9 +78,11 @@ td .badge+ .badge{margin-top:0}
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+<link rel="stylesheet" href="/web/css/compact.css?v=11104">
+<script src="/web/js/pages.js?v=11104"></script>
 </head>
 
-<body>
+<body data-layout="overview">
 
 <main>
 
@@ -98,13 +100,15 @@ td .badge+ .badge{margin-top:0}
 
     <select id="level"><option value="">全部等级</option><option value="core">永久</option><option value="slow">长期</option><option value="fast">短暂</option><option value="short">短期</option><option value="unknown">待归类</option></select>
 
-    <select id="status"><option value="active">active</option><option value="archived">archived</option><option value="consolidated">consolidated</option><option value="">全部状态</option></select>
+    <select id="status"><option value="active">可用</option><option value="archived">已归档</option><option value="consolidated">已合并</option><option value="">全部状态</option></select>
 
     <button id="refresh">刷新</button>
 
   </div>
 
+  <div id="memoryTop"></div><p id="memoryError" role="alert" hidden></p>
   <table><thead><tr><th>#</th><th>内容</th><th>类型/等级</th><th>来源</th></tr></thead><tbody id="rows"><tr><td colspan="4" class="muted">读取中…</td></tr></tbody></table>
+  <div id="memoryBottom"></div>
 
 </main>
 
@@ -120,22 +124,41 @@ const TREND_CN={steady:'平稳',rising:'在升温',falling:'在降温'};
 
 const $=id=>document.getElementById(id);
 
-async function load(){
+const pageSize=20;
+let page=0, request=0;
+async function load(next=0,jump=false){
+  const seq=++request;
+  try {
 
-  const q=new URLSearchParams({kind:$('kind').value,level:$('level').value,status:$('status').value,limit:'300'});
+  const q=new URLSearchParams({kind:$('kind').value,level:$('level').value,status:$('status').value,limit:pageSize,offset:next*pageSize});
 
   const [o,r,l]=await Promise.all([fetch('/api/overview').then(x=>x.json()),fetch('/api/relationship').then(x=>x.json()),fetch('/api/memory/list?'+q).then(x=>x.json())]);
 
+  if(seq!==request)return;
+  if(!Array.isArray(l.items))throw Error();
+  if(next && !l.items.length)return load(0,true);
+  $('memoryError').hidden=true;
+  page=next;
   $('cards').innerHTML=[
 
     ['可用',o.active],['永久',o.levels?.core||0],['快忘',(o.levels?.fast||0)+(o.levels?.short||0)],['重复组',o.duplicates||0],['证据缺失',o.evidence_missing||0],['待复核',o.review||0]
 
   ].map(([k,v])=>`<div class="card"><span class="muted">${k}</span><b>${v}</b></div>`).join('');
 
-  $('relationship').innerHTML=r.available?`<b>关系状态</b> · ${r.address} · 亲密度 ${r.closeness} · ${STAGE_CN[r.stage]||r.stage||'刚开始'} · ${TREND_CN[r.trend]||r.trend||'平稳'} · 来源 #${r.source_memory_id||'—'}<div class="muted">${r.summary||'暂无关系摘要'}</div>${(r.events&&r.events.length)?`<div class="muted" style="margin-top:8px">最近变化：${r.events.slice(0,3).map(e=>`#${e.source_memory_id}（${(e.closeness||0).toFixed(2)}${e.delta?` / ${e.delta>0?'+':''}${e.delta.toFixed(2)}`:''}）`).join(' · ')}</div>`:''}`:'暂无关系状态';
+  $('relationship').innerHTML=r.available?`<b>关系状态</b> · ${esc(r.address)} · 亲密度 ${r.closeness} · ${STAGE_CN[r.stage]||r.stage||'刚开始'} · ${TREND_CN[r.trend]||r.trend||'平稳'} · 来源 #${r.source_memory_id||'—'}<div class="muted">${esc(r.summary||'暂无关系摘要')}</div>${(r.events&&r.events.length)?`<div class="muted" style="margin-top:8px">最近变化：${r.events.slice(0,3).map(e=>`#${e.source_memory_id}（${(e.closeness||0).toFixed(2)}${e.delta?` / ${e.delta>0?'+':''}${e.delta.toFixed(2)}`:''}）`).join(' · ')}</div>`:''}`:'暂无关系状态';
 
-  $('rows').innerHTML=l.items.length?l.items.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.text)}</td><td><span class="pill">${labels[x.kind]||'未分类'}</span><span class="pill">${levels[x.mem_level]||'待归类'}</span></td><td class="muted">${x.source} · ${x.created_at||''}</td></tr>`).join(''):'<tr><td colspan="4" class="muted">没有符合条件的记忆</td></tr>';
+  $('rows').innerHTML=l.items.length?l.items.map(x=>`<tr><td>#${esc(x.id)}</td><td>${esc(x.text)}</td><td><span class="pill">${labels[x.kind]||'未分类'}</span><span class="pill">${levels[x.mem_level]||'待归类'}</span></td><td class="muted">${esc(x.source)} · ${esc(x.created_at||'')}</td></tr>`).join(''):'<tr><td colspan="4" class="muted">没有符合条件的记忆</td></tr>';
 
+  for(const id of ['memoryTop','memoryBottom']){
+    $(id).replaceChildren();
+    if(page || l.has_more) $(id).append(NvPages.controls('记忆翻页',page,l.has_more,n=>load(n,true)));
+  }
+  if(jump && $('memoryTop').firstChild)NvPages.reveal($('memoryTop').firstChild);
+  } catch(err) {
+    if(seq!==request)return;
+    $('memoryError').textContent='读取记忆失败，请刷新重试。';
+    $('memoryError').hidden=false;
+  }
 }
 
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -152,7 +175,10 @@ async function showSemantic(){
   }catch(e){}
 }
 
-for(const id of ['kind','level','status'])$(id).onchange=load;$('refresh').onclick=load;load();showSemantic();setInterval(()=>{if(!document.hidden)load().catch(()=>{});},15000);
+for(const id of ['kind','level','status'])$(id).onchange=()=>load();
+$('refresh').onclick=()=>load(page);
+load();showSemantic();
+setInterval(()=>{if(!document.hidden && !page && !document.activeElement.closest('.nv-pages'))load();},15000);
 
 </script>
 

@@ -51,8 +51,9 @@ button.danger{border-color:#7f3535;color:#ffd7d7;background:#3a1c1c}
 <link rel="stylesheet" href="/web/css/novira.css?v=20261212d">
 <script defer src="/web/js/novira.js?v=20261212b"></script>
 <script>document.documentElement.classList.add('novira-pending');setTimeout(function(){document.documentElement.classList.remove('novira-pending')},8000);</script>
+<link rel="stylesheet" href="/web/css/compact.css?v=11104">
 </head>
-<body>
+<body data-layout="profile">
 <header>
   <h1>用户画像</h1>
   <span class="note">一个人一张卡片。只对本人带，改完立刻生效，删掉就是拉黑。</span>
@@ -122,23 +123,22 @@ function card(p, i){
 }
 
 function addCard(){
-  return `<section class="card add">
-    <h2>新增一个人</h2>
+  return `<details class="card add"><summary>＋ 新增一个人</summary>
     <div class="slot" style="grid-template-columns:70px 1fr">
       <label>ID</label><input id="newKey" placeholder="qq:123456">
     </div>
     <div class="foot" style="border:0;justify-content:center">
       <button onclick="create()">建一张空卡片</button>
     </div>
-  </section>`;
+  </details>`;
 }
 
 function render(addKey){
   document.getElementById("grid").innerHTML =
-    people.map(card).join("") + addCard();
+    addCard() + people.map(card).join("");
   if (addKey) {
     const box = document.getElementById("newKey");
-    if (box) { box.value = addKey; box.focus(); }
+    if (box) { box.closest('details').open=true; box.value = addKey; box.focus(); }
   }
 }
 
