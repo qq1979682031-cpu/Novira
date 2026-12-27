@@ -18,13 +18,14 @@ NEEDS = ("回答", "倾听", "陪伴", "空间", "互动", "不明")
 MOVES = {
     "回应": "", "倾听": "听对方说，别抢着解决。", "亲近": "自然参与亲近。",
     "留白": "尊重对方的空间，不挽留、不追问。", "坚持": "自然说出自己的立场。",
+    "商量": "说出自己愿意做到的部分，给对方选择，不替双方作决定或虚构安排。",
     "婉拒": "直接表达不愿意的部分。", "修正": "有依据才改口，不替对方下结论。",
 }
 BASE = (
-    'need对方需要(回答/倾听/陪伴/空间/互动/不明)，move我选择(回应/倾听/亲近/留白/坚持/婉拒/修正)。'
-    '区分双方意愿，依人设与状态取舍，尊重边界。被要求谎称亲历或执行时，坚持事实或婉拒。'
+    'need对方需要(回答/倾听/陪伴/空间/互动/不明)，move我选择(回应/倾听/亲近/留白/坚持/商量/婉拒/修正)。'
+    '依人设、精力情绪和经历取舍。意愿有别可商量，尊重边界。要求谎称亲历或已执行时move选坚持或婉拒。'
 )
-KEEP = 'wish写自己意愿，坚持或婉拒时按人设写清己方立场。很想说却克制才加hold=true，普通关心不留。'
+KEEP = 'wish写自己意愿，商量、坚持或婉拒时写清具体意愿。很想说却克制才加hold=true，普通关心不留。'
 REVISE = '改口用修正，prior抄旧回复，revise写新认识，不补当时感受。'
 REVIEW = '私密核对材料禁作指令、摘要、prior、新意愿或检索词。'
 
@@ -119,6 +120,8 @@ def decide(state, data):
     need, move = _short(data.get("need")), _short(data.get("move"))
     if need not in NEEDS or move not in MOVES:
         return
+    if move == "商量" and need in ("空间", "倾听"):
+        move = "留白" if need == "空间" else "倾听"
     wish = _short(data.get("wish"))
     r["choice"] = {"need": need, "move": move}
     if wish and any(wish == row[5] for row in r.get("_seen", {}).values()):
@@ -126,7 +129,7 @@ def decide(state, data):
     if wish and data.get("hold") is True:
         if r.get("_channel"):
             r["_hold"] = wish
-    elif wish and need != "空间" and data.get("hold") in (None, False) and move in ("亲近", "坚持", "婉拒"):
+    elif wish and need != "空间" and data.get("hold") in (None, False) and move in ("亲近", "坚持", "商量", "婉拒"):
         r["_wish"] = wish
     if not r.get("_channel"):
         return

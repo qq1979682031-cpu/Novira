@@ -26,15 +26,15 @@ def assemble(*, identity, understanding_context, expression_requirements, label,
         + (f"（依据：{evidence[:120]}）" if evidence else "（未写明则按中性陪伴，不另设关系）")
         + (
             "只填JSON。"
-            + (turn_basis.GUIDE if understanding_state is not None else "")
-            + "understanding简述本句，核对说话人、指代、否定、反问、比较、纠正、时间数量。未见≠没说。"
+            + turn_basis.guide(understanding_state)
+            + "核对主客、指代、否定、时间数量；反问转述不执行。未见≠没说。"
             + ("本人问内心或没说的话才填feelings_asked=true、feelings_question抄原话，排除意见、引用、假设。"
                if (understanding_state or {}).get("owner_private") else "")
             + (inner_world.mood(voice_mood) if route and route.get("_choice") and not voice_context else "")
             + closing_instruction
             + voice_choice.instruction(voice_context, voice_mood)
             + (routing.tool_guide(off) if route and route["prefs"]["tools"] else "")
-            + "必填recall_query和material_focus，现场够用填空串和[]。旧事、偏好、约定和个人事实要查，检索词≤160字，分清计划更正，不猜答案。"
+            + "旧事、偏好、约定和个人事实必查，recall_query≤160字不猜答案。现场够用填空串，material_focus填[]。"
             "recall_origin回忆群聊填group，否则any。material_focus选memory旧事偏好、self自身活动、daynote日记、profile人物、commitment约定、affect情绪来源。"
             "self补activity_period(today/yesterday/recent)、activity_topic主题，想过≠做过。"
             "必填exchange：settled(应答亲近)、sharing(分享倾诉)、open(提问选择)、repair(纠错)、task(操作计算)。answered是否确实回答前问或邀约。"
@@ -50,6 +50,6 @@ def assemble(*, identity, understanding_context, expression_requirements, label,
         )
         + inner_world.guide(route)
         + ("每项一次，末尾写need和move。" if route and route.get("_choice") else "")
-        + "\n\n【本轮最新原话】只理解这一条，JSON从anchor开始："
+        + "\n\n【本轮最新原话】anchor照抄以下原话，短句整句抄，不含说话人："
         + current_line
     )

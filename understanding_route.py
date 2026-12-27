@@ -328,6 +328,7 @@ def persist(state, media):
         "at", "private", "recent", "text", "mode", "status", "identity", "selected", "exchange",
         "focus", "retrieved", "hits", "materials", "available", "calls", "schema", "archive",
         "delivery", "sent", "tokens", "judge_tokens", "judge_ms", "reply_ms", "reply_requests",
+        "recall_ms", "recall_partial", "rerank", "rerank_tokens", "rerank_ms",
         "partial_usage", "history_total", "history_used", "compact", "timed_out", "fallback", "room", "plan"
     ) if k in r}
     if __package__:

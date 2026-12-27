@@ -701,105 +701,6 @@ def _receipt_log(payload):
         pass
 
 
-# ── 条件精排：把"分数靠前"换成"真的相关" ──
-_RERANK_CACHE: dict = {}
-_RECALL_WORDS = (
-    "记得", "记不记得", "还记得", "上次", "以前", "之前", "那天", "那次",
-    "当时", "曾经", "说过", "是不是说", "答应", "约定", "有没有提过",
-)
-
-
-def _recall_intent(text: str) -> bool:
-    body = str(text or "")
-    return any(w in body for w in _RECALL_WORDS)
-
-
-def _rerank_conf() -> tuple[bool, str]:
-    conf = plugin_conf()
-    on = bool(conf.get("recall_rerank", True))
-    trigger = str(conf.get("recall_rerank_trigger") or "auto").strip().lower()
-    return on, trigger
-
-
-async def _pick_relevant(provider, query: str, hits, top: int = 3):
-    """返回被选中的 id 列表；失败返回空，不影响原流程。"""
-    import asyncio
-    import hashlib
-    import json as _json
-
-    on, trigger = _rerank_conf()
-    if not on or trigger == "off" or provider is None:
-        return []
-    if len(hits) < 3 or not str(query or "").strip():
-        return []
-
-    key = hashlib.sha256(
-        ("%s|%s" % (query, ",".join(str(m) for m, _ in hits[:20]))).encode("utf-8")
-    ).hexdigest()[:16]
-    cached = _RERANK_CACHE.get(key)
-    if cached is not None:
-        return cached
-
-    scores = [s for s in (hits and []) if False]  # 占位，保持结构简单
-    # 触发条件：显式回忆类问句 / 候选很多 / 第一名和第二名分不开
-    need = False
-    if trigger == "always":
-        need = True
-    elif _recall_intent(query) or _recall_intent(str(query)):
-        need = True
-    elif len(hits) >= 6:
-        need = True
-
-    if not need:
-        _RERANK_CACHE[key] = []
-        return []
-
-    lines = []
-    for mid, text in hits[:20]:
-        body = " ".join(str(text or "").split())
-        lines.append("%s|%s" % (mid, body[:80]))
-    prompt = (
-        "下面这些是候选记忆，每行「id|内容」。\n"
-        "他这句话：「%s」\n"
-        "只挑出真正和这句话相关、能帮到回答的 1~%d 条。"
-        "不确定的不要选，没有相关就输出 []。\n"
-        "只输出 JSON 数组，例如 [12,45]。\n\n%s"
-        % (str(query)[:160], top, "\n".join(lines))
-    )
-    try:
-        resp = await asyncio.wait_for(
-            provider.text_chat(
-                prompt=prompt,
-                contexts=[],
-                system_prompt="你只判断候选和问题是否相关，只输出 JSON 数组。",
-            ),
-            timeout=8.0,
-        )
-        raw = str(getattr(resp, "completion_text", "") or "")
-        start, end = raw.find("["), raw.rfind("]")
-        if start >= 0 and end > start:
-            picked = _json.loads(raw[start : end + 1])
-            allowed = {int(m) for m, _ in hits[:20] if str(m).isdigit() or isinstance(m, int)}
-            out = []
-            for x in picked:
-                try:
-                    val = int(x)
-                except (TypeError, ValueError):
-                    continue
-                if val in allowed and val not in out:
-                    out.append(val)
-            out = out[:top]
-            _RERANK_CACHE[key] = out
-            if len(_RERANK_CACHE) > 200:
-                for old_key in list(_RERANK_CACHE)[:50]:
-                    _RERANK_CACHE.pop(old_key, None)
-            return out
-    except Exception:  # noqa: BLE001
-        pass
-    _RERANK_CACHE[key] = []
-    return []
-
-
 async def reply(
     store,
     provider,
@@ -969,7 +870,6 @@ async def reply(
     from . import prompt_profile
 
     prompt_cfg = prompt_profile.config()
-    top_k = max(1, min(15, int(selection_conf.get("recall_top_k", 5))))
     top_k = prompt_cfg["memory_top"]
     recall_enabled = "memory" not in off and selection_conf.get("inject_recall", True) and bool(query)
 
@@ -977,63 +877,28 @@ async def reply(
 
     # Prefer semantic retrieval and supplement short records with lexical matches.
     merged_hits: list[tuple[int, str]] = []
-    seen_hits: set[str] = set()
+    from . import recall_selection
     semantic_scores: dict[int, float] = {}
-    semantic_hits = (
-        await asyncio.to_thread(
-            semantic, store, query, top_k=top_k, scores=semantic_scores
-        )
-        if recall_enabled
-        else []
-    )
-    for mid, item in semantic_hits:
-        if item and item not in seen_hits:
-            seen_hits.add(item)
-            merged_hits.append((mid, item))
-    # 关键词与语义用同一条检索查询，不再一个用拼接句、一个用原句
-    # 「最近约定」只在总览类问题里追加；问具体人/事时不塞无关约定
-    _use_recent = is_overview_question(user_text)
-    for mid, item in (
-        recall(store, query, min(keyword_limit, top_k)) if recall_enabled else []
-    ):
-        if item and item not in seen_hits:
-            seen_hits.add(item)
-            merged_hits.append((mid, item))
-    # 「最近约定」只在总览类问题里追加；问具体人/事时不塞无关约定
-    if recall_enabled and depth == "deep" and _use_recent:
-        for mid, item in recall_recent(store, 6):
-            if item and item not in seen_hits:
-                seen_hits.add(item)
-                merged_hits.append((mid, item))
+    if recall_enabled:
+        merged_hits = await recall_selection.gather(
+            store, query, top_k, keyword_limit, depth == "deep" and is_overview_question(user_text),
+            semantic_scores, route, sources=(semantic, recall, recall_recent))
     _group_withheld = 0
     _group_secret = 0
     # 同一件事只让她看到一条：其余原文仍在库里，只是不进提示词。
     # 这样"合并"不会丢信息，也能随时把标记撤掉。
     try:
-        _hidden = store.hidden_group_members([mid for mid, _txt in merged_hits])
+        _hidden = (await asyncio.to_thread(store.hidden_group_members, [mid for mid, _txt in merged_hits])
+                   if merged_hits and hasattr(store, "hidden_group_members") else ())
         if _hidden:
             merged_hits = [(m, x) for m, x in merged_hits if int(m) not in _hidden]
     except Exception:
-        pass
+        merged_hits = []
 
-    if kind == "group":
-        merged_hits, _group_withheld, _group_secret = _split_for_group(
-            store, merged_hits
+    if kind == "group" and merged_hits:
+        merged_hits, _group_withheld, _group_secret = await asyncio.to_thread(
+            _split_for_group, store, merged_hits
         )
-    # 条件精排：候选多、或他在问"记不记得"时，让模型挑出真正相关的
-    try:
-        if merged_hits:
-            _picked = await _pick_relevant(provider, user_text, merged_hits)
-            if _picked:
-                _order = {mid: i for i, mid in enumerate(_picked)}
-                merged_hits = sorted(
-                    [h for h in merged_hits if h[0] in _order],
-                    key=lambda h: _order.get(h[0], 99),
-                )
-                if _trace:
-                    _trace(_rid, "recall_rerank", {"kept": _picked})
-    except Exception:  # noqa: BLE001
-        pass
     # ── 选材最后一步：画像与相关记忆一起准入、去重、共同打包 ──
     #
     # 原来先打包记忆、再把画像整段插到最前面：
@@ -1089,84 +954,25 @@ async def reply(
             }
         )
 
-    # 范围检查：quoted_self_record 这类旧摘要不能当普通事实用。
-    # 必须传完整原记录，只给 id/text 会丢来源。
-    try:
-        checked = []
-        pre_reject: list = []  # 打包前被淘汰的，带原因
-        for item in candidates:
-            mid = item.get("id")
-            if mid is None:
-                checked.append(item)
-                continue
-            try:
-                row = store.get(mid) if hasattr(store, "get") else None
-            except Exception:
-                row = None
-            if not isinstance(row, dict):
-                # 没有完整记录就无法判断范围，不放行
-                pre_reject.append({"id": mid, "reason": "no_full_row"})
-                continue
-            try:
-                if hasattr(store, "recall_eligible") and not store.recall_eligible(
-                    row, query
-                ):
-                    continue
-            except Exception:
-                continue  # 范围校验出错同样不放行
-            # 来源会话范围：判据是证据来自哪个会话，不是谁说的
-            try:
-                from .scope import usable_in as _usable
+    pre_reject = []
+    if candidates:
+        candidates, pre_reject = await asyncio.to_thread(
+            recall_selection.admit, store, candidates, query, user_text, str(session_id),
+            str((event_meta or {}).get("sender_id") or ""), kind)
 
-                ok_scope, why_scope = _usable(
-                    store,
-                    mid,
-                    session_id=str(session_id),
-                    owner_id=str((event_meta or {}).get("sender_id") or ""),
-                    session_kind="private" if kind == "private" else "group",
-                )
-                if not ok_scope:
-                    pre_reject.append({"id": mid, "reason": why_scope})
-                    continue
-            except Exception:
-                pre_reject.append({"id": mid, "reason": "source_error"})
-                continue  # 来源判定出错也不放行
-            checked.append(item)
-        candidates = checked
-    except Exception:
-        candidates = []
-
-    # 方向过滤：和旧路径用同一份规则（direction_util）
-    try:
-        from direction_util import direction_ok as _dir_ok
-        from direction_util import query_direction as _qdir
-
-        _query_dir = _qdir(user_text)
-        filtered = []
-        for item in candidates:
-            mid = item.get("id")
-            if mid is None:
-                filtered.append(item)
-                continue
-            # 取整条记录给方向判定用；取不到就用最小形态，
-            # 不能让「取不到」被当成「方向冲突」而误杀。
-            try:
-                row = store.get(mid) if hasattr(store, "get") else None
-            except Exception:
-                row = None
-            if not isinstance(row, dict):
-                row = {"id": mid}
-            try:
-                if not _dir_ok(store, row, _query_dir):
-                    pre_reject.append({"id": mid, "reason": "direction_blocked"})
-                    continue
-            except Exception:
-                pre_reject.append({"id": mid, "reason": "direction_error"})
-                continue  # 方向判定本身出错时才拒绝
-            filtered.append(item)
-        candidates = filtered
-    except Exception:
-        pass
+    # Only scoped, direction-checked candidates may leave the process for ranking.
+    if recall_enabled:
+        scope = (kind, str(session_id or ""), str((event_meta or {}).get("sender_id") or ""),
+                 str(getattr(store, "db_path", "") or ""), (route or {}).get("key"))
+        question = user_text
+        evidence = (understanding or {}).get("evidence") or {}
+        if query_from_understanding and evidence.get("relation") == "follow" and evidence.get("prior"):
+            question = user_text + "（承接：" + evidence["prior"] + "）"
+        candidates = await recall_selection.select(
+            candidates, question, provider, selection_conf, route, scope, plugin_module)
+        if _trace and route and route.get("rerank"):
+            _trace(_rid, "recall_rerank", kind=kind, session_id=str(session_id),
+                   ids=[x["id"] for x in candidates if x["kind"] == "memory"], note=route["rerank"])
 
     # 统一条数：普通相关记忆沿用旧策略的两条上限（recall_runtime 的规则），
     # 画像属于身份背景，单独计数但同样受共同字数约束。

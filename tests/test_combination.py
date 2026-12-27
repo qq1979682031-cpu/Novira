@@ -98,6 +98,157 @@ class Modules(unittest.IsolatedAsyncioTestCase):
         app._touch_used_memories = AsyncMock()
         app._obs = Mock()
 
+    async def test_parallel_recall_preserves_priority_with_a_failed_branch(self):
+        import threading
+        from test_novira.reply import recall_selection as rank
+        barrier = threading.Barrier(3, timeout=3)
+        def branch(result):
+            def wait(*args, **kw):
+                barrier.wait()
+                if result is None:
+                    raise OSError("isolated")
+                return result
+            return wait
+        route = {}
+        hits = await rank.gather(None,"test",4,3,True,{},route,
+                                 sources=[branch([(1,"a")]),branch(None),branch([(2,"a"),(3,"b")])])
+        self.assertEqual(hits,[(1,"a"),(3,"b")])
+        self.assertTrue(route["recall_partial"])
+        self.assertIn("recall_ms",route)
+
+    async def test_qualified_retrieval_cache_and_fallback(self):
+        from test_novira.reply import recall_selection as rank
+        from test_novira import judge_usage
+        rank._CACHE.clear()
+        history = [dict(kind="memory",id=i,text=f"entry{i}") for i in range(1,5)]
+        profile = dict(kind="person",id=7,text="profile")
+        provider = Obj()
+        counts = dict(prompt_tokens=10,completion_tokens=2,total_tokens=12)
+        ask=AsyncMock()
+        usage=Obj(measured_chat=ask,_usage_counts=judge_usage._usage_counts)
+        async def select(output, scope="12", trigger="always"):
+            ask.return_value=Obj(completion_text=output,usage=counts)
+            route={}
+            result=await rank.select([profile]+history,"之前呢",provider,
+                {"recall_rerank_trigger":trigger},route,("private",scope),lambda _:usage)
+            return result,route
+        picked,r=await select("[]")
+        self.assertEqual(picked,[profile])
+        self.assertEqual(r["rerank_tokens"],counts)
+        self.assertEqual((await select("[1]"))[1]["rerank"],"cached")
+        self.assertEqual(ask.await_count,1)
+        self.assertEqual((await select("[3,1]","13"))[0],[profile,history[2],history[0]])
+        self.assertEqual((await select("[2]",trigger="off"))[0],[profile]+history)
+        history[1]["text"]="updated"
+        for output in ("[false]", "[7]", "[1,1]", "bad []", "{}"):
+            picked,r=await select(output)
+            self.assertEqual(picked,[profile]+history)
+            self.assertEqual(r["rerank"],"fallback")
+        ask.side_effect=TimeoutError()
+        self.assertTrue((await select("[]"))[1]["partial_usage"])
+        ask.side_effect=None
+        self.assertEqual((await select("[2]"))[0],[profile,history[1]])
+        self.assertNotIn("profile",ask.await_args.kwargs["prompt"])
+        self.assertNotIn("updated",repr(rank._CACHE))
+
+    def test_authorize_before_ranking(self):
+        from test_novira.reply import recall_selection as rank, scope
+        pool=[dict(kind="memory",id=i,text=f"entry{i}") for i in range(1,6)]
+        store=Obj(injectable=lambda mid:mid!=4,eval_of=lambda mid:{},
+                  get=lambda mid:dict(id=mid,status="active",text=f"entry{mid}" if mid!=3 else "changed",
+                                      visibility="private" if mid==2 else "public"))
+        with patch.object(scope,"usable_in",side_effect=lambda store,mid,**kw:(mid!=5,"other_owner")):
+            admitted,dropped=rank.admit(store,pool,"test","test","group:1","12","group")
+        self.assertEqual(admitted,pool[:1])
+        self.assertEqual(len(dropped),4)
+
+    def test_deferred_jobs_current_state_and_evidence(self):
+        import sqlite3,hashlib
+        from test_novira import memory_recheck as check,queue_health as queue
+        db=sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory=sqlite3.Row
+        db.executescript("""
+            CREATE TABLE source_tasks(task_key,status);
+            INSERT INTO source_tasks VALUES('closed','failed');
+            CREATE TABLE memory_retry_jobs(id,kind,state,payload,ledger_task_key);
+            CREATE TABLE memory_evidence_check(memory_id,details);
+            CREATE TABLE memory_audit(id,memory_id,event,detail);
+            CREATE TABLE memory_split_containers(source_id);
+            CREATE TABLE memories(id,status,text,source,category);
+            CREATE TABLE memory_eval(memory_id,state,retention,expires_at,relation_type);
+            CREATE TABLE source_events(session_kind,session_id,owner_id,message_id,platform,occurred_at,text,conflict,status);
+            INSERT INTO memories VALUES(1,'active','likes tea','auto','喜好'),(2,'archived','x','auto','喜好'),(3,'active','y','auto','喜好');
+            INSERT INTO memory_eval VALUES(1,'review','slow',NULL,NULL),(2,'archived','slow',NULL,NULL),(3,'active','core',NULL,NULL);
+            INSERT INTO memory_retry_jobs VALUES(9,'batch','unknown_request','{}','closed'),(10,'memory','deferred','{bad',NULL);
+        """)
+        for i in range(1,5):
+            db.execute("INSERT INTO memory_retry_jobs VALUES(?,'memory','deferred',?,NULL)",
+                       (i,json.dumps(dict(memory_id=i,expected_text="likes tea"))))
+        counts=dict(db.execute(f"SELECT {queue.queue_state(db)},count(*) FROM memory_retry_jobs j "
+                               f"WHERE {queue.ACTIVE} GROUP BY 1"))
+        self.assertEqual(counts,dict(deferred=2,unknown_request=1,target_archived=1,target_active=1,target_missing=1))
+        for i in ("1","2"):
+            at=f"2025-01-0{i}T00:00:01+08:00"
+            m=dict(role="user",message_id=i,user_msg_id=i,occurred_at=at,sender_id="12",session_id="12",
+                   quote="I like tea",text_sha256=hashlib.sha256(b"I like tea").hexdigest(),origin="received_message")
+            raw=json.dumps(dict(binding="server_original_message_v1",claim_owner="user",quote_match=True,
+                                declared_role="user",issues=[],matches=[m],quote=m["quote"]))
+            db.execute("INSERT INTO source_events VALUES('private','12','12',?,'qq',?,'I like tea',0,'ok')",(i,at))
+            if i=="1":
+                db.execute("INSERT INTO memory_evidence_check VALUES(1,?)",(raw,))
+            db.execute("INSERT INTO memory_audit VALUES(?,1,'review_repeat_seen',?)",(i,raw))
+            self.assertEqual(check.later_evidence(db,1),i=="2")
+        for change in ("owner_id='13'","conflict=1","session_kind='group'","platform='other'","text='other'"):
+            db.execute("SAVEPOINT fixture")
+            db.execute(f"UPDATE source_events SET {change} WHERE message_id='2'")
+            self.assertFalse(check.later_evidence(db,1))
+            db.execute("ROLLBACK TO fixture")
+            db.execute("RELEASE fixture")
+        db.execute("UPDATE memory_eval SET retention='short' WHERE memory_id=1")
+        self.assertFalse(check.later_evidence(db,1))
+        self.assertEqual(db.execute("SELECT state FROM memory_eval WHERE memory_id=1").fetchone()[0],"review")
+
+    def test_stale_repair_does_not_consume_attempt(self):
+        import sqlite3
+        from contextlib import closing
+        from test_novira import memory_automation as jobs,memory_recheck
+        from test_novira.job_admission import JobAdmission
+        from test_novira.model_budget import ModelBudget
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"jobs.db"
+            def connect():
+                db=sqlite3.connect(path)
+                db.row_factory=sqlite3.Row
+                return db
+            budget=ModelBudget(path,10000,10)
+            auto=jobs.MemoryAutomation(Obj(eval_enabled=True,db_path=path,_conn=connect),budget=budget)
+            auto.gate=JobAdmission(path,budget)
+            with closing(connect()) as db,db:
+                db.executescript("""
+                    CREATE TABLE memories(id,status,text);
+                    CREATE TABLE memory_eval(memory_id,state,expires_at);
+                    INSERT INTO memories VALUES(1,'active','old');
+                    INSERT INTO memory_eval VALUES(1,'review',NULL);
+                """)
+            data=dict(memory_id=1,expected_text="old",turns=[{"user":"abc"}],expected_snapshot=auto._snapshot(1))
+            auto.enqueue("memory",data,"memory:1")
+            with closing(connect()) as db,db:
+                self.assertIsNone(memory_recheck.repair_status(db,json.dumps(data)))
+                db.execute("UPDATE memory_retry_jobs SET due_at=0")
+                db.execute("UPDATE memory_eval SET expires_at='2001-01-01'")
+                expired=dict(data,expected_snapshot=auto._snapshot(1))
+                expired["expected_snapshot"]["eval"]["expires_at"]="2001-01-01"
+                self.assertEqual(memory_recheck.repair_status(db,json.dumps(expired)),"source_expired")
+                db.execute("UPDATE memories SET text='edited'")
+            self.assertFalse(auto.gate.admit(1,"repair",5,10)["allowed"])
+            reviewer=Mock()
+            self.assertEqual(auto.review_once(reviewer)["reason"],"source_changed")
+            reviewer.assert_not_called()
+            with closing(connect()) as db:
+                self.assertEqual(tuple(db.execute("SELECT state,attempts FROM memory_retry_jobs").fetchone()),("deferred",0))
+                self.assertEqual(db.execute("SELECT count(*) FROM memory_retry_calls").fetchone()[0],0)
+
     def test_combinations(self):
         schema = json.loads((ROOT / "_conf_schema.json").read_text("utf8"))
         for key, (value, *_) in co.OPTIONS.items():
@@ -573,6 +724,44 @@ class Modules(unittest.IsolatedAsyncioTestCase):
                                              time.time(),expected_owner="12")
         self.assertFalse(ok)
         self.app.context.send_message.assert_not_called()
+
+    async def test_composer_explicit_empty_ranking_stays_empty_and_scoped(self):
+        from test_novira import understanding_route as routing
+        from test_novira.reply import scope
+        cfg=dict(_novira_off=tuple(co.disabled(options("compose","understanding","memory"))),_novira_energy=False)
+        hits=[(i,f"candidate-{i}") for i in range(1,5)]
+        store=Obj(get=lambda mid:dict(id=mid,status="active",text=hits[mid-1][1]),
+                  db_path=self.app.store.db_path,hidden_group_members=lambda ids:set(),
+                  injectable=lambda mid:True,eval_of=lambda mid:{})
+        recorder=[]
+        async def complete(**kw):
+            prompt=kw["prompt"]
+            recorder.append(prompt)
+            body="[]" if "整数ID" in prompt else "不确定"
+            return Obj(completion_text=body,raw_completion={"usage":dict(prompt_tokens=8,completion_tokens=2,total_tokens=10)})
+        provider=Obj(text_chat=complete)
+        text="上次那个地方叫什么来着"
+        with (patch.object(pipeline,"semantic",return_value=hits),patch.object(pipeline,"recall",return_value=[]),
+              patch.object(pipeline,"recall_recent",return_value=[]),
+              patch.object(pipeline,"plugin_conf",return_value={"recall_rerank_trigger":"always"}),
+              patch.object(scope,"usable_in",side_effect=lambda st,mid,**kw:(mid!=4,"other_owner"))):
+            for status in ("empty","cached"):
+                r=routing.begin(text,True,time.time(),[])
+                routing.accept(r,dict(understanding="问地名",tools=[]),r["sha"])
+                state=dict(owner_private=True,route=r,meaning="问地名",evidence=dict(relation="new"),
+                           expression=dict(exchange="open",context="other",text_sha=r["sha"]),
+                           retrieval=dict(query="地名",focus_complete=True,focus=["memory"],text_sha=r["sha"]))
+                routing.settle(state,text)
+                result=await pipeline.reply(store,provider,"12",text,[],cfg,understanding=state,
+                                            event_meta={"sender_id":"12"})
+                self.assertFalse(result["fallback"])
+                self.assertEqual(r.get("rerank"),status)
+                self.assertEqual(r["hits"],0)
+                self.assertEqual("rerank_tokens" in r,status=="empty")
+        self.assertEqual(len(recorder),3)
+        self.assertIn("candidate-1",recorder[0])
+        self.assertNotIn("candidate-4",recorder[0])
+        self.assertNotIn("candidate-",str(recorder[1:]))
 
     async def test_measured_composer_history_window(self):
         from test_novira import understanding_route as routing

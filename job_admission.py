@@ -97,6 +97,11 @@ class JobAdmission:
                 return {"allowed": False, "reason": "attempt_limit"}
             if purpose == "extract" and row["kind"] != "batch":
                 raise ValueError("extraction_requires_batch_job")
+            if purpose == "repair" and row["kind"] == "memory":
+                from .memory_recheck import repair_status
+                reason = repair_status(con, row["payload"])
+                if reason:
+                    return {"allowed": False, "reason": reason}
             identity = row["source_key"] if purpose == "learning" else row["job_key"]
             request_key = f"{purpose}:{identity}:attempt:{row['attempts'] + 1}"
             day = (

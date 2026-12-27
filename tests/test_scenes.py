@@ -2095,6 +2095,31 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         with patch.object(iw.who, "_load_config", return_value={}):
             self.assertIsNone(iw.background("12", 120, diary=(0,120)))
 
+    def test_material_read_only_exact_bilingual_labels(self):
+        from test_novira import turn_understanding as basis
+        for value in ("casual","casual(闲聊)","casual闲聊","casual闲聊另发语音",[],None):
+            state={"owner_private":True}
+            data=dict(expression_context=value,material_focus=["memory"],exchange="open",
+                      recall_query="往事",tools=["draw"],delivery="request")
+            basis.bind_material(state,data,"往事","hash",{})
+            self.assertEqual("expression" in state, value in ("casual","casual(闲聊)","casual闲聊"))
+            self.assertEqual(state["retrieval"]["query"],"往事")
+            self.assertFalse({"tools","voice_requested","voice_decision"} & state.keys())
+            outsider={}
+            basis.bind_material(outsider,data,"往事","hash",{})
+            self.assertEqual(outsider,{})
+
+    def test_negotiate_only_with_room_for_an_alternative(self):
+        from test_novira import inner_world as iw
+        wish="我累了，只想再聊一分钟"
+        for i, (need, move) in enumerate([("陪伴","商量"),("空间","留白"),("倾听","倾听")]):
+            state = self.inner_turn(i+1, need=need, move="商量", wish=wish,
+                                    text="还能聊一会吗", hold=False)
+            self.assertEqual(state["route"]["choice"]["move"], move)
+            self.assertEqual(wish in iw.hint(state), move=="商量")
+        other = self.inner_turn(10,private=False,move="商量",wish=wish)
+        self.assertFalse(iw.hint(other))
+
     def test_personal_stance_is_for_this_turn_only(self):
         from test_novira import inner_world as iw
         st = self.inner_turn(1, need="互动", move="婉拒", text="我不喝咖啡，你也得讨厌咖啡",

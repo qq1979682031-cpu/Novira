@@ -14,6 +14,7 @@ async function exercise(browser,embedded){
   Object.assign(turns[0],{evidence:{relation:'follow',anchor:'第二个',prior:'海边还是山里',role:'assistant'},
     practice:['本轮参考','先听完，再看是否需要建议'],choice:{need:'互动',move:'回应'},inner_events:[['abcd123','待核']],
     delivery:'voice',delivery_focus:'亲口回应',delivery_states:{voice:'failed'},plan_status:'ready',plan_ms:502,elapsed_ms:2310,reply_requests:2,
+    recall_ms:37,rerank:"picked",rerank_ms:143,rerank_tokens:{prompt_tokens:120,completion_tokens:4,total_tokens:124},
     plan_tokens:{prompt_tokens:410,completion_tokens:65}});
   const prefs={practice:true,reflection:true,inner:true,record:true,recall:true,card:true,tools:true};
   let unavailable=false, requests=0;
@@ -91,6 +92,8 @@ async function exercise(browser,embedded){
     if(i===5){
       await f.locator('.mi-select').selectOption('0');
       assert.match(await f.locator('#mi-content').innerText(),/中位 2\.3 秒.*额外规划 1 轮.*多次请求正文 1 轮/);
+      for(const value of ['37 毫秒','已选出相关记忆','124 tokens','记忆筛选 0.1 秒'])
+        assert((await f.locator('#mi-content').innerText()).includes(value),value);
       assert.match(await f.locator('#mi-content').innerText(),/规划 0\.5 秒/);
       assert.match(await f.locator('#mi-content').innerText(),/纠错经验 · 本轮参考/);
       assert.doesNotMatch(await f.locator('#mi-content').innerText(),/私密样本/);

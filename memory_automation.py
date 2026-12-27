@@ -615,6 +615,20 @@ class MemoryAutomation:
         if not claim:
             return None
         job, call_id = claim
+        if job["kind"] == "memory":
+            from .memory_recheck import repair_status
+            with closing(self.store._conn()) as con, con:
+                con.execute("BEGIN IMMEDIATE")
+                reason = repair_status(con, job["payload"])
+                if reason:
+                    updated = con.execute(
+                        "UPDATE memory_retry_jobs SET state='deferred',result=?,updated_at=?,budget_reason=NULL "
+                        "WHERE id=? AND state=? AND attempts=? AND payload=?",
+                        (dumps({"reason":reason}), time.time(), job["id"], job["state"],
+                         job["attempts"], job["payload"]))
+                    if not updated.rowcount:
+                        return None
+                    return {"job_id": job["id"], "state": "deferred", "reason": reason}
         ledger_task = job.get("ledger_task_key")
         if (
             self.ledger
@@ -926,22 +940,15 @@ class MemoryAutomation:
                 )
                 c.execute("DELETE FROM pending WHERE id=?", (old["id"],))
             else:
+                from .memory_recheck import repair_status
+                reason = repair_status(c, job["payload"])
+                if reason:
+                    return {"state": "deferred", "reason": reason}
                 mid = data["memory_id"]
                 row = c.execute("SELECT * FROM memories WHERE id=?", (mid,)).fetchone()
                 prior = c.execute(
                     "SELECT * FROM memory_eval WHERE memory_id=?", (mid,)
                 ).fetchone()
-                if (
-                    not row
-                    or not prior
-                    or row["status"] != "active"
-                    or prior["state"] not in ("review", "pending_eval")
-                ):
-                    return {"state": "done", "reason": "already_processed"}
-                if row["text"] != data["expected_text"] or data.get(
-                    "expected_snapshot"
-                ) != {"memory": dict(row), "eval": dict(prior)}:
-                    raise ValueError("source_changed")
                 old = {"memory": dict(row), "eval": dict(prior)}
                 repeated = self._repeat(
                     c, job, data, prepared, checked, old, mid, usage

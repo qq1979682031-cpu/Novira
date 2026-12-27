@@ -76,9 +76,11 @@ def breeze_history(lines):
 
 
 if __package__ and __package__.endswith(".panel"):
-    from ..queue_health import job_reason, diagnosis, ACTIVE, QUEUE_STATE
+    from ..memory_recheck import later_evidence
+    from ..queue_health import job_reason, diagnosis, ACTIVE, queue_state, historical_note
 else:
-    from queue_health import job_reason, diagnosis, ACTIVE, QUEUE_STATE
+    from memory_recheck import later_evidence
+    from queue_health import job_reason, diagnosis, ACTIVE, queue_state, historical_note
 
 
 def read_json(path):
@@ -236,12 +238,14 @@ def collect(db, plugin_dir, data_dir, now=None, check_task=True):
 
             memory = rows("SELECT id,created_at FROM memories WHERE source='auto' ORDER BY id DESC LIMIT 1")
             one = memory[0] if memory else {}
-            jobs = rows(f"SELECT {QUEUE_STATE} AS state, COUNT(*) AS n FROM memory_retry_jobs j "
-                        f"WHERE {ACTIVE} GROUP BY {QUEUE_STATE}")
+            states = queue_state(con)
+            jobs = rows(f"SELECT {states} AS state, COUNT(*) AS n FROM memory_retry_jobs j "
+                        f"WHERE {ACTIVE} GROUP BY 1")
             historical = rows("SELECT COUNT(*) AS n FROM memory_retry_jobs j WHERE j.kind='batch' "
                               "AND j.state IN ('deferred','pending') AND EXISTS (SELECT 1 FROM source_tasks t "
                               "WHERE t.task_key=j.ledger_task_key AND t.status='failed')")
             items.append(record("memory", "记忆提取与保存", "done" if one else "unknown", "有自动记忆落库" if one else "暂无自动入库记录", "最近保存的记忆 #" + str(one["id"]) + "；只证明这一条已保存，不代表每句都应记住。" if one else "没有记录不能推断提取成功或失败。", one.get("created_at"), "自动记忆记录", "/overview", current))
+            items[-1]["detail"] += historical_note({j["state"]: j["n"] for j in jobs})
             if historical and historical[0]["n"]:
                 items[-1]["detail"] += f" 另有 {historical[0]['n']} 个已结束的失败批次，仅留历史记录，不自动重发。"
             recovery = rows(
@@ -263,7 +267,7 @@ def collect(db, plugin_dir, data_dir, now=None, check_task=True):
                             CASE WHEN json_valid(j.result) THEN
                               coalesce(json_extract(j.result,'$.reason'),json_extract(j.result,'$.error'))
                             ELSE substr(j.result,1,64) END AS outcome
-                        FROM memory_retry_jobs j WHERE ({QUEUE_STATE})=? AND {ACTIVE}
+                        FROM memory_retry_jobs j WHERE ({states})=? AND {ACTIVE}
                         ORDER BY j.updated_at DESC LIMIT 50""", (group["state"],))
                     evidence = [{"id": row["id"], "kind": clean(row["kind"]),
                                  "reason": job_reason(row),
@@ -271,6 +275,9 @@ def collect(db, plugin_dir, data_dir, now=None, check_task=True):
                                 for row in pending]
                     for entry in evidence:
                         entry["category"], entry["advice"] = diagnosis(entry["reason"], unknown)
+                        if not unknown and entry["kind"] == "memory" and later_evidence(con, entry["id"]):
+                            entry["category"] = "有重复原话"
+                            entry["advice"] = "同一私聊中后来又出现相同原话。请在记忆总览核对原意，尚未自动确认或延长期限。"
                     alerts.append({
                         "state": "unknown" if unknown else "waiting",
                         "title": f"记忆任务有 {group['n']} 项" + ("结果未知" if unknown else "已暂存"),

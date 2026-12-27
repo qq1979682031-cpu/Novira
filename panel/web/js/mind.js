@@ -223,12 +223,15 @@
     if(r.fallback)actions.append(item('工具流程','异常后已尝试文字回复'));
     actions.append(item('发送记录',describe([...(r.sent?[r.sent+' 条文字']:[]),...(r.receipts||[])],label(r.status))));
     if(r.schema)actions.append(item('工具说明','约 '+Math.round(r.schema*.59)+' tokens'));
-    for(const [k,v] of [['理解',r.judge_tokens],['规划',r.plan_tokens],['正文',r.tokens]])if(v)actions.append(item(k+'回执','输入 '+v.prompt_tokens+' · 输出 '+v.completion_tokens));
+    for(const [k,v] of [['理解',r.judge_tokens],['规划',r.plan_tokens],['记忆筛选',r.rerank_tokens],['正文',r.tokens]])if(v)actions.append(item(k+'回执','输入 '+v.prompt_tokens+' · 输出 '+v.completion_tokens));
     if(Number.isInteger(r.history_used))material.append(item('近期对话',r.history_used+' / '+r.history_total+' 条'+(r.compact?' · 独立闲聊':' · 常规范围')));
-    const receipts=[r.judge_tokens,r.plan_tokens,r.tokens].filter(x=>Number.isFinite(x?.total_tokens));
+    if(Number.isFinite(r.recall_ms))material.append(item('检索耗时',r.recall_ms+' 毫秒'+(r.recall_partial?' · 部分来源异常':'')));
+    const selection={cached:'复用近期筛选结果',picked:'已选出相关记忆',empty:'没有相关记忆',fallback:'筛选异常，沿用已核准候选'};
+    if(selection[r.rerank])material.append(item('记忆筛选',selection[r.rerank]));
+    const receipts=[r.judge_tokens,r.plan_tokens,r.rerank_tokens,r.tokens].filter(x=>Number.isFinite(x?.total_tokens));
     if(receipts.length)actions.append(item('已知用量合计',receipts.reduce((n,x)=>n+x.total_tokens,0)+' tokens'+(r.partial_usage?' · 部分回执缺失':'')));
     else if(r.partial_usage)actions.append(item('已知用量合计','暂无服务商回执'));
-    const timings=[['理解',r.judge_ms],['规划',r.plan_ms],['正文',r.reply_ms]].filter(([,ms])=>Number.isFinite(ms));
+    const timings=[['理解',r.judge_ms],['规划',r.plan_ms],['记忆筛选',r.rerank_ms],['正文',r.reply_ms]].filter(([,ms])=>Number.isFinite(ms));
     if(timings.length)actions.append(item('模型等待',timings.map(([k,v])=>k+' '+(v/1000).toFixed(1)+' 秒').join(' · ')));
     if(Number.isFinite(r.elapsed_ms))actions.append(item('本轮耗时',(r.elapsed_ms/1000).toFixed(1)+' 秒 · 从理解开始到记录结果'));
     if(r.reply_requests>1)actions.append(item('正文请求',r.reply_requests+' 次 · 已汇总返回的用量'));

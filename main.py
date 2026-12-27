@@ -2458,77 +2458,7 @@ class XiaopMemory(Star):
                 understanding_state["voice_decision"] = voice_choice.resolve(voice_context, data, text)
                 understanding_state["voice_requested"] = voice_choice.requested_now(data, text)
             meaning = str(data.get("understanding") or "").strip()[:200]
-            if (
-                isinstance(understanding_state, dict)
-                and understanding_state.get("owner_private") is True
-                and (
-                    data.get("expression_context") in ("casual", "praise", "support", "other")
-                    or isinstance(data.get("expression_reference"), str)
-                    and data["expression_reference"] in REFERENCES
-                )
-            ):
-                understanding_state["expression"] = {
-                    "answered": data.get("answered") is True,
-                    "exchange": data.get("exchange") if data.get("exchange") in (
-                        "settled", "sharing", "open", "repair", "task"
-                    ) else "",
-                    "context": data["expression_context"]
-                    if data.get("expression_context") in ("casual", "praise", "support", "other")
-                    else "other",
-                    "text_sha": digest,
-                    "feelings_asked": data.get("feelings_asked") is True
-                    and isinstance(data.get("feelings_question"), str)
-                    and bool(data["feelings_question"].strip())
-                    and data["feelings_question"].strip() in str(text or ""),
-                    "reference": data.get("expression_reference", "")
-                    if isinstance(data.get("expression_reference"), str)
-                    and data["expression_reference"] in REFERENCES
-                    else "",
-                }
-            query = data.get("recall_query")
-            material_focus = data.get("material_focus")
-            material_kinds = (
-                "memory",
-                "self",
-                "daynote",
-                "profile",
-                "commitment",
-                "affect",
-            )
-            if (
-                isinstance(understanding_state, dict)
-                and understanding_state.get("owner_private") is True
-                and isinstance(query, str)
-                and len(query.strip()) <= 160
-            ):
-                understanding_state["retrieval"] = {
-                    "query": query.strip(),
-                    "activity_period": data.get("activity_period") if data.get("activity_period") in ("today","yesterday") else "recent",
-                    "activity_topic": data["activity_topic"].strip()[:40] if isinstance(data.get("activity_topic"),str) else "",
-                    "group_origin": data.get("recall_origin") == "group",
-                    "text_sha": digest,
-                    "focus_complete": isinstance(material_focus, list)
-                    and all(
-                        isinstance(item, str) and item in material_kinds
-                        for item in material_focus
-                    ),
-                    "focus": [
-                        item
-                        for item in data.get("material_focus", [])
-                        if isinstance(item, str)
-                        and item
-                        in (
-                            "memory",
-                            "self",
-                            "daynote",
-                            "profile",
-                            "commitment",
-                            "affect",
-                        )
-                    ]
-                    if isinstance(data.get("material_focus"), list)
-                    else [],
-                }
+            turn_basis.bind_material(understanding_state, data, text, digest, REFERENCES)
             closing = data.get("closing")
             if (
                 closing_instruction

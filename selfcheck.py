@@ -685,16 +685,18 @@ def check_compat() -> dict:
     }
 
 
-def check_config_mirror():
-    """面板常驻，按本次自检所在目录加载检查器，避免更新后沿用旧扫描规则。"""
-    spec = importlib.util.spec_from_file_location(
-        "xiaop_selfcheck_schema", HERE / "selfcheck_schema.py"
-    )
+def _local_checker(stem):
+    """Read the installed checker on each run, even after a plugin-only reload."""
+    spec = importlib.util.spec_from_file_location("xiaop_" + stem, HERE / (stem + ".py"))
     if spec is None or spec.loader is None:
-        raise ImportError("selfcheck_schema.py")
+        raise ImportError(stem)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.check_config_mirror()
+    return module
+
+
+def check_config_mirror():
+    return _local_checker("selfcheck_schema").check_config_mirror()
 
 
 def check_understanding():
@@ -762,7 +764,7 @@ def check_understanding():
 
 def check_memory_queue():
     from contextlib import closing
-    from queue_health import ACTIVE, QUEUE_STATE
+    queue = _local_checker("queue_health")
     name = "记忆任务核对"
     with closing(sqlite3.connect(Path(DB).resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
         tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -770,13 +772,14 @@ def check_memory_queue():
             return health.item(name, "wait", "尚无记忆任务记录")
         if "source_tasks" not in tables:
             return health.item(name, "wait", "来源记录尚不可用，暂不能核实任务状态")
-        counts = dict(con.execute(f"SELECT {QUEUE_STATE}, COUNT(*) FROM memory_retry_jobs j "
-                                  f"WHERE {ACTIVE} GROUP BY {QUEUE_STATE}"))
+        states = queue.queue_state(con)
+        counts = dict(con.execute(f"SELECT {states}, COUNT(*) FROM memory_retry_jobs j "
+                                  f"WHERE {queue.ACTIVE} GROUP BY 1"))
     unknown, deferred = counts.get("unknown_request", 0), counts.get("deferred", 0)
     if unknown or deferred:
-        return health.item(name, "wait", f"{deferred} 项暂存，{unknown} 项请求结果待核对",
+        return health.item(name, "wait", f"{deferred} 项暂存，{unknown} 项请求结果待核对" + queue.historical_note(counts),
                            "到概览 → 运行状态展开处理建议。结果未知时先核对用量，避免重复提交。")
-    return health.item(name, "ok", "没有发现搁置或结果未知的记忆请求")
+    return health.item(name, "ok", "没有发现搁置或结果未知的记忆请求" + queue.historical_note(counts))
 
 
 CHECKS = (

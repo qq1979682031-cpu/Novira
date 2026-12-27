@@ -126,11 +126,57 @@ def capture(db, now, *, owner_private=False, energy_text="", sleep_enabled=True,
     return state
 
 
-GUIDE = (
-    '必填前四项：{"anchor":"逐字抄最新原话核心片段","relation":"new","prior":"","needs_plan":false}。'
-    "relation选new(独立、无前文或查旧事，prior空)、follow(承接含省略追问、取消前议，prior逐字引可见前文)、correct(纠正)。"
-    "仅比较方案、多约束或分步计算填needs_plan=true。"
-)
+CONTEXT_LABELS = {"casual":"闲聊", "praise":"夸你", "support":"倾诉", "other":"问事求助优先"}
+LESSON_LABELS = {"reconnect":"重逢", "affection":"亲近玩笑", "listen":"倾诉",
+                 "answer":"求助纠错", "stance":"立场", "feelings":"问内心"}
+MATERIAL = ("memory", "self", "daynote", "profile", "commitment", "affect")
+
+
+def _label(value, labels):
+    # Some providers echo the entire bilingual enum. Never accept a partial prefix.
+    if isinstance(value, str):
+        for key, label in labels.items():
+            if value in (key, key+label, f"{key}({label})"):
+                return key
+    return ""
+
+
+def bind_material(state, data, text, digest, references):
+    """Read-only routing fields. No permission to run tools or change preferences."""
+    if not isinstance(state, dict) or state.get("owner_private") is not True:
+        return
+    context = _label(data.get("expression_context"), CONTEXT_LABELS)
+    reference = _label(data.get("expression_reference"), LESSON_LABELS)
+    if context or reference in references:
+        exchange = data.get("exchange")
+        question = data.get("feelings_question")
+        state["expression"] = {
+            "answered": data.get("answered") is True,
+            "exchange": exchange if exchange in ("settled", "sharing", "open", "repair", "task") else "",
+            "context": context or "other", "text_sha": digest,
+            "feelings_asked": data.get("feelings_asked") is True and isinstance(question, str)
+                and bool(question.strip()) and question.strip() in str(text or ""),
+            "reference": reference if reference in references else "",
+        }
+    query, focus = data.get("recall_query"), data.get("material_focus")
+    if isinstance(query, str) and len(query.strip()) <= 160:
+        kinds = [k for k in focus if isinstance(k, str) and k in MATERIAL] if isinstance(focus, list) else []
+        topic, period = data.get("activity_topic"), data.get("activity_period")
+        state["retrieval"] = {
+            "query": query.strip(), "text_sha": digest, "group_origin": data.get("recall_origin") == "group",
+            "activity_topic": topic.strip()[:40] if isinstance(topic, str) else "",
+            "activity_period": period if period in ("today","yesterday") else "recent",
+            "focus_complete": isinstance(focus, list) and len(kinds) == len(focus), "focus": kinds,
+        }
+
+
+def guide(state):
+    if state is None:
+        return ""
+    reference = ("短答前一问、谢绝或撤销提议、省略追问用follow，prior抄对应前文；纠正correct；换题或独立查旧事才用new。"
+                 if state.get("_recent") or state.get("last_action") else "无前文，relation=new，prior留空。")
+    return ('必填{"anchor":"照抄本句连续原文","relation":"new","prior":"","needs_plan":false,"understanding":"本句意图"}。'
+            + reference + "仅比较方案、多约束或分步计算填needs_plan=true。")
 
 
 def ground(data, text, recent, last_action=''):
