@@ -74,7 +74,20 @@ async function exercise(browser,embedded){
       assert.doesNotMatch(await f.locator('#mi-content').innerText(),/正在读取记录/);
     }
     if(i===0){
-      await f.locator('#mi-motion').click();
+      const motion=f.locator('#mi-motion');
+      if(embedded){
+        // A fresh sandbox frame can paint before the host routes pointer events to it.
+        // Establish real pointer delivery first, then test a single click.
+        for(let attempt=0;attempt<5;attempt++){
+          await page.mouse.move(0,0);
+          await motion.hover();
+          if(await motion.evaluate(el=>el.matches(':hover')))break;
+          await f.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>done())));
+        }
+        assert(await motion.evaluate(el=>el.matches(':hover')), 'sandbox did not receive pointer');
+      }
+      assert.equal(await motion.getAttribute('aria-pressed'),'false');
+      await motion.click();
       assert.equal(await f.locator('#mi-motion').getAttribute('aria-pressed'),'true');
       const before=requests;
       await Promise.all([

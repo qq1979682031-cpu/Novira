@@ -760,6 +760,8 @@ class MemoryStore:
             or row["protected"] == 1
             or str(row["category"] or "") in ("约定", "底线", "关系", "身份")
         )
+        if self._short_expired(row):
+            return False
         if _pinned_core:
             # 约定 / 底线 / 身份这类长期有效的记忆：只要没被删，就一直能想起来。
             # 后面的"遗忘曲线、评估状态"只用来管普通记忆。
@@ -777,7 +779,19 @@ class MemoryStore:
         return self._active_eligible(row, strength)
 
     @staticmethod
+    def _short_expired(row):
+        if row["retention"] != "short":
+            return False
+        try:
+            expiry = datetime.fromisoformat(row["expires_at"])
+            return expiry <= datetime.now(expiry.tzinfo)
+        except (IndexError, KeyError, ValueError, TypeError):
+            return True
+
+    @staticmethod
     def _active_eligible(row, strength, *, floor=None, minimum=None):
+        if MemoryStore._short_expired(row):
+            return False
         # 遗忘曲线：淡到硬下限才算想不起来。到期日不再是闸门，
         # 一条记忆能不能被带出来看它现在还清不清楚。
         if strength and float(strength["half_life"] or 0) > 0:
@@ -798,8 +812,10 @@ class MemoryStore:
     def overview_rows(self, con):
         """Read the dashboard's active pool in one pass, retaining special recovery checks."""
         floor, minimum = forgetting.hard_floor(), forgetting.min_half_life()
+        cols = {x[1] for x in con.execute("PRAGMA table_info(memory_eval)")}
+        expiry = "e.expires_at" if "expires_at" in cols else "NULL"
         rows = con.execute(
-            "SELECT m.id, m.protected, m.mem_level, e.state, e.retention, e.always_inject, "
+            f"SELECT m.id, m.protected, m.mem_level, e.state, e.retention, e.always_inject, {expiry} AS expires_at, "
             "COALESCE(s.confirmed_count, 0) AS repeat_count, f.half_life, f.last_recall_at "
             "FROM memories m LEFT JOIN memory_eval e ON e.memory_id=m.id "
             "LEFT JOIN memory_strength f ON f.memory_id=m.id "
@@ -1131,7 +1147,7 @@ class MemoryStore:
     FLOOR_CATEGORIES = ("约定", "底线", "关系", "身份", "自我", "习惯")
     FLOOR_WINDOW_DAYS = 180
 
-    def absorb_repeat(self, memory_id, text, source="repeat"):
+    def absorb_repeat(self, memory_id, text, source="repeat", visibility=None):
         """把又一次表达挂到已有记忆上，而不是新增一条。
 
         Args:
@@ -1151,6 +1167,12 @@ class MemoryStore:
             if not row:
                 return None
             now = datetime.now()
+            if visibility:
+                try:
+                    from .memory_safety import tighten
+                except ImportError:
+                    from memory_safety import tighten
+                tighten(con, memory_id, visibility)
             con.execute(
                 "UPDATE memories SET last_hit_at=?, hit_count=COALESCE(hit_count,0)+1 WHERE id=?",
                 (now.strftime("%Y-%m-%d %H:%M"), memory_id),
@@ -1245,7 +1267,7 @@ class MemoryStore:
         if valid_until:
             try:
                 deadline = datetime.fromisoformat(str(valid_until))
-                if deadline <= datetime.now() + timedelta(days=7):
+                if ev["retention"] == "short" or deadline <= datetime.now(deadline.tzinfo) + timedelta(days=7):
                     return ev, False
             except (ValueError, TypeError):
                 pass
@@ -1286,7 +1308,13 @@ class MemoryStore:
         try:
             # 批量导入的旧记忆用字面去重就够了，不能每条都问一次模型
             _bulk_import = str(source or "").startswith("import:")
-            if status == "active" and not protected and not _bulk_import:
+            raw = eval_result or {}
+            # Automatic intake already reconciles exact duplicates and bound repeats.
+            # Never bypass review, revision or expiry by fuzzy-merging before validation.
+            if status == "active" and not protected and not _bulk_import and not (
+                intake_payload is not None or revision_context or raw.get("state") == "review"
+                or raw.get("retention") == "short" or raw.get("visibility") in ("secret", "private")
+            ):
                 _dup = self._dedupe_before_insert(text, category)
                 _DEDUPE_LOG = "checked dup=%s for %s" % (_dup, str(text)[:20])
                 if _dup:
@@ -1320,6 +1348,8 @@ class MemoryStore:
                         "dir_mode": raw.get("dir_mode"),
                     }
                 )
+                if intake_payload is not None or source in ("auto", "auto_repair"):
+                    ev.update(state="review", always_inject=False, reason="评估字段不完整，暂不用于回复")
         if ev is None:
             ev = _default_eval(category, source, text)
             ev.update(
@@ -1331,19 +1361,20 @@ class MemoryStore:
             ev["always_inject"] = 0
             if not revision_context or not self.eval_enabled:
                 ev["state"] = "review"
-                ev["reason"] = "明确改口缺少本轮原话与旧事实快照，不自动覆盖"
+                ev["reason"] = ev.get("reason") or "明确改口缺少本轮原话与旧事实快照，不自动覆盖"
         # 同一件事又被说了一次：不新建条目，让原来那条更牢。
         # 抽取那边早就判了 repeat，但这里以前没接，所以每次重复表达
         # 都变成一条新记忆，说九次就堆九条。现在改成挂回原条目。
         if (
             ev
             and ev.get("relation_type") == "repeat"
+            and ev.get("relation_id") in ev.get("candidate_ids", [])
             and ev.get("relation_id")
             and ev.get("state") == "active"
         ):
             try:
                 adopted = self.absorb_repeat(
-                    int(ev["relation_id"]), text, source=source
+                    int(ev["relation_id"]), text, source=source, visibility=(eval_result or {}).get("visibility")
                 )
             except Exception:
                 adopted = None
@@ -3461,6 +3492,32 @@ class MemoryStore:
             if connection is None:
                 con.close()
 
+    def recommendation_contested(self, mid):
+        """Do not promote an older recommendation during an unresolved correction."""
+        con = self._conn()
+        try:
+            rows = con.execute(
+                "SELECT c.details FROM memory_eval e JOIN memories m ON m.id=e.memory_id "
+                "JOIN memory_evidence_check c ON c.memory_id=m.id "
+                "WHERE e.relation_id=? AND e.relation_type='revision' AND e.state='review' "
+                "AND m.status='active' AND (e.expires_at IS NULL OR julianday(e.expires_at)>julianday(?))",
+                (mid, datetime.now().astimezone().isoformat()),
+            ).fetchall()
+            if not rows:
+                return False
+            current = self.revision_snapshot(mid, con)
+            if not current:
+                return False
+            for row in rows:
+                detail = json.loads(row[0] or "{}")
+                if (detail.get("contested_recommendation") == current["fingerprint"]
+                        and detail.get("binding") == "server_original_message_v1"
+                        and detail.get("quote_match") and not detail.get("issues")):
+                    return True
+            return False
+        finally:
+            con.close()
+
     def context_for_extract(self, turns, limit=8):
         """Offer bounded relevant old facts and server-owned revision snapshots.
 
@@ -3596,6 +3653,8 @@ class MemoryStore:
                 now,
             ),
         )
+        from .memory_safety import tighten
+        tighten(con, new_id, memory.get("visibility"))
         con.execute("UPDATE memories SET status='superseded' WHERE id=?", (old_id,))
         con.execute(
             "UPDATE memory_eval SET state='archived',always_inject=0 WHERE memory_id=?",

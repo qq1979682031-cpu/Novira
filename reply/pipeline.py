@@ -525,13 +525,21 @@ def _split_for_group(store, hits):
         con = store._conn()
         marks = ",".join("?" * len(ids))
         rows = con.execute(
-            f"SELECT id, visibility FROM memories WHERE id IN ({marks})", ids
+            f"SELECT m.id,m.text,m.visibility,m.source,c.details FROM memories m "
+            f"LEFT JOIN memory_evidence_check c ON c.memory_id=m.id WHERE m.id IN ({marks})", ids
         ).fetchall()
         con.close()
     except Exception:
         return [], 0, 0
-    visible = {int(row["id"]): str(row["visibility"] or "") for row in rows}
-    public = [(mid, text) for mid, text in hits if visible.get(int(mid)) == "public"]
+    public_verified = plugin_module("memory_safety").public_verified
+    visible, originals = {}, {}
+    for row in rows:
+        originals[int(row["id"])] = row["text"]
+        level = row["visibility"]
+        if level == "public" and not public_verified(row["source"], row["text"], row["details"]):
+            level = "private"
+        visible[int(row["id"])] = level
+    public = [(mid, text) for mid, text in hits if visible.get(int(mid)) == "public" and originals[int(mid)] == text]
     private = sum(1 for mid, _ in hits if visible.get(int(mid)) == "private")
     secret = sum(1 for mid, _ in hits if visible.get(int(mid)) == "secret")
     return public, private, secret

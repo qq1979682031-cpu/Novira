@@ -216,7 +216,14 @@ def score(
 
     unanswered = int(state.get("unanswered") or 0)
     if unanswered >= _cfg_int(cfg, "unanswered_limit", 2):
-        return _result(False, "连着两条没被回，先退避", 0.0, signals, breakdown)
+        return _result(False, f"连续{unanswered}条没被回，先退避", 0.0, signals, breakdown)
+    # Quiet conversations need progressively more room, even at high affinity.
+    # Keep explicit reminders and configured hard limits independent.
+    if kind == "private" and unanswered and not promise_warm and state.get("last_at"):
+        gap = min(48, 6 * (2 ** min(unanswered - 1, 3)))
+        elapsed = now - float(state["last_at"])
+        if 0 <= elapsed < gap * 3600:
+            return _result(False, f"没回{-20 * unanswered:+d}，距上次主动不足{gap}小时", 0.0, signals, breakdown)
 
     # ---- 打分
     total = 0.0

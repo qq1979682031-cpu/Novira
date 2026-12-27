@@ -249,8 +249,8 @@ class QzoneDaily:
             # 没有评估记录的（老数据）也要按「未核实」处理，不能默认放行。
             rows = con.execute(
                 "SELECT m.id, m.text, m.category, m.importance, m.created_at, "
-                "e.state AS eval_state, e.expires_at AS expires_at, m.visibility AS visibility "
-                "FROM memories m "
+                "e.state AS eval_state, e.expires_at AS expires_at, m.visibility AS visibility, m.source, c.details "
+                "FROM memories m LEFT JOIN memory_evidence_check c ON c.memory_id=m.id "
                 "LEFT JOIN memory_eval e ON e.memory_id = m.id "
                 f"WHERE m.status='active' AND m.category IN ({marks}) "
                 "AND m.created_at >= ? AND length(m.text) BETWEEN 12 AND 200 "
@@ -262,7 +262,13 @@ class QzoneDaily:
                     str(time.strftime("%Y-%m-%d %H:%M", time.localtime(cutoff))),
                 ),
             ).fetchall()
+            try:
+                from ..memory_safety import public_verified
+            except ImportError:
+                from memory_safety import public_verified
             for row in rows:
+                if not public_verified(row["source"], row["text"], row["details"]):
+                    continue
                 # 到期判断走真实时间戳：带时区偏移的 ISO 不能按字符串比
                 if not _not_expired(row["expires_at"], now):
                     continue

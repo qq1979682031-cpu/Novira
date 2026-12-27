@@ -647,8 +647,8 @@ class Modules(unittest.IsolatedAsyncioTestCase):
                 grant=auto.gate.admit(ident,"extract",50,50)
                 budget.mark_sent(grant["request_key"])
                 budget.settle(grant["request_key"],usage)
-                for _ in range(2):
-                    auto.finish_batch(key,rows,"extract_truncated","partial",usage)
+                for partial in ("", "partial"):
+                    auto.finish_batch(key,rows,"extract_truncated",partial,usage)
             finish(turns,1)
             first=auto.next_extract_turns()
             self.assertIsInstance(first,jobs.RecoveryTurns)
@@ -1007,6 +1007,162 @@ class Modules(unittest.IsolatedAsyncioTestCase):
             app.experiences.select.assert_not_called()
 
 
+class MemoryContinuity(unittest.TestCase):
+    def setUp(self):
+        from test_novira import memory_store, category_guard, memory_automation, extractor
+        self.enterContext(patch.object(category_guard, "_enabled", return_value=False))
+        self.enterContext(patch.object(memory_store, "_meaning_same", return_value=False))
+        self.ex = extractor
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.db = memory_store.MemoryStore(str(Path(folder)/"synthetic.db"))
+        self.db.semantic_search = lambda *a, **kw: []
+        self.jobs = memory_automation.MemoryAutomation(self.db, enabled=True, daily_limit=0)
+        self.seq = 0
+
+    def save(self, line, text=None, visibility="public", old=None, domain="preference",
+             anchor="最爱", offers=None, **kwargs):
+        from datetime import datetime
+        self.seq += 2
+        stamp = datetime.now().astimezone().isoformat()
+        turns = [dict(user=line, assistant="我在阳台看过木星。", user_msg_id=str(self.seq),
+                      assistant_msg_id=str(self.seq+1), user_sender_id="12", assistant_sender_id="34",
+                      assistant_delivery_verified=True, occurred_at=stamp, captured_at=stamp,
+                      sender_id="12", group_id="", session_kind="private", platform="qq",
+                      session_id="12", message_id=str(self.seq))]
+        item = dict(visibility=visibility, decision="keep", text=text or line, category="喜好",
+                    importance=0.7, confidence=0.96, source_type="explicit", claim_owner="user",
+                    evidence_role="user", evidence_refs=[dict(turn=0, role="user")],
+                    retention="slow", window_days=365, always_inject=False, direction={},
+                    relation_type="none", reason="本人原话")
+        if old:
+            item.update(relation_id="#"+str(old), relation_type="revision",
+                        fact_revision=dict(kind="replace_current", domain=domain, turn=0,
+                            change_quote=line, topic_anchor=anchor, scope="同一个人的长期偏好",
+                            scope_relation="same", coverage="whole", effective="current"))
+        item.update(kwargs)
+        cards, error = self.ex.parse_cards_ex(json.dumps([item], ensure_ascii=False))
+        self.assertFalse(error)
+        card = self.ex.verify_evidence(cards, turns)[0]
+        if old:
+            card["_provided_snapshots"] = {str(old): self.db.revision_snapshot(old)} if offers is None else offers
+            card["eval"]["candidate_ids"] = [old]
+        return self.jobs.process_card(card, turns, main._pending_payload(card, turns))["memory_id"]
+
+    def test_public_requires_positive_evidence_and_no_widening_on_repeat(self):
+        from contextlib import closing
+        title = "我一直喜欢游泳。"
+        mid = self.save(title)
+        self.assertTrue(pipeline._split_for_group(self.db, [(mid, title)])[0])
+        self.assertFalse(pipeline._split_for_group(self.db, [(mid, "替换文本")])[0])
+        self.assertEqual(self.save(title, visibility="secret"), mid)
+        self.assertEqual(self.save(title), mid)
+        self.assertEqual(self.db.get(mid)["visibility"], "secret")
+        for vis in ("private", "secret", None):
+            other = self.save(f"我喜欢拼图 {self.seq}", visibility=vis)
+            self.assertNotEqual(self.db.get(other)["visibility"], "public")
+        hidden = self.save("我爱做陶艺，请保密。", text="他爱做陶艺。")
+        self.assertEqual(self.db.get(hidden)["visibility"], "secret")
+        legacy = self.save("我最爱登山。")
+        with closing(self.db._conn()) as con, con:
+            con.execute("UPDATE memory_evidence_check SET details='{}' WHERE memory_id=?", (legacy,))
+        self.assertFalse(pipeline._split_for_group(self.db, [(legacy, "我最爱登山。")])[0])
+
+    def test_changed_favorite_preserves_history_and_temporary_exception(self):
+        first = self.save("我最爱喝拿铁，以后可以推荐给你。", "他最爱喝拿铁，愿意把好喝的推荐给朋友。")
+        self.assertEqual(self.db.get(first)["text"], "他最爱喝拿铁。")
+        second = self.save("现在最爱红茶，以后不喝咖啡。", old=first, anchor="咖啡")
+        last = self.save("我现在最爱乌龙茶了。", old=second)
+        self.assertEqual([self.db.get(m)["status"] for m in (first, second, last)],
+                         ["superseded", "superseded", "active"])
+        for line, opts in [("我今天临时最爱牛奶。", {}), ("现在最爱果汁。", dict(offers={})),
+                           ("现在最爱青茶。", dict(offers={str(last): dict(self.db.revision_snapshot(last), fingerprint="stale")}))]:
+            blocked = self.save(line, old=last, **opts)
+            self.assertFalse(self.db.injectable(blocked))
+            self.assertTrue(self.db.injectable(last))
+
+    def test_combined_offer_keeps_preference_atomic(self):
+        first = self.save("我一直最爱喝拿铁，以后有好的可以推荐给你。",
+                          "他明确说自己一直最爱喝拿铁，觉得最合口味，并愿意以后给朋友推荐好喝的。")
+        self.assertEqual(self.db.get(first)["text"], "他明确说自己一直最爱喝拿铁，觉得最合口味。")
+        current = self.save("之前说错了，以后不喝咖啡了，最爱红茶。", old=first, anchor="咖啡")
+        self.assertFalse(self.db.injectable(first))
+        self.assertTrue(self.db.injectable(current))
+
+    def test_recommendation_replacement_requires_direction_and_timing(self):
+        from test_novira.fact_revision import _recommendation_change
+        offer = dict(evidence_check=dict(matches=[dict(role="user", quote="有好的传记可以推荐给我。")]))
+        old = "他希望推荐传记。"
+        new = "他希望推荐科幻小说，传记就不用了。"
+        msg = "有好的科幻小说可以推荐给我，传记就不用了。"
+        self.assertEqual(_recommendation_change(msg, old, new, offer), "传记")
+        for prefix in ("下个月", "如果", "下次", "等我有空", "今天"):
+            self.assertFalse(_recommendation_change(prefix+msg, old, new, offer))
+        self.assertFalse(_recommendation_change(msg, old, new, {}))
+        self.assertFalse(_recommendation_change(msg.replace("给我", "给你"), old, new, offer))
+
+    def test_contact_release_needs_unconditional_owner_permission(self):
+        old = self.save("以后别主动联系我了。", category="相处", visibility="private")
+        for text in ("如果我把勿扰关了，你可以偶尔找我。", "现在可以主动联系我吗？",
+                     "我把勿扰关了，你有空可以偶尔找我。"):
+            mid = self.save(text, "他之前说别联系，现在勿扰已关，可以偶尔找他。",
+                            old=old, category="相处", domain="interaction_boundary", anchor="联系")
+            self.assertEqual(self.db.injectable(mid), text.startswith("我把"))
+            self.assertNotEqual(self.db.injectable(old), self.db.injectable(mid))
+        self.assertEqual(self.db.get(mid)["visibility"], "private")
+
+    def test_current_recommendation_excludes_declined_choice(self):
+        old = self.save("有好的传记可以推荐给我。", "他希望推荐传记。", category="相处")
+        line = "有好的科幻小说可以推荐给我，传记就不用了。"
+        new = self.save(line, "他希望推荐科幻小说，传记不用推荐了。", old=old, category="相处",
+                        fact_revision=dict(kind="replace_current", domain="interaction_boundary", turn=0,
+                            change_quote=line, topic_anchor="推荐", scope="推荐书目",
+                            scope_relation="same", coverage="whole", effective="future"))
+        self.assertTrue(self.db.injectable(new))
+        self.assertFalse(self.db.injectable(old))
+
+    def test_contested_recommendation_not_in_reply_or_profile(self):
+        from test_novira.reply.recall_selection import admit
+        from contextlib import closing
+        old = self.save("有好喝的拿铁可以推荐给你。", "双方约好互相推荐拿铁。", category="约定")
+        pending = self.save("有好的红茶可以推荐给我，咖啡就不用了。", "他希望推荐红茶，不再推荐咖啡。",
+                            category="相处", old=old, domain="interaction_boundary", anchor="咖啡")
+        self.assertFalse(self.db.injectable(pending))
+        self.assertTrue(self.db.injectable(old))
+        self.assertTrue(self.db.recommendation_contested(old))
+        hits, reasons = admit(self.db, [dict(id=old, kind=kind, text=self.db.get(old)["text"])
+                                     for kind in ("memory","person")], "饮品", "喝什么", "12", "12", "private")
+        self.assertFalse(hits)
+        self.assertEqual([x["reason"] for x in reasons], ["recommendation_pending_review"]*2)
+        with closing(self.db._conn()) as con, con:
+            con.execute("UPDATE memory_eval SET state='archived' WHERE memory_id=?", (pending,))
+        self.assertFalse(self.db.recommendation_contested(old))
+
+    def test_speech_is_not_a_verified_event(self):
+        for owner, roles in (("user", ["user"]), ("assistant", ["assistant"]), ("user", ["user","assistant"])):
+            mid = self.save("你平常做什么？", "我在阳台看过木星。", claim_owner=owner,
+                            evidence_refs=[dict(turn=0, role=role) for role in roles])
+            self.assertFalse(self.db.injectable(mid))
+
+    def test_invalid_or_incomplete_outputs_do_not_activate(self):
+        self.assertEqual(self.ex.parse_cards_ex("\x60\x60\x60json\n[]\n\x60\x60\x60"), ([], None))
+        for bad in ('[{"text":"abc"}', "[] trailing", "prefix []"):
+            self.assertEqual(self.ex.parse_cards_ex(bad), ([], "parse_invalid_json"))
+        invalid = self.save("你平常做什么", "他爱观星。", retention="short", valid_until=None)
+        self.assertFalse(self.db.injectable(invalid))
+
+    def test_dates_and_expiry_override_high_strength(self):
+        from test_novira.memory_safety import date_text
+        from contextlib import closing
+        self.assertEqual(date_text("昨天休息，明晚出门", "2024-03-01T09:00:00+08:00"),
+                         "2024-02-29休息，2024-03-02晚出门")
+        mid = self.save("今天临时喝果汁。", retention="short", valid_until="2099-01-01T00:00:00+08:00")
+        self.assertNotIn("今天", self.db.get(mid)["text"])
+        self.assertNotIn("2099", self.db.eval_of(mid)["expires_at"])
+        with closing(self.db._conn()) as con, con:
+            con.execute("UPDATE memory_eval SET expires_at='2001-01-01T00:00:00+08:00' WHERE memory_id=?", (mid,))
+        self.assertFalse(self.db.injectable(mid))
+
+
 class ContactCounters(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         from proactive import config, state, engine
@@ -1039,6 +1195,15 @@ class ContactCounters(unittest.IsolatedAsyncioTestCase):
             s.sessions[sid] = dict(last_at=self.now-9000, unanswered=count,
                                    muted_until=0, next_ok_at=self.now-3000)
         s.save()
+
+    async def test_no_second_unanswered_contact_within_six_hours(self):
+        self.write(0)
+        generator = AsyncMock(return_value="问候")
+        await self.engine.tick(self.cfg, generator, self.send, self.now)
+        self.send.assert_awaited_once()
+        await self.engine.tick(self.cfg, generator, self.send, self.now+10800)
+        self.send.assert_awaited_once()
+        self.assertEqual(self.state.acknowledge_reply("12", self.now+10801), 1)
 
     def test_migration_requires_newer_same_session_user(self):
         s = self.state.live_state()

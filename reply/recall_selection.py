@@ -68,6 +68,9 @@ def admit(store, candidates, query, user_text, session_id, owner_id, kind):
                 reason = "source_changed"
             elif kind != "private" and row.get("visibility") != "public":
                 reason = "private"
+            elif ("推荐" in str(row.get("text") or "") and hasattr(store, "recommendation_contested")
+                  and store.recommendation_contested(mid)):
+                reason = "recommendation_pending_review"
             elif hasattr(store, "recall_eligible") and not store.recall_eligible(row, query):
                 reason = "scope"
             else:
@@ -75,6 +78,11 @@ def admit(store, candidates, query, user_text, session_id, owner_id, kind):
                                        session_kind="private" if kind == "private" else "group")
                 if ok:
                     if direction_ok(store, row, direction):
+                        try:
+                            from ..memory_safety import date_text
+                        except ImportError:
+                            from memory_safety import date_text
+                        item = dict(item, text=date_text(item["text"], row.get("created_at")))
                         accepted.append(item)
                         continue
                     reason = "direction_blocked"

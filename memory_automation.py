@@ -278,7 +278,7 @@ class MemoryAutomation:
         with closing(self.store._conn()) as c, c:
             c.execute("BEGIN IMMEDIATE")
             if (error == "extract_truncated" and self.enabled and self.budget is not None
-                    and self.daily_limit and raw and usage and self.gate is not None):
+                    and self.daily_limit and usage and self.gate is not None):
                 children = split_once(c, key, turns, now)
                 if children:
                     outcome["split_children"] = children
@@ -869,6 +869,7 @@ class MemoryAutomation:
         card.setdefault("eval", {})["evidence_check"] = copy.deepcopy(ev.get("evidence_check") or {})
         checked = self.store.validate_eval(ev)
         check = ev.get("evidence_check") or {}
+        from .memory_safety import restrict
         # 后台重处理强制要求服务端原消息引用，不能把旧模型自填quote_match当作凭证。
         not_retaining = card["decision"] == "discard"
         # 丢弃一次性闲聊不建立任何人物事实，故不要求模型为它编claim_owner；
@@ -1002,8 +1003,10 @@ class MemoryAutomation:
                     state = "archived"
             d = checked.get("direction") or {}
             c.execute(
-                "UPDATE memories SET text=?,category=?,tags=?,status=? WHERE id=?",
+                "UPDATE memories SET visibility=?,text=?,category=?,tags=?,status=? WHERE id=?",
                 (
+                    restrict(old["memory"]["visibility"], ev.get("visibility")) if job["kind"] == "memory"
+                    else ev.get("visibility", "private"),
                     prepared["text"],
                     prepared.get("category") or "其他",
                     dumps(prepared.get("tags") or []),
@@ -1089,6 +1092,10 @@ class MemoryAutomation:
             or not self.store.injectable(target)
         ):
             raise ValueError("repeat_target_not_injectable")
+        from .memory_safety import tighten
+        tighten(c, target, card.get("visibility"))
+        if source_mid:
+            tighten(c, target, old["memory"].get("visibility"))
         if job["kind"] == "pending":
             c.execute("DELETE FROM pending WHERE id=?", (data["pending_id"],))
         else:

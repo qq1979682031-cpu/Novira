@@ -148,6 +148,12 @@ def route_card(store, card, turns):
     visibility = card.get("scene_visibility")
     if visibility not in ("public","private","secret"):
         visibility = "private"
+    try:
+        from .memory_safety import confidential, date_text
+    except ImportError:
+        from memory_safety import confidential, date_text
+    if confidential(card, turns):
+        visibility = "secret"
     topics = card.get("topics")
     topics = topics[:100] if isinstance(topics,str) else ""
     if card["novelty"]=="fact" and not (scope=="person" and slot):
@@ -156,7 +162,7 @@ def route_card(store, card, turns):
         return result
     else:
         slot="pref:"+("person:" if scope=="person" else "")+slot.removeprefix("person:")
-    text=str(card.get("text") or "").strip()
+    text=date_text(str(card.get("text") or "").strip(), t.get("occurred_at") or t.get("captured_at"))
     if not text or len(text)>320 or not t.get("captured_at"):
         return result
     with closing(store._conn()) as db,db:
@@ -170,7 +176,10 @@ def route_card(store, card, turns):
             VALUES(?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(persona,gid,sender,slot) DO UPDATE SET
             body=excluded.body,original=excluded.original,stamp=excluded.stamp,
-            scope=excluded.scope,visibility=excluded.visibility,topics=excluded.topics
+            scope=excluded.scope,visibility=CASE
+              WHEN 'secret' IN (group_scene_notes.visibility, excluded.visibility) THEN 'secret'
+              WHEN 'private' IN (group_scene_notes.visibility, excluded.visibility) THEN 'private'
+              ELSE excluded.visibility END,topics=excluded.topics
             WHERE excluded.stamp>group_scene_notes.stamp""",
             (*key,slot,"" if card["novelty"]=="cancel" else text,
              json.dumps([(x["user_msg_id"],x["user"]) for x in sources],ensure_ascii=False),t["captured_at"],scope,visibility,topics))

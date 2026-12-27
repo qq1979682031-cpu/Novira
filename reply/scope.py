@@ -49,7 +49,7 @@ def _collect(d: dict, out: dict) -> None:
     out["session_kind"] = out["session_kind"] or _pick(d, _KEYS_KIND)
 
 
-def source_of(store, memory_id) -> dict:
+def source_of(store, memory_id, *, public_only=False) -> dict:
     """返回 {platform, session_id, owner_id, session_kind, known, error, anchors}
 
     - known=True 表示确实读到了来源信息
@@ -71,12 +71,24 @@ def source_of(store, memory_id) -> dict:
         out["error"] = type(exc).__name__
         return out
     try:
+        sql = "SELECT details FROM memory_evidence_check WHERE memory_id=?"
+        if public_only:
+            sql = ("SELECT c.details, m.source, m.text, m.visibility FROM memories m "
+                   "LEFT JOIN memory_evidence_check c ON c.memory_id=m.id WHERE m.id=?")
         row = con.execute(
-            "SELECT details FROM memory_evidence_check WHERE memory_id=?",
+            sql,
             (int(memory_id),),
         ).fetchone()
         if not row:
             return out
+        if public_only:
+            try:
+                from ..memory_safety import public_verified
+            except ImportError:
+                from memory_safety import public_verified
+            if row[3] != "public" or not public_verified(row[1], row[2], row[0]):
+                out["error"] = "not_public"
+                return out
         raw = row["details"] if not isinstance(row, (list, tuple)) else row[0]
         try:
             details = json.loads(raw) if raw else {}
@@ -145,7 +157,7 @@ def usable_in(
     - 锚点里混入其他 owner → 整条不放行（不能因为有一条匹配就扩权）
     - 锚点都属于同一 owner（你多平台/多私聊）→ 允许
     """
-    src = source_of(store, memory_id)
+    src = source_of(store, memory_id, public_only=session_kind != "private")
     if src.get("error"):
         return False, "source_error"
     if not src["known"]:

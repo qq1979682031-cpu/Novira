@@ -11,6 +11,7 @@ from datetime import datetime
 
 from .alias_index import enrich_tags
 from .write_runtime import record
+from .memory_safety import protect, tighten
 
 
 def verify_external(store, card, item):
@@ -250,6 +251,8 @@ def prepare_card(store, card, turns):
         and t.get("user_msg_id")
         for t in turns
     )
+    if not external:
+        protect(card, turns)
     if not trusted and _external_ok(card, external):
         # 外部引用资格：来源核实通过，作为有范围的第三人引用
         ev["state"] = "active"
@@ -333,6 +336,7 @@ def ingest_card(store, card, turns, payload, pending_source=None, pre_commit=Non
         and checked
         and checked["state"] == "active"
         and not ev.get("fact_revision")
+        and ev.get("retention") != "short"
     ):
         con = store._conn()
         try:
@@ -377,6 +381,7 @@ def ingest_card(store, card, turns, payload, pending_source=None, pre_commit=Non
         try:
             from datetime import datetime
 
+            tighten(con, reuse, ev.get("visibility"))
             con.execute(
                 "INSERT INTO memory_audit(memory_id,event,at,detail) VALUES(?,?,?,?)",
                 (
