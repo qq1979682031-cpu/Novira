@@ -157,6 +157,7 @@ async def attach(provider, text, state, recent):
         # A partial request may omit a hard constraint. Leave it to the full reply.
         route["plan_status"] = "long"
         return
+    started = asyncio.get_running_loop().time()
     try:
         plan = await asyncio.wait_for(build(
             provider, text, state.get("meaning"), [t for t in recent if linked and linked in str(t.get("text") or "")][-1:],
@@ -166,3 +167,5 @@ async def attach(provider, text, state, recent):
             state["plan"] = route["plan"] = plan
     except asyncio.TimeoutError:
         route["plan_status"] = "timeout"
+    finally:
+        route["plan_ms"] = round(1000 * (asyncio.get_running_loop().time() - started))

@@ -30,6 +30,19 @@ PROMPT = (
 )
 
 
+def tool_guide(off):
+    """Describe only the tool families available to this turn."""
+    if not off:
+        return PROMPT
+    from .coexistence import TOOLS
+    families = {"web":"联网", "cross_chat":"跨会话", "busy":"标忙", "voice":"未定形式",
+                "draw":"绘图", "meme":"发表情/重发", "save":"收藏查图", "persona":"经本人同意改人设"}
+    names = [key + title for key, title in families.items() if TOOLS[GROUPS[key][0]] not in off]
+    archive = "仅本人要查私聊原话/证据才填archive_request=true。" if "memory" not in off else ""
+    return archive + ("tools数组默认[]，按需选" + "、".join(names) + "。转述、假设、取消不执行。"
+                      if names else "tools填[]。")
+
+
 def local_exchange(state, text):
     """Compact only self-contained social turns grounded in the latest message."""
     state = state or {}
@@ -134,7 +147,7 @@ def begin(text, private, at, recent):
     key = scope()
     with closing(_open()) as db:
         prefs, epoch = _prefs(db, key)
-    return dict(key=key, epoch=epoch, prefs=prefs, sha=signature(text), at=at,
+    return dict(key=key, epoch=epoch, prefs=prefs, sha=signature(text), at=at, _started=time.monotonic(),
                 private=private, recent=len(recent), text=str(text)[:TEXT_LIMIT] if private and prefs["record"] else "",
                 mode="fallback", status="interrupted", available=[], calls=[], results=[])
 
@@ -321,10 +334,12 @@ def persist(state, media):
         from .reply.action_status import snapshot
     else:
         from reply.action_status import snapshot
+    if "_started" in r:
+        row["elapsed_ms"] = max(0, round((time.monotonic() - r["_started"]) * 1000))
     row["delivery_states"] = snapshot(media, r)
     row["id"] = signature([r["at"], r["sha"]])
     if r["private"]:
-        for k in ("delivery_focus", "plan_status", "plan_tokens", "plan_estimate", "unverified"):
+        for k in ("delivery_focus", "plan_status", "plan_tokens", "plan_estimate", "plan_ms", "unverified"):
             if k in r:
                 row[k] = r[k]
         if state.get("evidence"):

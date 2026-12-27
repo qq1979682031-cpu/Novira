@@ -62,7 +62,7 @@ def _congling(instance, event):
 ADAPTERS = {"astrbot_plugin_congling": _congling}
 
 
-def _tool_roles(tools, plugin):
+def _tool_roles(tools, plugin, declined=None):
     names = set()
     for item in tools:
         base = getattr(item, "_wrapped", item)
@@ -71,7 +71,11 @@ def _tool_roles(tools, plugin):
         handler = getattr(base, "handler", None)
         if not handler or getattr(handler, "__self__", None) is plugin:
             continue
-        names.add(getattr(base, "name", ""))
+        name = getattr(base, "name", "")
+        if any(name in family for role in (declined or {}).get(id(getattr(handler, "__self__", None)), ())
+               for family in TOOL_SETS.get(role, ())):
+            continue
+        names.add(name)
     return {
         key for key, choices in TOOL_SETS.items() if any(s <= names for s in choices)
     }
@@ -87,6 +91,7 @@ def snapshot(plugin, event=None, req=None):
     """Fresh snapshot. Ignore unknown, disabled, out-of-scope and already-yielding providers."""
     found = {}
     available = {}
+    declined = {}
 
     def add(role, label):
         names = found.setdefault(role, [])
@@ -99,19 +104,30 @@ def snapshot(plugin, event=None, req=None):
         LOG.debug("Could not read AstrBot plugin list", exc_info=True)
         stars = []
     allow = getattr(event, "plugins_name", None)
+    receipts = getattr(event, "novira_handoffs", None)
+    receipts = receipts if isinstance(receipts, dict) else {}
     for meta in stars:
         try:
             instance = getattr(meta, "star_cls", None)
+            name = str(getattr(meta, "name", "") or getattr(meta, "root_dir_name", ""))
+            if (not valid_policy("plugin:" + name) or getattr(meta, "reserved", False)
+                    or instance is plugin or (allow is not None and "*" not in allow and name not in allow)):
+                continue
+            status = receipts.get(name)
+            if isinstance(status, dict):
+                # A stopped peer may have already acted before it went offline.
+                held = sorted(k for k in ROLES if status.get(k) in ("done", "processing", "unknown"))
+                if held:
+                    label = str(getattr(meta, "display_name", "") or name)[:64]
+                    available[name] = {"label": label, "roles": held, "unavailable": sorted(set(ROLES)-set(held))}
+                    for k in held:
+                        add(k, label)
             if (
                 instance is None
-                or instance is plugin
                 or isinstance(instance, type)
                 or not getattr(meta, "activated", False)
                 or getattr(instance, "_stopping", False) is True
             ):
-                continue
-            name = str(getattr(meta, "name", "") or getattr(meta, "root_dir_name", ""))
-            if not valid_policy("plugin:" + name) or getattr(meta, "reserved", False):
                 continue
             if getattr(instance, "enabled", None) is False:
                 continue
@@ -119,14 +135,12 @@ def snapshot(plugin, event=None, req=None):
                 settings = instance.config
                 if isinstance(settings, dict) and settings.get("enabled") is False:
                     continue
-            if allow is not None and "*" not in allow and name not in allow:
-                continue
             label = str(getattr(meta, "display_name", "") or name)[:64]
             adapter = ADAPTERS.get(name)
             if adapter:
                 if not instance.cfg.bool("basic.enabled", True):
                     continue
-                roles = adapter(instance, event)
+                roles = set(adapter(instance, event))
                 # The adapter only knows these responsibilities.
                 unavailable = {"memory", "record", "proactive"} - roles
             else:
@@ -136,6 +150,18 @@ def snapshot(plugin, event=None, req=None):
                 declared = declared if isinstance(declared, dict) else {}
                 roles = {key for key in ROLES if declared.get(key) is True}
                 unavailable = {key for key in ROLES if declared.get(key) is False}
+            # Optional per-event receipts from a participating provider. Absence is
+            # not proof of a failed send. Never let one peer clear another's claim.
+            if isinstance(status, dict):
+                for role in ROLES:
+                    value = status.get(role)
+                    if value == "not_started":
+                        declined.setdefault(id(instance), set()).add(role)
+                        roles.discard(role)
+                        unavailable.add(role)
+                    elif value in ("processing", "done", "unknown"):
+                        roles.add(role)
+                        unavailable.discard(role)
             available[name] = {"label": label, "roles": sorted(roles), "unavailable": sorted(unavailable)}
             for role in sorted(roles):
                 add(role, label)
@@ -147,7 +173,7 @@ def snapshot(plugin, event=None, req=None):
             if req is None
             else getattr(req, "func_tool", None)
         )
-        for role in _tool_roles(getattr(toolset, "tools", ()) or (), plugin):
+        for role in _tool_roles(getattr(toolset, "tools", ()) or (), plugin, declined):
             add(role, "外部工具")
     except Exception:
         LOG.debug("Tool information unavailable", exc_info=True)

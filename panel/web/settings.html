@@ -520,8 +520,11 @@ aside #nav{margin-top:4px;padding-top:6px}
       + (shared ? '<span>'+headline+'</span>' : '')
       + '<button type="button" id="onlyPick">全部关掉再选</button>'
       + '<small>选择只在保存后生效，原有总开关、群聊范围和隐私限制仍然有效。'
-      + (shared ? '指定插件不可用时沿用星芽原设置。让位不代表已读取对方数据。' : '')
+      + (shared ? '指定插件不可用时沿用星芽原设置。若对方明确告知本轮未开始，可由星芽接手。结果未知时不重复执行。让位不代表已读取对方数据。' : '')
       + (combination.enabled===false ? '星芽总开关已关闭。' : '')
+      + (shared && local('understanding') && (!local('interaction') || !local('compose')) ? '基础理解可单独工作。心事与意愿取舍还需星芽负责相处和组织回复。' : '')
+      + (shared && local('record') && !local('memory') ? '保留自动记录，星芽不会在对话中召回这些记忆。' : '')
+      + (shared && local('memory') && !local('record') ? '可以回忆已有内容，暂停自动提取。' : '')
       + (local('group') && speaker('group')==='AstrBot' ? '群聊参与需由星芽接管群聊。' : '')
       + '</small></div>';
     $('items').innerHTML = visible.map(item => {

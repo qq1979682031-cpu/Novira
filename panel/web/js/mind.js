@@ -228,8 +228,9 @@
     const receipts=[r.judge_tokens,r.plan_tokens,r.tokens].filter(x=>Number.isFinite(x?.total_tokens));
     if(receipts.length)actions.append(item('已知用量合计',receipts.reduce((n,x)=>n+x.total_tokens,0)+' tokens'+(r.partial_usage?' · 部分回执缺失':'')));
     else if(r.partial_usage)actions.append(item('已知用量合计','暂无服务商回执'));
-    const timings=[['理解',r.judge_ms],['正文',r.reply_ms]].filter(([,ms])=>Number.isFinite(ms));
+    const timings=[['理解',r.judge_ms],['规划',r.plan_ms],['正文',r.reply_ms]].filter(([,ms])=>Number.isFinite(ms));
     if(timings.length)actions.append(item('模型等待',timings.map(([k,v])=>k+' '+(v/1000).toFixed(1)+' 秒').join(' · ')));
+    if(Number.isFinite(r.elapsed_ms))actions.append(item('本轮耗时',(r.elapsed_ms/1000).toFixed(1)+' 秒 · 从理解开始到记录结果'));
     if(r.reply_requests>1)actions.append(item('正文请求',r.reply_requests+' 次 · 已汇总返回的用量'));
     if(r.plan_estimate!=null)actions.append(item('规划估算','约 '+r.plan_estimate+' tokens · 无服务计数'));
     actions.append(el('p','mi-mini','发送接口成功不代表对方已读。估算与服务计数分开，其他辅助请求、工具往返可能另计。'),link('查看后台用量','/budget'));
@@ -340,6 +341,14 @@
         const pick=el('select','mi-select');pick.setAttribute('aria-label','选择对话');
         rows.forEach(o=>pick.add(new Option(when(o)+'　'+summary(o).slice(0,34),o.id,false,o===r)));
         pick.onchange=()=>{selectTurn(pick.value);render();};root.append(pick);
+      }
+      const timed=rows.filter(o=>o.private&&Number.isFinite(o.elapsed_ms));
+      if(timed.length){
+        const times=timed.map(o=>o.elapsed_ms).sort((a,b)=>a-b);
+        const pct=p=>(times[Math.ceil(times.length*p)-1]/1000).toFixed(1);
+        const planned=timed.filter(o=>Number.isFinite(o.plan_ms)).length;
+        const extra=timed.filter(o=>o.reply_requests>1).length;
+        root.append(el('p','mi-mini','近期有计时的 '+times.length+' 轮私聊 · 中位 '+pct(.5)+' 秒 · 90% 在 '+pct(.9)+' 秒内 · 额外规划 '+planned+' 轮 · 多次请求正文 '+extra+' 轮'));
       }
       root.append(tools(r));
     }else{

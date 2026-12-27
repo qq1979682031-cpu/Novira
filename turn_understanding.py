@@ -128,7 +128,7 @@ def capture(db, now, *, owner_private=False, energy_text="", sleep_enabled=True,
 
 GUIDE = (
     '必填前四项：{"anchor":"逐字抄最新原话核心片段","relation":"new","prior":"","needs_plan":false}。'
-    "relation选new(独立或回忆旧事)、follow(承接)、correct(纠正)。follow须用prior逐字引用可见前文，不引本句。未提供前文、仅提起旧偏好或要查旧事填new，prior留空。"
+    "relation选new(独立、无前文或查旧事，prior空)、follow(承接含省略追问、取消前议，prior逐字引可见前文)、correct(纠正)。"
     "仅比较方案、多约束或分步计算填needs_plan=true。"
 )
 

@@ -244,6 +244,17 @@ def collect(db, plugin_dir, data_dir, now=None, check_task=True):
             items.append(record("memory", "记忆提取与保存", "done" if one else "unknown", "有自动记忆落库" if one else "暂无自动入库记录", "最近保存的记忆 #" + str(one["id"]) + "；只证明这一条已保存，不代表每句都应记住。" if one else "没有记录不能推断提取成功或失败。", one.get("created_at"), "自动记忆记录", "/overview", current))
             if historical and historical[0]["n"]:
                 items[-1]["detail"] += f" 另有 {historical[0]['n']} 个已结束的失败批次，仅留历史记录，不自动重发。"
+            recovery = rows(
+                "SELECT state,COUNT(*) AS n FROM memory_retry_jobs WHERE kind='batch' AND "
+                "CASE WHEN json_valid(payload) THEN json_type(payload,'$.split_from')='text' ELSE 0 END "
+                "GROUP BY state")
+            if recovery:
+                totals = {v["state"]: v["n"] for v in recovery}
+                pending_count = sum(totals.get(k,0) for k in ("queued_extract","waiting_budget","inflight"))
+                items[-1]["detail"] += (f" 截断后拆分的小批次共 {sum(totals.values())} 个，"
+                                        f"提取完成 {totals.get('done',0)} 个，等待或处理中 {pending_count} 个，"
+                                        f"结果未知 {totals.get('unknown_request',0)} 个，暂存 {totals.get('deferred',0)} 个。"
+                                        "提取完成不代表新增记忆。")
             for group in jobs:
                 if group["state"] in {"deferred", "unknown_request"} and group["n"]:
                     unknown = group["state"] == "unknown_request"

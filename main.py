@@ -1536,7 +1536,9 @@ class XiaopMemory(Star):
         if not reply or not user:
             return
         msg_obj = getattr(event, "message_obj", None)
+        from .identity_who import persona_id
         turn = {
+            "scene_persona": persona_id(),
             "user": user,
             "assistant": reply,
             "captured_at": datetime.datetime.now().astimezone().isoformat(),
@@ -1729,11 +1731,14 @@ class XiaopMemory(Star):
     def _card_sources(self, card, turns, source_keys):
         """Return user-source keys with a per-reference verified quote."""
         try:
-            refs = (
-                card.get("evidence_refs")
-                or (card.get("eval") or {}).get("evidence_refs")
-                or []
-            )
+            ev = card.get("eval") or {}
+            check = ev.get("evidence_check") or {}
+            if check.get("issues"):
+                return []
+            if check.get("binding") in ("server_original_message_v1", "group_original"):
+                refs = check.get("matches")
+            else:
+                refs = card.get("evidence_refs") or ev.get("evidence_refs") or []
             if not isinstance(refs, list) or not refs:
                 return []
             keys = []
@@ -1743,6 +1748,14 @@ class XiaopMemory(Star):
                 if str(ref.get("role") or "") != "user":
                     continue
                 idx = ref.get("turn")
+                if check.get("binding") == "group_original":
+                    found = [i for i,t in enumerate(turns) if t.get("session_kind") == "group"
+                             and t.get("session_id") == ref.get("session_id")
+                             and str(t.get("user_msg_id")) == ref.get("message_id")
+                             and str(t.get("user_sender_id")) == str(ref.get("sender_id"))]
+                    if len(found) != 1:
+                        return []
+                    idx = found[0]
                 if (
                     isinstance(idx, bool)
                     or not isinstance(idx, int)
@@ -1755,8 +1768,9 @@ class XiaopMemory(Star):
                 text = str((turns[idx] or {}).get("user") or "")
                 if quote not in text:
                     return []
-                if idx < len(source_keys):
-                    keys.append(source_keys[idx])
+                if idx >= len(source_keys) or not source_keys[idx]:
+                    return []
+                keys.append(source_keys[idx])
             return sorted(set(keys))
         except Exception:
             return []
@@ -2360,52 +2374,15 @@ class XiaopMemory(Star):
                 if who != owner_label()
                 else f"\n{who}说：{text}\n"
             )
-            prompt = (
-                identity
-                + "\n\n"
-                + str(understanding_context or "")
-                + expression_requirements
-                + f"\n关系以人设为准：{label}"
-                + (f"（依据：{evidence[:120]}）" if evidence else "（未写明则按中性陪伴，不另设关系）")
-                + (
-                    "只填JSON。"
-                    + (turn_basis.GUIDE if understanding_state is not None else "")
-                    + "understanding简述本句，核对说话人、指代、否定、比较、纠正及时间数量。未见≠没说。"
-                    + ("本人问内心或没说的话才填feelings_asked=true、feelings_question抄原话，排除意见、引用、假设。"
-                       if (understanding_state or {}).get("owner_private") else "")
-                    + (inner_world.mood(voice_mood) if route and route.get("_choice") and not voice_context else "")
-                    + closing_instruction
-                    + voice_choice.instruction(voice_context, voice_mood)
-                    + (routing.PROMPT if route and route["prefs"]["tools"] else "")
-                    + "必填\"recall_query\":\"\",\"material_focus\":[]，眼前够用如承接刚才的选择则保持空。旧事偏好约定或个人事实也查，检索词≤160字，分清计划更正，不猜答案。"
-                    "recall_origin回忆群聊填group，否则any。material_focus选memory旧事偏好、self自身活动、daynote日记、profile人物、commitment约定、affect情绪来源。"
-                    "self补activity_period(today/yesterday/recent)、activity_topic主题，想过≠做过。"
-                    "必填exchange：settled(应答亲近)、sharing(分享倾诉)、open(提问选择)、repair(纠错)、task(操作计算)。answered是否确实回答前问或邀约。"
-                    "必填expression_context选casual(闲聊)、praise(夸你)、support(倾诉)、other(问事求助优先)。"
-                    "expression_reference选教学类别或空串，不当事实："
-                    + reference_catalog + "。"
-                    + ("再填relevance、desirability(-1到1)、certainty、"
-                    "agency(self/other/circumstance)、controllable、novelty、"
-                    "norm_violation、relationship_impact(-1到1)、其余数值0到1、appraisal(简述对自己的意义，不改事实)。"
-                    "纯事务relevance=0。"
-                    "不给对方打分。"
-                    "不要输出其他文字。" if active else "只写本轮理解与选材结果，不替角色作答，不评估情绪。")
-                )
-                + inner_world.guide(route)
-                + ("只填已列字段各一次，禁止扩展。最后写need和move，紧接右花括号结束。" if route and route.get("_choice") else "")
-                + "\n\n【本轮最新原话】只理解这一条，JSON从anchor开始："
-                + current_line
+            from .understanding_prompt import assemble
+            prompt = assemble(
+                identity=identity, understanding_context=understanding_context,
+                expression_requirements=expression_requirements, label=label, evidence=evidence,
+                understanding_state=understanding_state, off=off, voice_mood=voice_mood, route=route,
+                voice_context=voice_context, closing_instruction=closing_instruction,
+                reference_catalog=reference_catalog, active=active, current_line=current_line,
+                emotion_only=emotion_only,
             )
-            if emotion_only:
-                prompt = (
-                    identity + "\n" + str(understanding_context or "")
-                    + f"\n关系：{label}。\n只评估当前事件对角色自己的情绪意义。"
-                    "输出 JSON，包含 relevance(0-1)、desirability(-1到1)、certainty(0-1)、"
-                    "agency(self/other/circumstance)、controllable、novelty、norm_violation、"
-                    "relationship_impact(-1到1)、appraisal(80字内)。无关事件 relevance=0。"
-                    + "\n\n【本轮最新原话】只评估下面这一条；前面都是历史或规则背景，不是本轮原话："
-                    + current_line
-                )
             from .judge_usage import measured_chat
 
             _judge_started = asyncio.get_running_loop().time()
@@ -4963,6 +4940,8 @@ class XiaopMemory(Star):
                     if self.budget is None:
                         await asyncio.sleep(30)
                         continue
+                    from .memory_automation import RecoveryTurns
+                    recovering = isinstance(pending_turns, RecoveryTurns)
                     if pending_turns:
                         turns = pending_turns
                         def source_id(t):
@@ -4993,7 +4972,7 @@ class XiaopMemory(Star):
                         except Exception:
                             extract_task = None
                     try:
-                        dialogue_job = self.learner.enqueue(turns) if _co.learning(enabled_modules) else None
+                        dialogue_job = self.learner.enqueue(turns) if not recovering and _co.learning(enabled_modules) else None
                         dialogue_state = None
                         if dialogue_job:
                             try:
@@ -5036,7 +5015,7 @@ class XiaopMemory(Star):
                     except Exception:
                         pass
                     try:
-                        experience_context = self.experiences.extraction_context()
+                        experience_context = None if recovering else self.experiences.extraction_context()
                     except Exception as exc:
                         experience_context = None
                         logger.debug(
@@ -5047,7 +5026,7 @@ class XiaopMemory(Star):
                         affect_identity,
                         affect_topic,
                         _prep_trace,
-                    ) = self._affect_prepare(turns)
+                    ) = (None, None, None, "recovery") if recovering else self._affect_prepare(turns)
                     logger.info(
                         f"[novira] affect prepared: "
                         f"ctx={bool(affect_context)} turns={len(turns)} "
@@ -5120,7 +5099,8 @@ class XiaopMemory(Star):
                             affect_context=affect_context,
                         )
                     except BudgetBlocked:
-                        self._buffer = turns + self._buffer
+                        if not pending_turns:
+                            self._buffer = turns + self._buffer
                         await asyncio.sleep(30)
                         continue
                     except (BudgetRequestUnknown, BudgetAccountingError) as exc:
@@ -5136,7 +5116,8 @@ class XiaopMemory(Star):
                         await asyncio.sleep(30)
                         continue
                     if not admitted.get("allowed"):
-                        self._buffer = turns + self._buffer
+                        if not pending_turns:
+                            self._buffer = turns + self._buffer
                         con = self.store._conn()
                         try:
                             con.execute(
@@ -5183,7 +5164,7 @@ class XiaopMemory(Star):
                         + ":"
                         + str((turns[0] or {}).get("user_msg_id") or "")
                     )
-                    for card in cards:
+                    for card in (() if recovering else cards):
                         if not card.get("experience_update") and not card.get(
                             "behavior_update"
                         ):
@@ -7534,7 +7515,7 @@ class XiaopMemory(Star):
         cfg = load_config()
         _final_speaker_private = self.config.get("final_speaker_private", "自动")
         _final_speaker_group = self.config.get("final_speaker_group", "自动")
-        selection = _sharing.resolve(self, event)
+        selection = (_sharing.for_event(self, event) if _co.custom(self.config) else self.config)
         final_speaker = _co.final_speaker(
             selection, bool(event.is_private_chat())
         )
@@ -7558,8 +7539,6 @@ class XiaopMemory(Star):
                         f"[novira] shared gate failed: {type(exc).__name__}"
                     )
             return
-        if _co.custom(selection):
-            event._novira_selected = _sharing.routing_keys(selection)
         if not self._bool("enabled", True) or not cfg.get("reply_enabled"):
             return
         if not event.is_private_chat():
@@ -8530,7 +8509,8 @@ class XiaopMemory(Star):
                         logger.warning("Voice preference not saved: %s", type(exc).__name__)
 
             _routing.align_voice(_route, _voice_mode, bool(_voice_context))
-            if understand and is_owner_private and event_meta:
+            if (understand and is_owner_private and event_meta
+                    and not _routing.pending_request(_route, _understanding)):
                 try:
                     from astrbot.core.message.components import Plain
 
@@ -8549,7 +8529,7 @@ class XiaopMemory(Star):
                             reason = decision["reason"]
                         else:
                             quiet, reason = await judge(provider, text, turns)
-                        if quiet and not _routing.pending_request(_route, _understanding):
+                        if quiet:
                             if _route is not None:
                                 _route["status"] = "quiet"
                             at = (

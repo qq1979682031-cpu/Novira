@@ -410,6 +410,43 @@ class SourceLedger:
             row = con.execute("SELECT source_keys FROM source_tasks WHERE task_key=?", (task_key,)).fetchone()
         return json.loads(row["source_keys"]) if row else []
 
+    def repair_sources(self, task_key, turns, card):
+        """Bind a repair to the quoted original, never to task ordering or text alone."""
+        allowed = set(self.task_sources(task_key))
+        check = (card.get("eval") or {}).get("evidence_check") or {}
+        refs = check.get("matches")
+        if (not allowed or check.get("binding") != "server_original_message_v1"
+                or check.get("issues") or not check.get("quote_match") or not isinstance(refs, list)):
+            return []
+        keys = set()
+        with self._connection() as con:
+            for ref in refs:
+                if not isinstance(ref, dict) or ref.get("role") != "user":
+                    continue
+                index, quote = ref.get("turn"), ref.get("quote")
+                if type(index) is not int or not 0 <= index < len(turns):
+                    return []
+                t = turns[index]
+                text = t.get("user")
+                if not isinstance(text,str) or not isinstance(quote,str) or not quote.strip() or quote not in text:
+                    return []
+                identity = [str(t.get(k) or "") for k in
+                            ("platform","user_sender_id","session_id","user_msg_id")]
+                if (not all(identity) or quote != text or str(ref.get("message_id")) != identity[3]
+                        or str(ref.get("sender_id")) != identity[1] or str(ref.get("session_id")) != identity[2]):
+                    return []
+                key = _digest(["source", *identity])
+                if key not in allowed:
+                    return []
+                row = con.execute("SELECT session_kind,text,occurred_at FROM source_events "
+                                  "WHERE source_key=? AND conflict=0", (key,)).fetchone()
+                if (not row or row["text"] != text or not t.get("session_kind")
+                        or row["session_kind"] != t["session_kind"]
+                        or (t.get("occurred_at") and not _same_instant(row["occurred_at"], t["occurred_at"]))):
+                    return []
+                keys.add(key)
+        return sorted(keys)
+
     def task_for_subject(self, subject):
         if not self.enabled:
             return None

@@ -380,6 +380,149 @@ class Modules(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([r[0] for r in con.execute("SELECT state FROM memory_model_budget ORDER BY rowid")],
                                  ["released","unknown","reserved"])
 
+    def test_tool_does_not_override_receipt_from_its_owner(self):
+        app=self.app
+        app.config=dict(options("voice"),coexist_policy_voice="自动让位")
+        peer=Obj(name="tts",activated=True,star_cls=Obj(novira_capabilities={"voice":True}))
+        app.context.get_all_stars=lambda:[peer]
+        ev=message()
+        ev.novira_handoffs={"tts":{"voice":"not_started"}}
+        tools=[Obj(name="speak_aloud",handler=Obj(__self__=peer.star_cls))]
+        req=Obj(func_tool=Obj(tools=tools))
+        self.assertTrue(co.uses(sharing.resolve(app,ev,req),"voice"))
+        tools.append(Obj(name="text_to_speech",handler=Obj(__self__=Obj())))
+        self.assertFalse(co.uses(sharing.resolve(app,ev,req),"voice"))
+
+    def test_handoffs_are_per_peer_and_per_event(self):
+        app = self.app
+        peer = Obj(name="peer", activated=True, star_cls=Obj(novira_capabilities={"memory":True}))
+        other = Obj(name="other", activated=False, star_cls=Obj(novira_capabilities={"memory":True}))
+        app.context.get_all_stars=lambda:[peer,other]
+        for policy in ("自动让位", "核验:peer", "指定:peer", "星芽优先"):
+            for state in ("not_started","unknown","done","processing",None):
+                app.config = dict(options("memory",mode="自由组合"), coexist_policy_memory=policy)
+                ev=message()
+                ev.novira_handoffs={"peer":{"memory":state}}
+                expected=state=="not_started" or policy=="星芽优先"
+                self.assertEqual(co.uses(sharing.for_event(app,ev),"memory"),expected)
+                ev.novira_handoffs.clear()
+                self.assertEqual(co.uses(sharing.for_event(app,ev),"memory"),expected)
+        app.config["coexist_policy_memory"]="自动让位"
+        peer.activated=False
+        offline=message()
+        offline.novira_handoffs={"peer":{"memory":"unknown"}}
+        self.assertFalse(co.uses(sharing.resolve(app,offline),"memory"))
+        self.assertTrue(co.uses(sharing.resolve(app,message()),"memory"))
+        peer.activated=True
+        other.activated=True
+        ev=message()
+        ev.novira_handoffs={"peer":{"memory":"not_started"}}
+        self.assertFalse(co.uses(sharing.for_event(app,ev),"memory"))
+        other.activated=False
+        app.config["coexist_memory"]=False
+        self.assertFalse(co.uses(sharing.resolve(app,ev),"memory"))
+
+    def test_normal_extraction_uses_bound_references_not_similar_text(self):
+        from test_novira import evidence_binding as binding
+        rows=[dict(user="我喜欢蓝色",session_id="12",session_kind="private",
+                   user_sender_id="12",user_msg_id=str(i)) for i in (1,2)]
+        ev=dict(evidence_refs=[dict(role="user",turn=1)],claim_owner="user")
+        with patch.object(binding,"_owner_id",return_value="12"):
+            binding.bind_references(ev,rows)
+        self.assertEqual(self.app._card_sources(dict(eval=ev),rows,["A","B"]),["B"])
+        self.assertEqual(self.app._card_sources(dict(eval=ev),rows,["A"]),[])
+        for i,t in enumerate(rows):
+            t.update(session_kind="group",session_id="group:"+str(i),user_msg_id="777")
+        check=dict(binding="group_original",matches=[dict(quote="我喜欢蓝色",role="user",
+                   session_id="group:1",message_id="777",sender_id="12")])
+        card=dict(eval=dict(evidence_check=check))
+        self.assertEqual(self.app._card_sources(card,rows,["A","B"]),["B"])
+        self.assertEqual(self.app._card_sources(card,[rows[1]]*2,["A","B"]),[])
+
+    def test_repairs_require_exact_source_in_task(self):
+        from test_novira.source_ledger import SourceLedger
+        with tempfile.TemporaryDirectory() as folder:
+            db=SourceLedger(Path(folder)/"source.db")
+            rows=[dict(user_msg_id=str(i),session_id="12",user_sender_id="12",session_kind="private",
+                       platform="qq",user="我喜欢蓝色") for i in (1,2,3)]
+            keys=db.ensure_many(rows)
+            task=db.task(keys[:2][::-1],"memory_repair")
+            def match(i,quote="我喜欢蓝色"):
+                from test_novira import evidence_binding as binding
+                ev=dict(evidence_refs=[dict(role="user",turn=i)], claim_owner="user")
+                with patch.object(binding,"_owner_id",return_value="12"):
+                    binding.bind_references(ev,rows)
+                for ref in ev["evidence_check"]["matches"]:
+                    ref["quote"]=quote
+                return db.repair_sources(task,rows,dict(eval=ev))
+            self.assertEqual(match(1),[keys[1]])
+            self.assertEqual(match(0,"红色"),[])
+            self.assertEqual(match(2),[])
+            self.assertEqual(match(True),[])
+            db.ensure(dict(rows[1],user="我喜欢红色"),platform="qq")
+            self.assertEqual(match(1),[])
+
+    def test_scoped_tools(self):
+        from test_novira import understanding_route as u
+        self.assertEqual(u.tool_guide(()),u.PROMPT)
+        guide=u.tool_guide(("interaction","memory","proactive","meme","voice","web"))
+        self.assertIn("draw",guide)
+        for key in ["archive_request","persona","voice","save","busy","cross_chat","web"]:
+            self.assertNotIn(key,guide)
+
+    def test_split_is_atomic_bounded_and_scoped(self):
+        import sqlite3
+        from contextlib import closing
+        from test_novira import memory_automation as jobs
+        from test_novira.job_admission import JobAdmission
+        from test_novira.model_budget import ModelBudget
+        with tempfile.TemporaryDirectory() as folder, patch.object(jobs,"_owner_id",return_value="12") as owner:
+            path=Path(folder)/"jobs.db"
+            def connect():
+                con=sqlite3.connect(path)
+                con.row_factory=sqlite3.Row
+                return con
+            budget=ModelBudget(path,10000,10)
+            auto=jobs.MemoryAutomation(Obj(eval_enabled=True,db_path=path,_conn=connect),budget=budget)
+            auto.gate=JobAdmission(path,budget)
+            turns=[dict(user_msg_id=i,session_id="12",user_sender_id="12",session_kind="private",
+                        user=f"fact{i}",assistant="ok") for i in range(1,5)]
+            for invalid in (turns[:1]*2, turns[:1]+[dict(turns[1],session_id="13")],
+                            [dict(turns[0],user_sender_id="13")], [dict(turns[0],user_msg_id="")]):
+                self.assertFalse(jobs.safe_group(invalid))
+            usage=dict(prompt_tokens=12,completion_tokens=8,total_tokens=20)
+            def finish(rows, ident):
+                key=auto.begin_batch(rows)
+                grant=auto.gate.admit(ident,"extract",50,50)
+                budget.mark_sent(grant["request_key"])
+                budget.settle(grant["request_key"],usage)
+                for _ in range(2):
+                    auto.finish_batch(key,rows,"extract_truncated","partial",usage)
+            finish(turns,1)
+            first=auto.next_extract_turns()
+            self.assertIsInstance(first,jobs.RecoveryTurns)
+            self.assertEqual(first,turns[:2])
+            finish(first,2)
+            self.assertEqual(auto.next_extract_turns(),turns[2:])
+            owner.return_value="13"
+            self.assertEqual(auto.next_extract_turns(),[])
+            with closing(connect()) as con, con:
+                self.assertEqual(con.execute("SELECT count(*) FROM memory_retry_jobs").fetchone()[0],3)
+                self.assertEqual(con.execute("SELECT count(*) FROM memory_retry_jobs WHERE state='deferred'").fetchone()[0],3)
+            owner.return_value="12"
+            key=auto.begin_batch(turns[::-1])
+            grant=auto.gate.admit(4,"extract",50,50)
+            budget.mark_sent(grant["request_key"])
+            auto.finish_batch(key,turns[::-1],"budget_transport_unknown",None,None)
+            self.assertEqual(auto.next_extract_turns(),[])
+            auto.enqueue("pending",{},"delayed")
+            auto.enqueue("pending",{},"ready")
+            with closing(connect()) as con, con:
+                con.execute("UPDATE memory_retry_jobs SET due_at=0 WHERE kind='pending'")
+                con.execute("UPDATE memory_retry_jobs SET state='waiting_budget',budget_purpose='repair',"
+                            "budget_next_at='2099-01-01' WHERE job_key='delayed'")
+            self.assertEqual(auto._claim()[0]["job_key"],"ready")
+
     def test_external(self):
         app = self.app
         app.config = dict(options("memory","understanding", mode="插件共存"), api_key="private")

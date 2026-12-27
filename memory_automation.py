@@ -43,6 +43,74 @@ def digest(x):
     return hashlib.sha256(dumps(x).encode()).hexdigest()
 
 
+def batch_key(turns):
+    return "batch:" + digest(
+        [
+            {
+                "session": t.get("session_id"),
+                "sender": t.get("user_sender_id"),
+                "message": str(t.get("user_msg_id") or t.get("receive_id") or ""),
+                "user": t.get("user"),
+                "assistant": t.get("assistant"),
+                "occurred_at": t.get("occurred_at"),
+            }
+            for t in turns
+        ]
+    )
+
+
+class RecoveryTurns(list):
+    """A memory-only retry, never an independent new conversation."""
+
+
+def safe_group(turns):
+    if not isinstance(turns, list) or not turns or not all(isinstance(t, dict) for t in turns):
+        return False
+    owner = str(_owner_id() or "")
+    first = turns[0]
+    if first.get("scene_persona"):
+        from .identity_who import persona_id
+        if first["scene_persona"] != persona_id():
+            return False
+    kind, session = first.get("session_kind"), str(first.get("session_id") or "")
+    if not owner or not ((kind == "private" and session == owner)
+                         or (kind == "group" and session.startswith("group:") and len(session) > 6)):
+        return False
+    ids = {str(t.get("user_msg_id") or "") for t in turns}
+    return "" not in ids and len(ids) == len(turns) and all(
+        str(t.get("user_sender_id")) == owner and t.get("session_kind") == kind
+        and str(t.get("session_id")) == session and t.get("platform") == first.get("platform")
+        and t.get("scene_persona") == first.get("scene_persona")
+        and str(t.get("user") or "").strip() for t in turns)
+
+
+def split_once(db, key, turns, now):
+    """Only a confirmed, settled length stop qualifies. Never replay an uncertain send."""
+    if len(turns) < 2 or not safe_group(turns) or batch_key(turns) != key:
+        return []
+    row = db.execute(
+        "SELECT j.payload FROM memory_retry_jobs j JOIN memory_model_budget b "
+        "ON j.budget_request_key=b.request_key WHERE j.kind='batch' AND j.job_key=? "
+        "AND j.state='inflight' AND j.attempts>0 AND b.state='settled' AND b.purpose='extract'",
+        (key,)).fetchone()
+    if not row:
+        return []
+    original = json.loads(row[0])
+    if original.get("split_from") or original.get("turns") != turns:
+        return []
+    half = len(turns) // 2
+    children = []
+    for group in (turns[:half], turns[half:]):
+        child = batch_key(group)
+        inserted = db.execute(
+            "INSERT OR IGNORE INTO memory_retry_jobs(job_key,kind,payload,state,due_at,updated_at) "
+            "VALUES(?,'batch',?,'queued_extract',?,?)",
+            (child, dumps({"turns": group, "split_from": key}), now, now))
+        if inserted.rowcount:
+            children.append(child)
+    return children
+
+
 class MemoryAutomation:
     def __init__(self, store, enabled=True, daily_limit=24, ledger=None, budget=None):
         self.store = store
@@ -152,17 +220,30 @@ class MemoryAutomation:
         con = self.store._conn()
         try:
             row = con.execute(
-                "SELECT payload, (due_at<=? AND (state='queued_extract' OR "
+                "SELECT job_key,payload, (due_at<=? AND (state='queued_extract' OR "
                 "COALESCE(julianday(budget_next_at),0)<=julianday('now'))) AS ready "
                 "FROM memory_retry_jobs WHERE kind='batch' AND attempts<2 AND "
                 "(state='queued_extract' OR (state='waiting_budget' AND budget_purpose='extract')) "
-                "ORDER BY ready DESC,id LIMIT 1", (time.time(),)
+                "AND (? OR CASE WHEN json_valid(payload) THEN json_type(payload,'$.split_from') IS NULL ELSE 1 END) "
+                "ORDER BY ready DESC,id LIMIT 1", (time.time(), bool(self.enabled and self.daily_limit))
             ).fetchone()
             if not row:
                 return []
             if not row["ready"]:
                 return None
-            return json.loads(row["payload"]).get("turns", [])
+            data = json.loads(row["payload"])
+            turns = data.get("turns", [])
+            if data.get("split_from"):
+                if not self.enabled or not self.daily_limit:
+                    return []
+                if not safe_group(turns) or batch_key(turns) != row["job_key"]:
+                    con.execute("UPDATE memory_retry_jobs SET state='deferred',result=? WHERE job_key=? "
+                                "AND state IN ('queued_extract','waiting_budget')",
+                                (dumps({"error":"recovery_scope_mismatch"}), row["job_key"]))
+                    con.commit()
+                    return []
+                return RecoveryTurns(turns)
+            return turns
         finally:
             con.close()
 
@@ -177,19 +258,7 @@ class MemoryAutomation:
         """
         if not self.enabled and self.budget is None:
             return None
-        key = "batch:" + digest(
-            [
-                {
-                    "session": t.get("session_id"),
-                    "sender": t.get("user_sender_id"),
-                    "message": str(t.get("user_msg_id") or t.get("receive_id") or ""),
-                    "user": t.get("user"),
-                    "assistant": t.get("assistant"),
-                    "occurred_at": t.get("occurred_at"),
-                }
-                for t in turns
-            ]
-        )
+        key = batch_key(turns)
         c = self.store._conn()
         try:
             c.execute(
@@ -204,32 +273,37 @@ class MemoryAutomation:
     def finish_batch(self, key, turns, error, raw, usage):
         if (not self.enabled and self.budget is None) or not key:
             return
-        c = self.store._conn()
         now = time.time()
-        c.execute(
-            "UPDATE memory_retry_jobs SET state=?,result=?,updated_at=? WHERE job_key=?",
-            (
-                (
-                    "unknown_request"
-                    if error
-                    in ("budget_transport_unknown", "budget_accounting_unknown")
-                    else ("deferred" if error else "done")
-                ),
-                dumps({"error": error, "raw_output": raw, "usage": usage}),
-                now,
-                key,
-            ),
-        )
-        for t in turns:
-            source = digest(
-                [t.get("session_id"), str(t.get("user_msg_id")), t.get("assistant")]
-            )
+        outcome = {"error": error, "raw_output": raw, "usage": usage}
+        with closing(self.store._conn()) as c, c:
+            c.execute("BEGIN IMMEDIATE")
+            if (error == "extract_truncated" and self.enabled and self.budget is not None
+                    and self.daily_limit and raw and usage and self.gate is not None):
+                children = split_once(c, key, turns, now)
+                if children:
+                    outcome["split_children"] = children
             c.execute(
-                "UPDATE memory_source_turns SET state='processed' WHERE source_key=?",
-                (source,),
+                "UPDATE memory_retry_jobs SET state=?,result=?,updated_at=? WHERE job_key=? AND state NOT IN ('done','deferred','unknown_request')",
+                (
+                    (
+                        "unknown_request"
+                        if error
+                        in ("budget_transport_unknown", "budget_accounting_unknown")
+                        else ("deferred" if error else "done")
+                    ),
+                    dumps(outcome),
+                    now,
+                    key,
+                ),
             )
-        c.commit()
-        c.close()
+            for t in turns:
+                source = digest(
+                    [t.get("session_id"), str(t.get("user_msg_id")), t.get("assistant")]
+                )
+                c.execute(
+                    "UPDATE memory_source_turns SET state='processed' WHERE source_key=?",
+                    (source,),
+                )
 
     def enqueue(self, kind, payload, key):
         if not self.enabled:
@@ -520,7 +594,7 @@ class MemoryAutomation:
             row = c.execute(
                 "SELECT * FROM memory_retry_jobs "
                 "WHERE (state='pending' OR (state='waiting_budget' "
-                "AND budget_purpose='repair')) "
+                "AND budget_purpose='repair' AND COALESCE(julianday(budget_next_at),0)<=julianday('now'))) "
                 "AND attempts<2 AND due_at<=? "
                 "AND kind IN ('memory','pending','import') "
                 "ORDER BY id LIMIT 1",
@@ -708,7 +782,6 @@ class MemoryAutomation:
             return {"job_id": job["id"], "state": "preparation_wait", "reason": error}
         if self.ledger and ledger_task:
             try:
-                keys = self.ledger.task_sources(ledger_task)
                 items = list((outcome or {}).get("items") or [])
                 if not items and (outcome or {}).get("memory_id") is not None:
                     items = [outcome]
@@ -716,20 +789,18 @@ class MemoryAutomation:
                     mid = item.get("memory_id") if isinstance(item, dict) else None
                     if mid is None:
                         continue
-                    if len(keys) == 1:
-                        self.ledger.artifact(
-                            ledger_task,
-                            "memory",
-                            mid,
-                            source_key=keys[0],
-                            relation_basis="memory_repair",
-                        )
+                    confirmed = (self.ledger.repair_sources(ledger_task, turns, cards[0])
+                                 if len(cards or []) == 1 and job["kind"] != "batch" else [])
+                    if confirmed:
+                        for source in confirmed:
+                            self.ledger.artifact(ledger_task, "memory", mid, source_key=source,
+                                                 relation_basis="memory_repair")
                     else:
                         self.ledger.artifact_undetermined(
                             ledger_task,
                             "memory",
                             mid,
-                            reason="multi_source_anchor_undetermined",
+                            reason="source_anchor_undetermined",
                         )
             except Exception:
                 pass
@@ -780,6 +851,8 @@ class MemoryAutomation:
             }
         prepared = prepare_card(self.store, card, data["turns"])
         ev = prepared["eval"]
+        # Carry only the revalidated server binding back to the ledger.
+        card.setdefault("eval", {})["evidence_check"] = copy.deepcopy(ev.get("evidence_check") or {})
         checked = self.store.validate_eval(ev)
         check = ev.get("evidence_check") or {}
         # 后台重处理强制要求服务端原消息引用，不能把旧模型自填quote_match当作凭证。
