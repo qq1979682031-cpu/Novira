@@ -22,7 +22,7 @@ MOVES = {
 }
 BASE = (
     'need对方需要(回答/倾听/陪伴/空间/互动/不明)，move我选择(回应/倾听/亲近/留白/坚持/婉拒/修正)。'
-    '依人设和状态权衡，尊重双方边界，不必迎合。'
+    '分开判断双方意愿。人设、状态与对方需求冲突时允许坚持或拒绝，尊重明确边界。'
 )
 KEEP = 'wish写自己意愿，坚持或婉拒时按人设写清己方立场。很想说却克制才加hold=true，普通关心不留。'
 REVISE = '改口用修正，prior抄旧回复，revise写新认识，不补当时感受。'
@@ -72,8 +72,10 @@ def prepare(r, channel, off=(), message=""):
         rows = db.execute(
             "SELECT id,changed,state,source,sent,wish,at FROM inner_notes WHERE scope=? AND channel=? "
             "AND expires>? AND changed<? AND state IN ('待核','惦记','回看','反思','调整') "
-            "AND (state IN ('待核','惦记') OR ?) ORDER BY weight DESC,changed DESC LIMIT 32",
-            (r["key"], channel, r["at"], r["at"], r["_learn"])).fetchall()
+            "AND (state IN ('待核','惦记') OR ?) "
+            "AND (? OR coalesce(json_extract(detail,'$.origin'),'')!='review') "
+            "ORDER BY weight DESC,changed DESC LIMIT 32",
+            (r["key"], channel, r["at"], r["at"], r["_learn"], r["prefs"]["reflection"])).fetchall()
     shortlist = inner_review.select_notes(rows, r)
     r["_seen"] = {str(i): row for i, row in enumerate(shortlist, 1)}
 
@@ -124,7 +126,7 @@ def decide(state, data):
     if wish and data.get("hold") is True:
         if r.get("_channel"):
             r["_hold"] = wish
-    elif wish and data.get("hold") in (None, False) and move in ("亲近", "坚持", "婉拒"):
+    elif wish and need != "空间" and data.get("hold") in (None, False) and move in ("亲近", "坚持", "婉拒"):
         r["_wish"] = wish
     if not r.get("_channel"):
         return
@@ -297,6 +299,8 @@ def background(owner, now, *, umo="", diary=None, off=()):
         sql = ("SELECT id,changed,state,wish,at,channel,detail FROM inner_notes WHERE scope=? "
                "AND expires>? AND changed<=? AND state IN ('惦记','回看','反思')")
         params = [key, now, now]
+        if not cfg["reflection"]:
+            sql += " AND coalesce(json_extract(detail,'$.origin'),'')!='review'"
         if "learning" in off:
             sql += " AND state='惦记'"
         if diary:
@@ -329,6 +333,10 @@ def background(owner, now, *, umo="", diary=None, off=()):
 
 def used(note, now):
     with closing(route._open()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        cfg, epoch = route._prefs(db, note["key"])
+        if epoch != note.get("epoch") or not cfg["record"] or not cfg["inner"]:
+            return
         db.execute("UPDATE inner_notes SET state='已参考',changed=? WHERE scope=? AND channel=? "
                    "AND id=? AND changed=? AND expires>?",
                    (now, note["key"], note["channel"], note["id"], note["version"], now))
@@ -349,6 +357,8 @@ def inspect_note(key, ident):
             return None
         at,status,source,sent,wish,detail = record
         info = json.loads(detail)
+        if not cfg["reflection"] and info.get("origin") == "review":
+            return None
         return dict(at=at, status=status, source=source, sent=sent, wish=wish,
                     prior=info.get("prior"), later=info.get("later"),
                     original_at=info.get("original_at"), later_at=info.get("later_at"))

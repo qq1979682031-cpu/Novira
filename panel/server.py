@@ -66,7 +66,10 @@ web_memes.register(app)
 import meme_library as _panel_memes
 
 _panel_memes.categories()
-import web_understanding  # 判定卡页面
+if __package__ and __package__.endswith(".panel"):
+    from . import web_understanding
+else:
+    import web_understanding
 
 web_understanding.register(app)
 

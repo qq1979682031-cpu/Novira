@@ -130,7 +130,7 @@ def trim_persona(text: str, mode: str) -> str:
     return out[:1200]
 
 
-def rules_block(mode: str, persona_text: str = "") -> str:
+def rules_block(mode: str, persona_text: str = "", *, compact=False) -> str:
     """Preserve tool boundaries and role direction across both verbosity settings."""
     call_rule = "称呼以当前人设和场合为准，不把对方叫你的称呼反过来叫对方。"
     if "你" in str(persona_text or ""):
@@ -159,6 +159,7 @@ def rules_block(mode: str, persona_text: str = "") -> str:
         )
     parts.extend(
         [
+            "本轮未选工具，以回执确认动作，不虚构结果。图片来源按原消息核对。" if compact else
             "按权限用实际工具，以回执确认结果，不能光许诺。联网 look_up，想用声音可发语音。"
             "看清图片来源与本轮用途，收到表情不代表自己画过。新图用当前画图工具（xiaop_draw_image 或 draw_image，画自己自动带面部参考，只写姿势、场景、表情，不写画风）；"
             "收藏指定原图用save_meme，核实用meme_check，重发原图或挑表情用send_meme，留进相册用save_image。",

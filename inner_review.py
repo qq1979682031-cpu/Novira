@@ -93,7 +93,7 @@ def remember(db, state, report):
 
 def prepare(db, r):
     if r["prefs"].get("practice"):
-        r["_skills"] = learning.available(db, r["key"], r["_channel"], r["at"])
+        r["_skills"] = learning.available(db, r["key"], r["_channel"], r["at"], reviews=r["prefs"]["reflection"])
     r["_cautions"] = db.execute(
         "SELECT id,scene,signals FROM inner_samples WHERE scope=? AND channel=? AND at>? AND at<? "
         "AND signals!='' ORDER BY at DESC LIMIT 6",

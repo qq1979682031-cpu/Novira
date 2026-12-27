@@ -29,11 +29,17 @@ def _read() -> dict:
 
 def register(app) -> None:
     from fastapi import HTTPException
-    import understanding_route as routing
+    if __package__ and __package__.endswith(".panel"):
+        from .. import understanding_route as routing
+    else:
+        import understanding_route as routing
 
     @app.get("/api/mind/activity")
     def mind_activity():
-        import coordination
+        if __package__ and __package__.endswith(".panel"):
+            from .. import coordination
+        else:
+            import coordination
         import identity_who
         from fastapi.responses import JSONResponse
         data = coordination.snapshot(routing.scope(), identity_who.owner_id(), paths.MEMORY_DB, time.time())
@@ -50,7 +56,10 @@ def register(app) -> None:
 
     @app.get("/api/mind/inner")
     def inner_diagnostic(scope: str, ident: str):
-        import inner_world
+        if __package__ and __package__.endswith(".panel"):
+            from .. import inner_world
+        else:
+            import inner_world
         from fastapi.responses import JSONResponse
         return JSONResponse({"item": inner_world.inspect_note(scope, ident)},
                             headers={"Cache-Control":"private, no-store"})

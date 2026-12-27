@@ -79,7 +79,7 @@ def _tool_roles(tools, plugin):
 
 def valid_policy(value):
     return isinstance(value, str) and (
-        value in POLICIES or bool(re.fullmatch(r"(?:plugin:|指定:)[\w.\-]{1,128}", value))
+        value in POLICIES or bool(re.fullmatch(r"(?:plugin:|指定:|核验:)[\w.\-]{1,128}", value))
     )
 
 
@@ -136,7 +136,7 @@ def snapshot(plugin, event=None, req=None):
                 declared = declared if isinstance(declared, dict) else {}
                 roles = {key for key in ROLES if declared.get(key) is True}
                 unavailable = {key for key in ROLES if declared.get(key) is False}
-            available[name] = {"label": label, "unavailable": sorted(unavailable)}
+            available[name] = {"label": label, "roles": sorted(roles), "unavailable": sorted(unavailable)}
             for role in sorted(roles):
                 add(role, label)
         except Exception:
@@ -156,7 +156,7 @@ def snapshot(plugin, event=None, req=None):
 
 def _choice(config, raw):
     """Old free-mode settings often contain inactive automatic or named policies."""
-    if valid_policy(raw) and (raw == "自动让位" or raw.startswith("指定:")):
+    if valid_policy(raw) and (raw == "自动让位" or raw.startswith(("指定:", "核验:"))):
         return raw
     if config.get("coexist_mode") == "插件共存":
         if not valid_policy(raw) or raw == "自动":
@@ -209,9 +209,11 @@ def apply_view(original, view):
     for key, choice in policies(original):
         if choice == "自动让位":
             give_way = bool(view.get("providers", {}).get(key))
-        elif choice.startswith("指定:"):
+        elif choice.startswith(("指定:", "核验:")):
             peer = view.get("plugins", {}).get(choice[3:])
-            give_way = peer is not None and key not in peer.get("unavailable", ())
+            # Historical and explicitly forced assignments retain ownership.
+            give_way = (peer is not None and key not in peer.get("unavailable", ())
+                        and (choice.startswith("指定:") or key in peer.get("roles", ())))
         else:
             give_way = False
         if give_way:

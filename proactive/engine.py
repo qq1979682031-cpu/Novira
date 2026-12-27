@@ -14,7 +14,7 @@ from .runner import _affinity_stage, _kv_json, _promise_warm, _connect, collect
 from .scorer import score
 from .state import ShadowState, live_state, reconcile_replies
 
-Generate = Callable[[dict[str, Any], dict[str, Any]], Awaitable[str]]
+Generate = Callable[[dict[str, Any], dict[str, Any]], Awaitable[str | None]]
 Send = Callable[[str, str], Awaitable[bool]]
 
 
@@ -50,18 +50,27 @@ def _import_baseline(st: ShadowState, db: Any, config: dict[str, Any]) -> None:
     _log({"at": int(time.time()), "event": "baseline_imported"}, config)
 
 
-def recent_sent(config: dict[str, Any], limit: int = 3) -> list[str]:
+def recent_sent(config: dict[str, Any], limit: int = 3, *, session=None, dest=None) -> list[str]:
     """最近发出去的几句主动消息，拿来让模型避开重复。"""
     target = live_file(config, "live_log_path")
     out: list[str] = []
     try:
-        lines = target.read_text(encoding="utf-8").splitlines()
+        with target.open("rb") as stream:
+            start = max(0, stream.seek(0, 2) - 128 * 1024)
+            stream.seek(start)
+            if start:
+                stream.readline()
+            lines = stream.read().decode("utf8", "replace").splitlines()
     except OSError:
         return out
     for line in reversed(lines):
         try:
             data = json.loads(line)
         except (TypeError, ValueError):
+            continue
+        if not isinstance(data, dict) or (session is not None and data.get("session_id") != session):
+            continue
+        if dest is not None and data.get("umo") != dest:
             continue
         text = str(data.get("text") or "").strip()
         if data.get("sent") and text:
@@ -212,6 +221,17 @@ async def tick(
                 records.append(record)
                 _log(record, config)
                 continue
+            if text is None:
+                # Deliberate silence is not a failed delivery or an invitation to ask every minute.
+                st = live_state(config)
+                sess = st.session(sid)
+                until = int(time.time() if realtime else now) + cooldown
+                sess["next_ok_at"] = max(int(sess.get("next_ok_at") or 0), until)
+                st.save()
+                record["reason"] = "本次选择安静，冷却后再考虑"
+                records.append(record)
+                _log(record, config)
+                continue
             text = str(text or "").strip()
             if not text:
                 record["reason"] = "生成结果为空"
@@ -225,7 +245,8 @@ async def tick(
                 ok = False
                 record["reason"] = f"发送异常: {type(exc).__name__}"
             record["sent"] = ok
-            record["text"] = text[:200]
+            if "history" not in off:
+                record.update(text=text[:200], umo=umo)
             if ok:
                 # The callbacks yield to inbound handlers. Never save their stale snapshot.
                 st = live_state(config)
@@ -247,6 +268,10 @@ async def tick(
                 st.global_state["day"] = day
                 st.save()
                 record["reason"] = result["reason"] + " | 已发送"
+                if "history" in off or config.get("_history_by_sender"):
+                    _log(record, config)
+                    records.append(record)
+                    continue
                 # 发成功了才写历史：这样下一轮回复能看到自己说过什么
                 try:
                     from reply.history import History as _H

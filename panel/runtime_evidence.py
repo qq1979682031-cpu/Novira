@@ -75,20 +75,10 @@ def breeze_history(lines):
     return history[-8:], last
 
 
-def job_reason(row):
-    # Never return raw model output, message text or transport exceptions.
-    allowed = {
-        "semantic_uncertain", "repair_source_not_bound", "extract_truncated",
-        "repair_requires_one_explicit_decision", "no_explicit_decision",
-        "interrupted_request_unknown", "interrupted_batch_result_unknown",
-        "budget_transport_unknown", "parse_invalid_json", "unknown_request",
-        "token_budget_exhausted", "call_budget_exhausted", "request_exceeds_daily_limit",
-        "purpose_call_budget_exhausted", "budget_configured_zero", "budget_deferred",
-    }
-    for code in (row.get("budget_reason"), row.get("outcome")):
-        if isinstance(code, str) and code in allowed:
-            return code
-    return "未记录可识别的原因"
+if __package__ and __package__.endswith(".panel"):
+    from ..queue_health import job_reason, diagnosis, ACTIVE, QUEUE_STATE
+else:
+    from queue_health import job_reason, diagnosis, ACTIVE, QUEUE_STATE
 
 
 def read_json(path):
@@ -246,26 +236,32 @@ def collect(db, plugin_dir, data_dir, now=None, check_task=True):
 
             memory = rows("SELECT id,created_at FROM memories WHERE source='auto' ORDER BY id DESC LIMIT 1")
             one = memory[0] if memory else {}
-            jobs = rows("SELECT j.state,COUNT(*) AS n FROM memory_retry_jobs j WHERE NOT EXISTS (SELECT 1 FROM source_tasks t WHERE t.task_key=j.ledger_task_key AND t.status IN ('done','skipped','failed','cancelled','superseded')) GROUP BY j.state")
+            jobs = rows(f"SELECT {QUEUE_STATE} AS state, COUNT(*) AS n FROM memory_retry_jobs j "
+                        f"WHERE {ACTIVE} GROUP BY {QUEUE_STATE}")
+            historical = rows("SELECT COUNT(*) AS n FROM memory_retry_jobs j WHERE j.kind='batch' "
+                              "AND j.state IN ('deferred','pending') AND EXISTS (SELECT 1 FROM source_tasks t "
+                              "WHERE t.task_key=j.ledger_task_key AND t.status='failed')")
             items.append(record("memory", "记忆提取与保存", "done" if one else "unknown", "有自动记忆落库" if one else "暂无自动入库记录", "最近保存的记忆 #" + str(one["id"]) + "；只证明这一条已保存，不代表每句都应记住。" if one else "没有记录不能推断提取成功或失败。", one.get("created_at"), "自动记忆记录", "/overview", current))
+            if historical and historical[0]["n"]:
+                items[-1]["detail"] += f" 另有 {historical[0]['n']} 个已结束的失败批次，仅留历史记录，不自动重发。"
             for group in jobs:
                 if group["state"] in {"deferred", "unknown_request"} and group["n"]:
                     unknown = group["state"] == "unknown_request"
-                    pending = rows("""
+                    pending = rows(f"""
                         SELECT j.id,j.kind,j.updated_at,j.budget_reason,
                             CASE WHEN json_valid(j.result) THEN
                               coalesce(json_extract(j.result,'$.reason'),json_extract(j.result,'$.error'))
                             ELSE substr(j.result,1,64) END AS outcome
-                        FROM memory_retry_jobs j WHERE j.state=?
-                        AND NOT EXISTS (SELECT 1 FROM source_tasks t WHERE t.task_key=j.ledger_task_key
-                            AND t.status IN ('done','skipped','failed','cancelled','superseded'))
+                        FROM memory_retry_jobs j WHERE ({QUEUE_STATE})=? AND {ACTIVE}
                         ORDER BY j.updated_at DESC LIMIT 50""", (group["state"],))
                     evidence = [{"id": row["id"], "kind": clean(row["kind"]),
                                  "reason": job_reason(row),
                                  "at": stamp(row["updated_at"]) or None, "due_at": None}
                                 for row in pending]
+                    for entry in evidence:
+                        entry["category"], entry["advice"] = diagnosis(entry["reason"], unknown)
                     alerts.append({
-                        "state": "unknown",
+                        "state": "unknown" if unknown else "waiting",
                         "title": f"记忆任务有 {group['n']} 项" + ("结果未知" if unknown else "已暂存"),
                         "detail": ("请求中断或缺少回执，无法确认是否计费。请先核对服务商记录，不会自动重发。"
                                    if unknown else "未取得可靠结论，已停止自动重试。可核对原对话，确有必要再手动补记。"),

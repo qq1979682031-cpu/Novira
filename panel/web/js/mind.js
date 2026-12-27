@@ -80,7 +80,7 @@
     card.classList.add('mi-reading');
     if(!r){
       card.append(el('div','mi-eyebrow','星芽  /  理解'),el('h2','',data.preferences.record?'还没有新的对话':'已暂停记录'),
-        el('p','',data.preferences.record?'下一次聊天后，这里会显示她接住了哪句话，以及这轮用到了什么。':'重新开启后，从下一轮开始记录。'),
+        el('p','',data.preferences.record?'下一次聊天后，这里会显示她接住了哪句话，以及这轮用到了什么。':'旧记录已保留，重新开启后可查看并继续记录。'),
         link('查看理解偏好','/mind-settings'));return card;
     }
     card.append(el('div','mi-eyebrow',when(r)+'   ·   '+label(r.status)),el('h2','',summary(r)));
@@ -224,6 +224,13 @@
     actions.append(item('发送记录',describe([...(r.sent?[r.sent+' 条文字']:[]),...(r.receipts||[])],label(r.status))));
     if(r.schema)actions.append(item('工具说明','约 '+Math.round(r.schema*.59)+' tokens'));
     for(const [k,v] of [['理解',r.judge_tokens],['规划',r.plan_tokens],['正文',r.tokens]])if(v)actions.append(item(k+'回执','输入 '+v.prompt_tokens+' · 输出 '+v.completion_tokens));
+    if(Number.isInteger(r.history_used))material.append(item('近期对话',r.history_used+' / '+r.history_total+' 条'+(r.compact?' · 独立闲聊':' · 常规范围')));
+    const receipts=[r.judge_tokens,r.plan_tokens,r.tokens].filter(x=>Number.isFinite(x?.total_tokens));
+    if(receipts.length)actions.append(item('已知用量合计',receipts.reduce((n,x)=>n+x.total_tokens,0)+' tokens'+(r.partial_usage?' · 部分回执缺失':'')));
+    else if(r.partial_usage)actions.append(item('已知用量合计','暂无服务商回执'));
+    const timings=[['理解',r.judge_ms],['正文',r.reply_ms]].filter(([,ms])=>Number.isFinite(ms));
+    if(timings.length)actions.append(item('模型等待',timings.map(([k,v])=>k+' '+(v/1000).toFixed(1)+' 秒').join(' · ')));
+    if(r.reply_requests>1)actions.append(item('正文请求',r.reply_requests+' 次 · 已汇总返回的用量'));
     if(r.plan_estimate!=null)actions.append(item('规划估算','约 '+r.plan_estimate+' tokens · 无服务计数'));
     actions.append(el('p','mi-mini','发送接口成功不代表对方已读。估算与服务计数分开，其他辅助请求、工具往返可能另计。'),link('查看后台用量','/budget'));
     outer.append(material,actions);return outer;
@@ -244,25 +251,27 @@
       ['card','优先使用判定卡','理解时参考精简人设。卡片缺失或与人设不符时，自动读完整人设。'],
       ['recall','按需取回记忆','本人私聊中，现场足够时跳过普通记忆检索。已确认的要求、常驻资料和到期约定保留。'],
       ['tools','按需提供工具','根据这轮需要挑选已启用的工具。关闭后沿用原工具名单，仍遵守让位和权限设置。'],
-      ['inner','内在世界','本人私聊中结合彼此意愿决定如何回应。开启记录后，可保留少量心事，供后续理解、主动联系和日记参考。关闭时清空心事、反思和纠错经验。'],
-      ['reflection','空闲时反思','需开启内在世界、记录和学习。仅回看本人私聊，每天最多一次，使用后台模型及学习预算。关闭会清除待回顾片段、自主反思结果及其提供的纠错依据。'],
-      ['practice','长期纠错经验','需开启内在世界、记录和学习。本人私聊中，60 天内同类反馈相隔至少 24 小时，且至少一次由你明确纠正，才供相似场景参考。最多留 48 条依据，不额外调用模型。关闭会清空这项经验。'],
-      ['record','保存理解记录','本机保存最近 80 轮理解、120 条行为和最多 32 条心事与回看，另存最多 48 条私聊回顾片段或拦截原因，关闭时一并清空。']
+      ['inner','内在世界','本人私聊中结合彼此意愿决定如何回应。开启记录后，可保留少量心事，供后续理解、主动联系和日记参考。暂停后不再使用这些内容，已有记录按原期限保留。'],
+      ['reflection','空闲时反思','需开启内在世界、记录和学习。仅回看本人私聊，每天最多一次，使用后台模型及学习预算。暂停后不再回顾，也不采用已有反思。'],
+      ['practice','长期纠错经验','需开启内在世界、记录和学习。本人私聊中，60 天内同类反馈相隔至少 24 小时，且至少一次由你明确纠正，才供相似场景参考。最多留 48 条依据，不额外调用模型。暂停后不再积累或参考纠错经验。'],
+      ['record','保存理解记录','本机保存最近 80 轮理解、120 条行为和最多 32 条心事与回看，另存最多 48 条私聊回顾片段或拦截原因。关闭后停止记录，隐藏历史并暂停心事、反思和纠错经验的读写。']
     ]){
       const row=el('label','mi-setting'),text=el('div'),check=el('input');
       check.type='checkbox';check.checked=data.preferences[key];check.setAttribute('role','switch');check.setAttribute('aria-label',name);
       check.onchange=()=>{
-        if(key==='inner'&&!check.checked&&!confirm('关闭内在世界并清空当前角色的心事、回看和纠错经验？已有日记、对话与理解记录会保留。')){check.checked=true;return;}
-        if(key==='reflection'&&!check.checked&&!confirm('关闭空闲反思并清空本角色的待回顾片段和自主反思结果？已有心事和聊天保留。')){check.checked=true;return;}
-        if(key==='practice'&&!check.checked&&!confirm('关闭长期纠错经验并清空当前角色的纠错依据？聊天、记忆和独立的短期反思会保留。')){check.checked=true;return;}
-        if(key==='record'&&!check.checked&&!confirm('暂停记录并清空当前角色的理解、行为记录、心事和纠错经验？聊天和记忆会保留。')){check.checked=true;return;}
         update({changes:{[key]:check.checked}});
       };
       text.append(el('b','',name),el('p','',tip));row.append(text,check);panel.append(row);
     }
     const clear=el('button','','清空理解记录');
-    clear.onclick=()=>{if(confirm('只清空当前角色的理解、行为记录、心事和纠错经验？聊天和记忆会保留。'))update({clear:true});};
-    panel.append(clear);return panel;
+    const confirmBox=el('div','mi-note');
+    const cancel=el('button','','取消'),remove=el('button','','确认永久清空');
+    confirmBox.append(el('p','','清空当前角色的理解、行为、心事、回顾片段和纠错依据，无法撤销。聊天、日记、长期记忆和开关设置保留。'),cancel,remove);
+    confirmBox.hidden=true;
+    clear.onclick=()=>{clear.hidden=true;confirmBox.hidden=false;cancel.focus();};
+    cancel.onclick=()=>{confirmBox.hidden=true;clear.hidden=false;clear.focus();};
+    remove.onclick=()=>update({clear:true});
+    panel.append(clear,confirmBox);return panel;
   }
   const activity=page==='state'||page==='actions';
   const tasks={wake:'起床问候',sleep:'睡前问候',poke:'久未联系',ordinary:'主动找话',follow:'等待后跟进',

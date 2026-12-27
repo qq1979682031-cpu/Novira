@@ -882,7 +882,7 @@ class XiaopMemory(Star):
             _here = os.path.dirname(os.path.abspath(__file__))
             if _here not in sys.path:
                 sys.path.insert(0, _here)
-            from reply import pipeline
+            from .reply import pipeline
             from reply.config import load_config as load_reply_config
 
             provider = self.context.get_using_provider()
@@ -2354,7 +2354,7 @@ class XiaopMemory(Star):
             identity = routing.card_for(persona_prompt(), route)
             from . import turn_understanding as turn_basis, inner_world
             if route and route.get("_choice"):
-                reference_catalog = "reconnect(应邀重逢)、affection(亲近玩笑)、listen(倾诉)、answer(求助纠错)、stance(立场)、feelings(问内心)"
+                reference_catalog = "reconnect重逢、affection亲近玩笑、listen倾诉、answer求助纠错、stance立场、feelings问内心"
             current_line = (
                 f"\n{who}：{text}\n"
                 if who != owner_label()
@@ -2368,22 +2368,21 @@ class XiaopMemory(Star):
                 + f"\n关系以人设为准：{label}"
                 + (f"（依据：{evidence[:120]}）" if evidence else "（未写明则按中性陪伴，不另设关系）")
                 + (
-                    "只输出紧凑JSON，不拟回复。"
+                    "只填JSON。"
                     + (turn_basis.GUIDE if understanding_state is not None else "")
-                    + "understanding简述本句，核对说话人、指代、否定、比较和纠正，时间数量统一单位验算。未见不等于没说过。"
-                    "本人问你的内心或当时没说的话，填feelings_asked=true、feelings_question摘原话，意见、引述、假设不算。"
+                    + "understanding简述本句，核对说话人、指代、否定、比较、纠正及时间数量。未见≠没说。"
+                    + ("本人问内心或没说的话才填feelings_asked=true、feelings_question抄原话，排除意见、引用、假设。"
+                       if (understanding_state or {}).get("owner_private") else "")
                     + (inner_world.mood(voice_mood) if route and route.get("_choice") and not voice_context else "")
                     + closing_instruction
                     + voice_choice.instruction(voice_context, voice_mood)
                     + (routing.PROMPT if route and route["prefs"]["tools"] else "")
-                    + "按语义选材。recall_origin回忆群聊填group，否则any。"
-                    '必填"recall_query":""和"material_focus":[]，现场够用保持空。旧事、偏好、关系、约定填检索词≤160字，补全对象日期，区分计划与更正，不猜答案。亲昵询问个人事实也查。'
-                    "material_focus选memory(旧事偏好)、self(自身活动)、daynote(日记)、profile(人物)、commitment(约定)、affect(自身情绪来源)。"
-                    "选self补activity_period(today/yesterday/recent)、activity_topic(具体主题或空串)，分清想做和做过。"
-                    "必填exchange：settled(应答亲近)、sharing(分享倾诉)、open(提问选择)、repair(纠错)、task(操作计算)。提及≠要求。"
-                    "answered是否确实回答前问或邀约（含反问、感受），默认false。"
-                    "expression_context选casual(闲聊)、praise(夸你)、support(倾诉)、other(问事求助优先)。"
-                    "expression_reference只选教学类别或空串，不当事实："
+                    + "必填\"recall_query\":\"\",\"material_focus\":[]，眼前够用如承接刚才的选择则保持空。旧事偏好约定或个人事实也查，检索词≤160字，分清计划更正，不猜答案。"
+                    "recall_origin回忆群聊填group，否则any。material_focus选memory旧事偏好、self自身活动、daynote日记、profile人物、commitment约定、affect情绪来源。"
+                    "self补activity_period(today/yesterday/recent)、activity_topic主题，想过≠做过。"
+                    "必填exchange：settled(应答亲近)、sharing(分享倾诉)、open(提问选择)、repair(纠错)、task(操作计算)。answered是否确实回答前问或邀约。"
+                    "必填expression_context选casual(闲聊)、praise(夸你)、support(倾诉)、other(问事求助优先)。"
+                    "expression_reference选教学类别或空串，不当事实："
                     + reference_catalog + "。"
                     + ("再填relevance、desirability(-1到1)、certainty、"
                     "agency(self/other/circumstance)、controllable、novelty、"
@@ -2409,6 +2408,7 @@ class XiaopMemory(Star):
                 )
             from .judge_usage import measured_chat
 
+            _judge_started = asyncio.get_running_loop().time()
             resp = await measured_chat(
                 provider,
                 "情绪判断" if emotion_only else "理解与情绪判断" if active else "对话理解",
@@ -2419,6 +2419,9 @@ class XiaopMemory(Star):
             if not emotion_only and route and not route.get("sealed"):
                 from .judge_usage import _usage_counts
                 route["judge_tokens"] = _usage_counts(resp)
+                if not route["judge_tokens"]:
+                    route["partial_usage"] = True
+                route["judge_ms"] = round((asyncio.get_running_loop().time() - _judge_started) * 1000)
             raw = str(getattr(resp, "completion_text", "") or "")
             match = re.search(r"\{.*\}", raw, re.S)
             if not match:
@@ -3663,7 +3666,7 @@ class XiaopMemory(Star):
             _coord.log(reason, "deferred", block)
         return not block
 
-    async def _deliver_contact(self,umo,chain,reason,started):
+    async def _deliver_contact(self,umo,chain,reason,started, *, expected_owner=None):
         from . import contact_context
         lock=getattr(self,"_contact_lock",None)
         if lock is None:
@@ -3671,6 +3674,8 @@ class XiaopMemory(Star):
         async with lock:
             owner=str(self.config.get("owner_id") or _owner_id())
             if not self._bool("enabled",True) or not _co.uses(_sharing.resolve(self),"proactive"):
+                return False
+            if expected_owner is not None and owner != expected_owner:
                 return False
             if reason in ("reminder","sleep","wake","miss","poke") and (
                 not owner or str(umo).rsplit(":",1)[-1]!=owner or ":GroupMessage:" in str(umo)
@@ -4282,8 +4287,8 @@ class XiaopMemory(Star):
             _here = os.path.dirname(os.path.abspath(__file__))
             if _here not in sys.path:
                 sys.path.insert(0, _here)
-            from proactive.config import load_live_config
-            from proactive.engine import tick as proactive_tick
+            from .proactive.config import load_live_config
+            from .proactive.engine import tick as proactive_tick
         except Exception as exc:
             logger.warning(f"[novira] proactive module unavailable: {exc}")
             return
@@ -4424,9 +4429,17 @@ class XiaopMemory(Star):
             _receipts["event"] = None
 
         async def generate(row, result):
+            from .proactive import context as contact
             _receipts.pop("inner", None)
+            _receipts.pop("proactive_context", None)
+            _receipts["eid"] = None
+            owner = str(self.config.get("owner_id") or _owner_id() or "")
+            private = contact.owner_target(row, owner)
+            _receipts["destination"] = row.get("umo")
+            _receipts["owner"] = owner
+            history_on = self._module_on("history")
             # 领走刚才**看过的那一条**机会；没看过就不领，避免把无关愿望结算掉。
-            _peeked = _receipts.get("event")
+            _peeked = _receipts.pop("event", None) if private else None
             if _peeked:
                 try:
                     if _receipts.get("queue").claim(_peeked["id"]):
@@ -4440,9 +4453,11 @@ class XiaopMemory(Star):
             minutes = int(row.get("idle_seconds") or 0) // 60
             recent_lines: list[str] = []
             try:
-                from proactive.engine import recent_sent
+                from .proactive.engine import recent_sent
 
-                recent_lines = recent_sent(config, 3)
+                if history_on and row.get("session_id"):
+                    recent_lines = await asyncio.to_thread(
+                        recent_sent, config, 3, session=row["session_id"], dest=row.get("umo"))
             except Exception:
                 recent_lines = []
             avoid = (
@@ -4464,32 +4479,16 @@ class XiaopMemory(Star):
                         str(_motive.get("why_now") or "没有更多原因")[:120],
                     )
                 )
-            elif row.get("owner_sleep_overdue"):
+            elif private and row.get("owner_sleep_overdue"):
                 opener = (
                     f"对方之前说准备睡觉，距上次说话约 {minutes // 60} 小时。不能确定是否已醒。"
-                    "你想问一句他醒了没、睡过头了没有，语气自然带点惦记，别像闹钟。\n"
+                    "不要假定对方已醒，也不要重复催问。\n"
                 )
             else:
-                opener = (
-                    f"现在没人跟你说话，你想主动找你说一句。"
-                    f"他已经 {minutes} 分钟没动静了。\n"
-                )
-            # Apply the scoped mood once, after checking the chat preferences.
-            recent_chat: list[str] = []
+                opener = f"距本会话上一次交流约 {minutes} 分钟。\n"
             try:
-                _hist = self._turn_history(_sharing.resolve(self))
-                _owner = str(self.config.get("owner_id") or _owner_id())
-                if _hist is not None:
-                    for t in _hist.turns(_owner, 12):
-                        if t.get("role") == "assistant" and (
-                            t.get("proactive") or str(t.get("message_id") or "").startswith("self:")
-                        ):
-                            continue
-                        body = str(t.get("text") or "").replace("\n", " ").strip()[:120]
-                        if body:
-                            recent_chat.append(
-                                ("- 对方：" if t.get("role") == "user" else "- 我：") + body
-                            )
+                hist = self._turn_history(_sharing.resolve(self)) if history_on else None
+                recent_chat = contact.chat_lines(hist, row, owner)
             except Exception:
                 recent_chat = []
             recent_block = (
@@ -4500,7 +4499,7 @@ class XiaopMemory(Star):
                 else ""
             )
             action_block = ""
-            if self._module_on("life"):
+            if private and self._module_on("life"):
                 try:
                     from . import self_study as _study
 
@@ -4530,17 +4529,8 @@ class XiaopMemory(Star):
                         }
                 except Exception:
                     action_block = ""
-            prompt = (
-                opener + avoid + recent_block + action_block + "要求：\n"
-                "1. 第一人称、口语，像突然想到什么就说一句，60 字以内\n"
-                "2. 不许客套，不许「在吗」「有什么可以帮你」\n"
-                "3. 不许编造具体的事，不点没发生过的细节；当天活动按【我的活动记录】核对时间，查过不等于正在做，不要重复分享刚说过的事\n"
-                "4. 只输出这句话本身，不要引号，不要解释\n"
-                "5. 先看最近聊天；已经聊过、刚一起吃过的、已经问过的事不要再问一遍，尤其不要再问刚回答过的「吃了没」\n"
-                "6. 别每次都拿海、水、浪、鱼、鲸鱼打比方——这些词最近用得太多了。"
-                "这次换别的：清单里有真实活动就说一件，没有就直接说想他，或问一件最近没聊过的事。"
-                "尾巴可以留，那是你自己的，但别拐回海里去\n"
-            )
+            limit = int(config.get("max_text_chars", 60))
+            prompt = opener + avoid + recent_block + action_block + contact.instructions(private, limit)
             try:
                 provider = self.context.get_using_provider()
                 if provider is None:
@@ -4553,7 +4543,7 @@ class XiaopMemory(Star):
                 if not persona:
                     return ""
                 if (
-                    self.config.get("affect_mode") == "assist" and self._emotion_active()
+                    private and self.config.get("affect_mode") == "assist" and self._emotion_active()
                     and profile["affect"] != "off"
                 ):
                     from reply.persona import mood_text
@@ -4586,7 +4576,7 @@ class XiaopMemory(Star):
                     import energy
 
                     prompt += "\n" + energy.hint_text()
-                if not _motive and not row.get("owner_sleep_overdue") and not action_block:
+                if private and not _motive and not row.get("owner_sleep_overdue") and not action_block:
                     try:
                         from . import inner_world
                         note = await asyncio.to_thread(
@@ -4606,7 +4596,10 @@ class XiaopMemory(Star):
                     ),
                 )
                 text = str(getattr(resp, "completion_text", "") or "").strip()
-                text = text[: int(config.get("max_text_chars", 60))]
+                if "[SKIP]" in text.upper():
+                    _receipt("decided_quiet", "respect_space")
+                    return None
+                text = contact.message(text, limit)
                 # 跟上一两条太像就重说一次：同一条"尾巴尖凉"连发四条，
                 # 不是惦记，是卡住了。重说还一样就这次不说话。
                 if text and recent_lines and _too_similar(text, recent_lines):
@@ -4615,19 +4608,19 @@ class XiaopMemory(Star):
                         resp2 = await measured_chat(
                             provider, "主动联系", prompt=prompt
                             + "\n刚才那句跟前面说过的太像了，换个完全不同的由头："
-                            "别再用同样的身体部位、同样的物件、同样的句式。\n",
+                            "没有新内容就只输出 [SKIP]。\n",
                             contexts=[],
                             system_prompt=prompt_profile.trim_persona(
                                 persona, profile["persona"]
                             ),
                         )
                         again = str(getattr(resp2, "completion_text", "") or "").strip()
-                        again = again[: int(config.get("max_text_chars", 60))]
+                        again = contact.message(again, limit)
                         if again and not _too_similar(again, recent_lines):
                             text = again
                         else:
                             _receipt("decided_quiet", "too_similar")
-                            return ""
+                            return None
                     except Exception:
                         _receipt("decided_quiet", "too_similar")
                         return ""
@@ -4645,6 +4638,10 @@ class XiaopMemory(Star):
                 return ""
 
         async def send(umo, text):
+            if (umo != _receipts.get("destination")
+                    or str(self.config.get("owner_id") or _owner_id() or "") != _receipts.get("owner")):
+                _receipt("decided_quiet", "destination_changed")
+                return False
             # 动作前做真实有效性复查：生成期间可能被取消、到期或改口。
             # 复查不过就停手，记准确终态，**不调用发送终端**。
             _eid = _receipts.get("eid")
@@ -4682,12 +4679,9 @@ class XiaopMemory(Star):
             _receipt("send_started", "adapter_call")
             try:
                 ok = bool(
-                    await self._deliver_contact(umo, MessageChain().message(text), "ordinary", contact_started)
+                    await self._deliver_contact(umo, MessageChain().message(text), "ordinary", contact_started,
+                                                expected_owner=_receipts["owner"])
                 )
-                if ok:
-                    self._note_own_line(
-                        umo, text, context=_receipts.get("proactive_context")
-                    )
             except Exception as exc:
                 logger.warning(
                     f"[novira] proactive send failed: {type(exc).__name__}: {exc}"
@@ -4710,7 +4704,7 @@ class XiaopMemory(Star):
                 try:
                     sender = str(umo).rsplit(":", 1)[-1]
                     self.waiting.note(f"owner:{sender}", text, target=umo)
-                except (sqlite3.Error, ValueError, TypeError, OSError) as exc:
+                except Exception as exc:
                     logger.warning(
                         f"[novira] waiting note failed: {type(exc).__name__}: {exc}"
                     )
@@ -4728,6 +4722,7 @@ class XiaopMemory(Star):
 
         if _co.custom(self.config):
             config = dict(config, _novira_off=tuple(_co.disabled(_sharing.resolve(self))))
+        config = dict(config, _history_by_sender=True)
         await proactive_tick(config=config, generate=generate, send=send)
 
     async def _study_loop(self):
@@ -4950,30 +4945,31 @@ class XiaopMemory(Star):
                 min_turns = int(self.config.get("extract_min_turns", 3))
                 idle = float(self.config.get("extract_idle_seconds", 120))
                 forced = bool(self._force_extract)
-                ready = self._buffer and (
+                # A durable batch may be the only work left after a restart.
+                pending_turns = (await asyncio.to_thread(self.automation.next_extract_turns)
+                                 if self.budget is not None else [])
+                if pending_turns is None:
+                    # Keep the registered batch intact while it waits for its budget.
+                    await asyncio.sleep(30)
+                    continue
+                ready = pending_turns or (self._buffer and (
                     len(self._buffer) >= min_turns
                     or (time.time() - self._last_turn) >= idle
                     or forced
-                )
+                ))
                 if forced:
                     self._force_extract = False
                 if ready:
                     if self.budget is None:
                         await asyncio.sleep(30)
                         continue
-                    pending_turns = self.automation.next_extract_turns()
                     if pending_turns:
                         turns = pending_turns
-                        owned = {
-                            str(t.get("user_msg_id") or t.get("receive_id"))
-                            for t in turns
-                        }
-                        self._buffer = [
-                            t
-                            for t in self._buffer
-                            if str(t.get("user_msg_id") or t.get("receive_id"))
-                            not in owned
-                        ]
+                        def source_id(t):
+                            return (t.get("session_id"), t.get("user_sender_id"),
+                                    str(t.get("user_msg_id") or t.get("receive_id") or ""))
+                        owned = {source_id(t) for t in turns if source_id(t)[-1]}
+                        self._buffer = [t for t in self._buffer if source_id(t) not in owned]
                     else:
                         turns = list(self._buffer)
                         self._buffer = []
@@ -5359,7 +5355,7 @@ class XiaopMemory(Star):
                                 memory_task, "failed", type(exc).__name__
                             )
                             logger.warning(
-                                f"[novira] 候选已保留待自动重处理: {type(exc).__name__}"
+                                f"[novira] 候选处理异常，已暂存供核对: {type(exc).__name__}"
                             )
                             continue
                         mid = result["memory_id"]
@@ -7711,7 +7707,7 @@ class XiaopMemory(Star):
             _here = os.path.dirname(os.path.abspath(__file__))
             if _here not in sys.path:
                 sys.path.insert(0, _here)
-            from reply import pipeline
+            from .reply import pipeline
             from reply.config import load_config as load_reply_config
             from reply.history import History
 

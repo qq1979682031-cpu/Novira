@@ -93,12 +93,11 @@ def instruction(ctx, dims=None):
                  + json.dumps(ctx["previous"], ensure_ascii=False, separators=(",", ":")) + "。")
     return (
         f"\n{scene}"
-        "私聊填delivery_focus（结合性格、精力、情绪的表达意图，≤12字），"
-        "按意图与双方处境自主选delivery=text或voice。"
-        "尊重收听条件。本次点播填delivery=request，request_quote摘本句原话。问能力、追问结果、引用和偏好不算点播。"
-        f"长期偏好：{pref}。多寡是长期倾向，不强制本次形式或交替。"
-        "voice_pref必填keep不变、more多发、less少发、off停用、reset取消偏好。"
-        + prior + "仅本人长期要求才改并逐字摘录voice_quote。单次、转述、假设不改。\n"
+        "按人设、精力、情绪填delivery_focus(表达意图≤12字)，结合收听环境、内容是否需复制、语气价值选delivery=text/voice。"
+        "仅本次点播填delivery=request并抄request_quote；询问能力或结果、引用、偏好不算。"
+        f"长期偏好：{pref}。多寡不强制形式或交替。"
+        "voice_pref填keep不变/more多/less少/off停/reset取消。"
+        + prior + "仅本人长期要求才改并抄voice_quote，单次、转述、假设不改。\n"
     )
 
 

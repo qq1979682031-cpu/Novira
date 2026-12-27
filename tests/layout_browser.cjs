@@ -21,7 +21,7 @@ const fixtures={
     auxiliary:{items:[{kind:'表达理解',known_calls:1,known_tokens:100,estimated_calls:1,estimated_tokens:21,calls:2}]}},
   '/api/lessons':{ok:true,pending:list(9,id=>({id,lesson:text,topic:'主题'})),active:[{id:103,lesson:'已生效'}]},
   '/api/interests':{interests:[{topic:"it's a test",at:100,weight:1}]},
-  '/api/settings':{runtime:{matched:true,sharing:{plugins:{peer:{label:'示例插件'}},providers:{voice:['peer']}}},categories:[
+  '/api/settings':{runtime:{matched:true,sharing:{plugins:{peer:{label:'示例插件',roles:['memory']}},providers:{voice:['peer']}}},categories:[
     {key:'forgetting',title:'遗忘',items:presets.map(path=>({file:'forgetting',path,label:path,value:1,type:'float'}))},
     {key:'identity',title:'身份',items:[]},
     {key:'coexistence',title:'功能分工',items:[
@@ -173,7 +173,10 @@ async function run(browser,width){
   assert.equal(await p.locator('.role-select').count(),0);
   await mode.selectOption('自由组合');
   await p.locator('#pick-voice').selectOption('自动让位');
-  await p.locator('#pick-memory').selectOption('指定:peer');
+  await p.locator('#pick-voice').selectOption('指定:peer');
+  await p.getByRole('button',{name:'取消',exact:true}).click();
+  assert.equal(await p.locator('#pick-voice').inputValue(),'自动让位');
+  await p.locator('#pick-memory').selectOption('核验:peer');
   assert.match(await p.locator('.role-summary').innerText(),/私聊 · 星芽/);
   await p.locator('#pick-group').selectOption('停用');
   assert.match(await p.locator('.role-summary').innerText(),/群聊 · AstrBot/);
@@ -183,7 +186,7 @@ async function run(browser,width){
   const changes=Object.fromEntries(saved.at(-1).values.map(o=>[o.path,o.value]));
   assert.equal(changes.coexist_voice,true);
   assert.equal(changes.coexist_policy_voice,'自动让位');
-  assert.equal(changes.coexist_policy_memory,'指定:peer');
+  assert.equal(changes.coexist_policy_memory,'核验:peer');
   assert.equal(changes.coexist_group,false);
   assert.deepEqual(errors,[]);
   await p.close();

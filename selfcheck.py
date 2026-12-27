@@ -760,7 +760,27 @@ def check_understanding():
                 hint="" if ok and coordinated else "请核对插件版本及文件是否完整。")
 
 
+def check_memory_queue():
+    from contextlib import closing
+    from queue_health import ACTIVE, QUEUE_STATE
+    name = "记忆任务核对"
+    with closing(sqlite3.connect(Path(DB).resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "memory_retry_jobs" not in tables:
+            return health.item(name, "wait", "尚无记忆任务记录")
+        if "source_tasks" not in tables:
+            return health.item(name, "wait", "来源记录尚不可用，暂不能核实任务状态")
+        counts = dict(con.execute(f"SELECT {QUEUE_STATE}, COUNT(*) FROM memory_retry_jobs j "
+                                  f"WHERE {ACTIVE} GROUP BY {QUEUE_STATE}"))
+    unknown, deferred = counts.get("unknown_request", 0), counts.get("deferred", 0)
+    if unknown or deferred:
+        return health.item(name, "wait", f"{deferred} 项暂存，{unknown} 项请求结果待核对",
+                           "到概览 → 运行状态展开处理建议。结果未知时先核对用量，避免重复提交。")
+    return health.item(name, "ok", "没有发现搁置或结果未知的记忆请求")
+
+
 CHECKS = (
+    check_memory_queue,
     check_compat,
     check_understanding,
     check_modules,

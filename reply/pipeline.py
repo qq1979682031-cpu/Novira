@@ -38,8 +38,13 @@ def plugin_module(name: str):
     root = here.parent  # 插件根目录
     errors = []
     candidates = [name]
-    if __package__:
-        candidates.append(__package__.rsplit(".", 1)[0] + "." + name)
+    if __package__ and "." in __package__:
+        scoped = __package__.rsplit(".", 1)[0] + "." + name
+        # These helpers must follow the plugin lifecycle after a hot reload.
+        if name in ("understanding_route", "turn_understanding", "inner_world", "inner_review"):
+            candidates.insert(0, scoped)
+        else:
+            candidates.append(scoped)
     # reply 被当成顶层包时，上面两种都可能失败：把插件根目录挂进 sys.path 再试
     import sys as _sys
 
@@ -115,6 +120,7 @@ def _turns_to_prompt(
                 "who": speaker or "对方",
                 "text": str(item.get("text") or ""),
                 "ts": _safe_ts(item.get("at")),
+                "voice": item.get("voice") is True,
             }
         )
     return out
@@ -2213,9 +2219,23 @@ async def reply(
     # 时间块直接取打包后被保留的那一份：预算把它淘汰了，这里就真的空了，
     # 不再出现"预算里没算、提示词里却有"的两套账。
     time_block = next((u["text"] for u in kept_units if u.get("kind") == "time"), "")
+    # Only shorten older dialogue for a verified, self-contained exchange.
+    # Keep time anchors, context retrieval, privacy gates and raw history intact.
+    routing = plugin_module("understanding_route")
+    compact = bool(kind == "private" and not media_context and not conversation_context
+                   and not extra_hint and not (action_media or {}).get("context")
+                   and routing.local_exchange(understanding, user_text))
+    if route is not None:
+        route["history_total"] = len(prompt_turns) - 1
+        route["compact"] = compact
+    if compact:
+        prompt_turns = prompt_turns[-13:]  # 12 previous messages plus current text
+    if route is not None:
+        route["history_used"] = len(prompt_turns) - 1
     messages = shadow.build_prompt(
         prompt_turns,
         memories,
+        compact=compact,
         lookback=False,
         mood=mood,
         energy=energy_prompt,
@@ -2511,7 +2531,7 @@ async def reply(
                 }
                 total = sum(len(m["content"]) for m in messages)
                 try:
-                    _rules_text = shadow._profile_rules()
+                    _rules_text = shadow._profile_rules(compact=compact)
                 except Exception:
                     _rules_text = ""
                 _rules_chars = len(_rules_text) + (_reply_job or {}).get("delivery_chars", 0) + (
@@ -2616,6 +2636,7 @@ async def reply(
             except Exception:
                 pass
 
+            _reply_start = time.monotonic()
             if agent is not None:
                 resp = await asyncio.wait_for(
                     agent(
@@ -2636,7 +2657,8 @@ async def reply(
                 )
             if route is not None:
                 try:
-                    route["tokens"] = plugin_module("judge_usage")._usage_counts(resp)
+                    routing.add_usage(route, plugin_module("judge_usage")._usage_counts(resp),
+                                      round(1000 * (time.monotonic() - _reply_start)))
                 except Exception as exc:
                     _skip("usage_receipt", exc)
             if _save_sample is not None:

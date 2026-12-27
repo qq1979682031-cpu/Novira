@@ -1603,11 +1603,13 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
             self.route.persist(self.correction(6*day, "我想先讲完", "跟他谈谈", **opts), {})
         self.assertEqual(self.inner_turn(day*7)["route"]["_skills"], [])
         pending = self.correction(8*day, "不需要建议啦", "问问家人")
+        saved = self.route.overview(key)["turns"]
         self.route.configure(key, {"practice":False})
         self.assertNotIn("_skills", self.inner_turn(day*9)["route"])
         self.route.configure(key, {"practice":True})
         self.route.persist(pending, {})
-        self.assertFalse(any("practice" in t for t in self.route.overview(key)["turns"]))
+        self.assertEqual(self.route.overview(key)["turns"], saved)
+        self.route.configure(key, {}, clear=True)
         with closing(self.route._open()) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM inner_evidence").fetchone()[0], 0)
 
@@ -1639,6 +1641,9 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("反馈", str(db.execute("SELECT * FROM inner_evidence").fetchall()))
         self.route.configure(key, {"record": False})
         with closing(self.route._open()) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM inner_evidence").fetchone()[0], 48)
+        self.route.configure(key, {}, clear=True)
+        with closing(self.route._open()) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM inner_evidence").fetchone()[0], 0)
 
     def test_practice_verified_review_can_only_corroborate(self):
@@ -1659,6 +1664,7 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         from test_novira import inner_world as iw
         st = self.inner_turn(10, wish="再聊聊电影",hold=True)
         self.assertNotIn("电影",iw.hint(st))
+        self.assertNotIn("_wish", self.inner_turn(10, wish="再说一会", move="亲近")["route"])
         self.route.persist(st,{})
         self.assertNotIn("电影",str(self.route.overview(st["route"]["key"])))
         self.assertFalse(self.inner_turn(11,channel="different")["route"]["_seen"])
@@ -1832,9 +1838,10 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.inner_turn(10+2*iw.DAY)["route"]["_seen"])
         key=first["route"]["key"]
         self.route.configure(key,dict(inner=False))
+        self.assertFalse(self.inner_turn(14)["route"].get("_seen"))
         self.route.configure(key,dict(inner=True))
         self.route.persist(pending,{})
-        self.assertFalse(self.inner_turn(14)["route"]["_seen"])
+        self.assertEqual(list(self.inner_turn(14)["route"]["_seen"].values())[0][2],"待核")
         self.route.persist(self.inner_turn(15,hold=True,wish="想去游泳"),{})
         self.route.configure(key,{},clear=True)
         self.assertFalse(self.inner_turn(16)["route"]["_seen"])
@@ -1900,7 +1907,7 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(review.finish(job,data,now),"changed")
         self.route.configure(job["key"],dict(reflection=False))
         self.route.configure(job["key"],dict(reflection=True))
-        self.assertIsNone(review.batch(job["key"],now+3600))
+        self.assertIsNotNone(review.batch(job["key"],now+3600))
         self.assertEqual(review.finish(job,data,now+3600),"changed")
 
     def test_intercepts_are_local_cautions_not_dialogue(self):
@@ -2130,6 +2137,43 @@ class UnderstandingRouting(unittest.IsolatedAsyncioTestCase):
                      expression=dict(text_sha=digest, exchange="sharing"))
         u.settle(state, "昨天" if stale else "今天")
         return r
+
+    def test_contact_history_scope_and_silence(self):
+        from test_novira.proactive import context as contact
+        row = dict(session_id="12", session_kind="private", umo="one:FriendMessage:12")
+        hist = Mock()
+        hist.turns.return_value = [
+            dict(role="user", text="legacy"),
+            dict(role="user", text="match", umo=row["umo"]),
+            dict(role="user", text="other", umo="two:FriendMessage:12"),
+            dict(role="assistant", text="repeat", umo=row["umo"], proactive=True),
+        ]
+        self.assertTrue(contact.owner_target(row, "12"))
+        self.assertFalse(contact.owner_target(row, "13"))
+        self.assertFalse(contact.owner_target(dict(row, session_kind="group"), "12"))
+        self.assertEqual(contact.chat_lines(hist, row, "12"), ["- 对方：legacy", "- 对方：match"])
+        self.assertEqual(contact.chat_lines(None, row, "12"), [])
+        self.assertEqual(contact.chat_lines(hist, dict(row, umo="one:GroupMessage:12"), "12"), [])
+        self.assertEqual(contact.message("  [skip] ", 2), "")
+        self.assertEqual(contact.message("你好", 20), "你好")
+
+    def test_compact_only_for_grounded_social_message(self):
+        u = self.route
+        r = self.turn([])
+        r.update(exchange="settled")
+        state = dict(owner_private=True, route=r, expression=dict(context="casual", text_sha=r["sha"]),
+                     evidence=dict(relation="new"), retrieval=dict(text_sha=r["sha"]))
+        self.assertTrue(u.local_exchange(state,"今天"))
+        for change in (dict(selected=["web"]),dict(skip=False),dict(plan_requested=True),
+                       dict(exchange="task"), dict(private=False),dict(unverified=True)):
+            self.assertFalse(u.local_exchange(dict(state, route=dict(r,**change)), "今天"))
+        self.assertFalse(u.local_exchange(dict(state, evidence=dict(relation="follow")), "今天"))
+        self.assertFalse(u.local_exchange(state, "昨天"))
+        u.add_usage(r, {"total_tokens":32}, 10)
+        u.add_usage(r, None, 25)
+        u.add_usage(r, {"total_tokens":20}, 7)
+        self.assertEqual((r["tokens"]["total_tokens"],r["reply_requests"],r["reply_ms"]), (52,3,42))
+        self.assertTrue(r["partial_usage"])
 
     def test_current_quote_and_scoped_continuation(self):
         from test_novira.turn_understanding import ground

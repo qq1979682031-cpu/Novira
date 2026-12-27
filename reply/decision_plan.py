@@ -134,6 +134,7 @@ async def build(provider, text: str, meaning: str, recent, facts: str = "", *, r
                 route["plan_tokens"] = counts
                 route.pop("plan_estimate", None)
             else:
+                route["partial_usage"] = True
                 route["plan_estimate"] = int(.59 * (len(prompt) + len(INSTRUCTION) + len(raw)))
         data = _json_object(raw)
         plan = _clean(data)

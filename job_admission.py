@@ -186,11 +186,36 @@ class JobAdmission:
                 "granted_at": datetime.now(timezone.utc).isoformat(),
             }
 
+    @staticmethod
+    def _resume_unsent(con, row):
+        """Only the pre-transport state is proof that no request left this process."""
+        purpose = row["budget_purpose"]
+        if purpose not in ("extract", "repair") or row["attempts"] != 1:
+            return False
+        if ((purpose == "extract" and row["kind"] != "batch")
+                or (purpose == "repair" and row["kind"] not in ("pending", "memory", "import"))):
+            return False
+        key = row["budget_request_key"]
+        if key != f"{purpose}:{row['job_key']}:attempt:1":
+            return False
+        # mark_sent() is mandatory before transport. Keep the old key as an
+        # audit receipt and allocate a distinct key on the final bounded attempt.
+        changed = con.execute(
+            "UPDATE memory_model_budget SET state='released',reason='worker_stopped_before_send',updated_at=? "
+            "WHERE request_key=? AND purpose=? AND state='reserved'",
+            (datetime.now(timezone.utc).isoformat(), key, purpose)).rowcount
+        if not changed:
+            return False
+        con.execute("UPDATE memory_retry_jobs SET state=?,budget_reason='recovered_unsent',"
+                    "budget_owner_pid=NULL,budget_owner_started=NULL,due_at=?,updated_at=? WHERE id=?",
+                    ("queued_extract" if purpose == "extract" else "pending", time.time(), time.time(), row["id"]))
+        return True
+
     def recover_dead_owners(self):
         """Conservatively preserve unknown requests owned by proven-dead workers.
 
         Returns:
-            Number of orphan jobs isolated. No refunds or retries are authorized.
+            Orphans handled. A possibly transmitted request is never reissued.
         """
         changed = 0
         with closing(sqlite3.connect(self.path, timeout=10)) as con, con:
@@ -217,6 +242,9 @@ class JobAdmission:
                     except (psutil.AccessDenied, TypeError):
                         continue
                     if alive:
+                        continue
+                    if table == "memory_retry_jobs" and self._resume_unsent(con, row):
+                        changed += 1
                         continue
                     con.execute(
                         f"UPDATE {table} SET state='unknown_request',budget_reason='interrupted_request_unknown',updated_at=? WHERE id=?",

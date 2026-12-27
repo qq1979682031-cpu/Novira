@@ -38,12 +38,14 @@ def eligible(rows):
                for a in rows if a[3] == "user" for b in rows)
 
 
-def available(db, key, channel, now):
+def available(db, key, channel, now, *, reviews=True):
     groups = {}
     for code, at, source, prior, origin in db.execute(
             "SELECT code, at, source, prior, origin FROM inner_evidence "
             "WHERE scope=? AND channel=? AND at>? AND at<? ORDER BY at DESC",
             (key, channel, now-WINDOW, now)):
+        if origin == "review" and not reviews:
+            continue
         if code in LESSONS and origin in ("user", "review"):
             groups.setdefault(code, []).append((at, source, prior, origin))
     return [code for code, rows in groups.items() if eligible(rows)]
@@ -128,7 +130,7 @@ def remember(db, r, report):
     elif pair := r.get("_mistake"):
         code, prior = pair
         if add(db, key, channel, r["_source"], at, code, r["text"], prior, "user"):
-            live = available(db, key, channel, at+0.001)
+            live = available(db, key, channel, at+0.001, reviews=r["prefs"]["reflection"])
             report["practice"] = ["可参考" if code in live else "待印证", LESSONS[code]]
     elif code := r.get("_apply"):
         report["practice"] = ["本轮参考", LESSONS[code]]

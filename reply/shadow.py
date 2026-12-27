@@ -441,6 +441,7 @@ def build_prompt(
     openings: list[str] | None = None,
     time_block: str = "",
     now_ts: float | None = None,
+    compact: bool = False,
 ) -> list[dict]:
     # 整轮共用一个 now：历史里的相对标注、时间块、当前轮都用它，
     # 避免同一份提示词里出现两个"现在"。
@@ -561,7 +562,7 @@ def build_prompt(
             + _localize(user),
         },
         *recent_messages,
-        {"role": "system", "content": _localize(_profile_rules())},
+        {"role": "system", "content": _localize(_profile_rules(compact=compact))},
         {"role": "user", "content": _localize(last_text)},
     ]
 
@@ -589,12 +590,12 @@ def _profile_persona() -> str:
         return persona_text()
 
 
-def _profile_rules() -> str:
+def _profile_rules(*, compact=False) -> str:
     try:
         from . import prompt_profile
 
         return prompt_profile.rules_block(
-            prompt_profile.config()["rules"], persona_text()[:1500]
+            prompt_profile.config()["rules"], persona_text()[:1500], compact=compact
         )
     except Exception:
         return "请以「我」的身份，回一句最自然的话。\n"

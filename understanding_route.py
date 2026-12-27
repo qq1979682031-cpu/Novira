@@ -24,10 +24,39 @@ GROUPS = {
     "voice": ("speak_aloud",),
 }
 PROMPT = (
-    "archive_request仅本人要翻私聊原文或证据填true，普通回忆另查。tools数组按需选本轮能力，默认[]，"
-    "web联网、cross_chat跨会话转达、busy标忙、voice未定形式时语音、draw绘图、meme发表情或重发、save收藏或查图、persona本人同意修改人设。"
-    "区分未完请求和转述、假设、取消。"
+    "仅本人要查私聊原话/证据才填archive_request=true。tools数组默认[]，按需选web联网、"
+    "cross_chat跨会话、busy标忙、voice未定形式、draw绘图、meme发表情/重发、save收藏查图、persona经本人同意改人设。"
+    "转述、假设、取消不执行。"
 )
+
+
+def local_exchange(state, text):
+    """Compact only self-contained social turns grounded in the latest message."""
+    state = state or {}
+    route = state.get("route") or {}
+    expr = state.get("expression") or {}
+    recall = state.get("retrieval") or {}
+    return bool(state.get("owner_private") and route.get("private") and route.get("sealed")
+                and route.get("valid") and not route.get("unverified") and not route.get("timed_out")
+                and route.get("sha") == expr.get("text_sha") == recall.get("text_sha") == signature(text)
+                and (state.get("evidence") or {}).get("relation") == "new"
+                and route.get("mode") == "selected" and route.get("selected") == []
+                and route.get("skip") is True and not route.get("focus")
+                and not route.get("plan_requested") and not state.get("last_action")
+                and not expr.get("answered") and not expr.get("feelings_asked")
+                and not state.get("voice_requested") and not route.get("_mention")
+                and route.get("exchange") == "settled" and expr.get("context") in ("casual", "praise"))
+
+
+def add_usage(route, counts, elapsed_ms):
+    """Retries count too. Missing usage is unknown, never zero spend."""
+    route["reply_ms"] = route.get("reply_ms", 0) + elapsed_ms
+    route["reply_requests"] = route.get("reply_requests", 0) + 1
+    if not counts:
+        route["partial_usage"] = True
+        return
+    previous = route.get("tokens") or {}
+    route["tokens"] = {k: previous.get(k, 0) + v for k, v in counts.items()}
 
 
 def signature(text):
@@ -81,26 +110,13 @@ def configure(key, changes, clear=False):
     with closing(_open()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         values, epoch = _prefs(db, key)
-        values.update(changes)
-        reset_inner = clear or not values["record"] or not values["inner"]
-        reset_review = reset_inner or changes.get("reflection") is False
-        reset_practice = reset_inner or changes.get("practice") is False
-        if reset_review or reset_practice:
+        # Fence writes from in-flight turns and reviews, including pause/resume.
+        if clear or any(values[k] != v for k, v in changes.items()):
             epoch += 1
-        if reset_review:
-            db.execute("DELETE FROM inner_samples WHERE scope=?", (key,))
-            db.execute("DELETE FROM inner_evidence WHERE scope=? AND origin='review'", (key,))
-        if reset_practice:
-            db.execute("DELETE FROM inner_evidence WHERE scope=?", (key,))
-            db.execute("UPDATE turns SET data=json_remove(data,'$.practice') WHERE scope=? "
-                       "AND json_extract(data,'$.practice') IS NOT NULL", (key,))
-        if reset_inner:
-            db.execute("DELETE FROM inner_notes WHERE scope=?", (key,))
-        elif changes.get("reflection") is False:
-            db.execute("DELETE FROM inner_notes WHERE scope=? AND json_extract(detail,'$.origin')='review'", (key,))
-        if clear or not values["record"]:
-            db.execute("DELETE FROM turns WHERE scope=?", (key,))
-            db.execute("DELETE FROM actions WHERE scope=?", (key,))
+        values.update(changes)
+        if clear:
+            for table in ("turns", "actions", "inner_samples", "inner_evidence", "inner_notes"):
+                db.execute(f"DELETE FROM {table} WHERE scope=?", (key,))
         db.execute("INSERT OR REPLACE INTO settings VALUES(?,?,?)",
                    (key, json.dumps(values), epoch))
         return values
@@ -298,7 +314,8 @@ def persist(state, media):
     row = {k: r[k] for k in (
         "at", "private", "recent", "text", "mode", "status", "identity", "selected", "exchange",
         "focus", "retrieved", "hits", "materials", "available", "calls", "schema", "archive",
-        "delivery", "sent", "tokens", "judge_tokens", "timed_out", "fallback", "room", "plan"
+        "delivery", "sent", "tokens", "judge_tokens", "judge_ms", "reply_ms", "reply_requests",
+        "partial_usage", "history_total", "history_used", "compact", "timed_out", "fallback", "room", "plan"
     ) if k in r}
     if __package__:
         from .reply.action_status import snapshot

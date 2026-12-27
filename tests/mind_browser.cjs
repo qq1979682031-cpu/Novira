@@ -104,6 +104,11 @@ async function exercise(browser,embedded){
       await f.locator('.mi-setting input').first().click();
       await f.getByText('偏好已保存').waitFor();
       assert.equal(prefs.card,false);
+      await f.getByRole('switch',{name:'保存理解记录'}).click();
+      await f.getByRole('button',{name:'清空理解记录'}).click();
+      await f.getByRole('button',{name:'取消',exact:true}).click();
+      assert.equal(prefs.record,false);
+      assert.equal(turns.length,2);
     }
   }
   unavailable=true;

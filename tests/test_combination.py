@@ -49,7 +49,8 @@ def setUpModule():
     mods.start()
     unittest.addModuleCleanup(mods.stop)
     from test_novira import coexistence as co, sharing, main
-    from reply import pipeline, history
+    from test_novira.reply import pipeline
+    from reply import history
     assert Path(main.DEFAULT_DB).is_relative_to(sandbox.name)
 
 
@@ -198,6 +199,8 @@ class Modules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(jobs), {1, 3})
             self.assertEqual(jobs[1]["reason"], "extract_truncated")
             self.assertIsNone(jobs[1]["due_at"])
+            self.assertEqual(jobs[1]["category"], "核对内容")
+            self.assertEqual(jobs[3]["category"], "核对用量")
             self.assertNotIn("sensitive", str(jobs))
 
     async def test_reload_stops_only_the_owned_panel(self):
@@ -294,6 +297,89 @@ class Modules(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(req.extra_user_content_parts, [])
         event.stop_event.assert_not_called()
 
+    def test_verified_assignment_keeps_other_roles_and_follows_current_provider(self):
+        app = self.app
+        app.config = dict(options("voice","draw"), coexist_policy_voice="核验:peer",
+                          coexist_policy_draw="核验:peer")
+        peer = Obj(name="peer", activated=True, star_cls=Obj(novira_capabilities={"draw":True}))
+        app.context.get_all_stars=lambda:[peer]
+        self.assertTrue(co.uses(sharing.resolve(app), "voice"))
+        self.assertFalse(co.uses(sharing.resolve(app), "draw"))
+        peer.star_cls.novira_capabilities.update(voice=True)
+        self.assertFalse(co.uses(sharing.resolve(app), "voice"))
+        self.assertTrue(co.uses(sharing.resolve(app, Obj(plugins_name=[])), "voice"))
+        peer.activated=False
+        self.assertTrue(co.uses(sharing.resolve(app), "voice"))
+        app.config["coexist_voice"]=False
+        self.assertFalse(co.uses(sharing.resolve(app), "voice"))
+
+    def test_startup_imports_existing_pending_once(self):
+        import sqlite3
+        from contextlib import closing
+        from test_novira.memory_automation import MemoryAutomation
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "startup.db"
+            def connect():
+                con = sqlite3.connect(path)
+                con.row_factory = sqlite3.Row
+                return con
+            auto = MemoryAutomation(Obj(eval_enabled=True, db_path=path, _conn=connect))
+            with closing(connect()) as con, con:
+                con.executescript("""
+                    CREATE TABLE pending(id, text, category, tags, importance, payload);
+                    CREATE TABLE memories(id, text, category, tags, importance, created_at, status);
+                    CREATE TABLE memory_eval(memory_id, state);
+                    CREATE TABLE memory_audit(id, memory_id, event, detail);
+                """)
+                con.execute("INSERT INTO pending VALUES(1,'demo','fact','[]',1,?)",
+                            (json.dumps({"source_turns":[{"user":"example"}]}),))
+            for _ in range(2):
+                self.assertEqual(auto.import_pending(), 1)
+                auto.enqueue("batch", {"turns":[]}, "old")
+            with closing(connect()) as con:
+                self.assertEqual([tuple(x) for x in con.execute(
+                    "SELECT job_key,state FROM memory_retry_jobs ORDER BY id")],
+                    [("pending:1","pending"), ("old","deferred")])
+                self.assertEqual(con.execute("SELECT count(*) FROM pending").fetchone()[0], 1)
+
+    def test_only_proven_unsent_reservations_can_resume(self):
+        import sqlite3
+        from contextlib import closing
+        from test_novira.job_admission import JobAdmission
+        from test_novira.model_budget import ModelBudget
+        from test_novira.memory_automation import MemoryAutomation
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"jobs.db"
+            def connect():
+                con=sqlite3.connect(path)
+                con.row_factory=sqlite3.Row
+                return con
+            store=Obj(eval_enabled=True,db_path=path,_conn=connect)
+            budget=ModelBudget(path,10000,10)
+            auto=MemoryAutomation(store,budget=budget)
+            gate=JobAdmission(path,budget)
+            for i in (1,2):
+                auto.begin_batch([dict(user_msg_id=i)])
+                grant=gate.admit(i,"extract",50,50)
+                if i==2:
+                    budget.mark_sent(grant["request_key"])
+            self.assertEqual(gate.recover_dead_owners(),0)
+            with closing(connect()) as con, con:
+                con.execute("UPDATE memory_retry_jobs SET budget_owner_started=0")
+            self.assertEqual(gate.recover_dead_owners(),2)
+            self.assertEqual(gate.recover_dead_owners(),0)
+            self.assertEqual(auto.next_extract_turns(),[dict(user_msg_id=1)])
+            with closing(connect()) as con, con:
+                con.execute("UPDATE memory_retry_jobs SET due_at=? WHERE id=1", (4102444800,))
+            self.assertIsNone(auto.next_extract_turns())
+            with closing(connect()) as con, con:
+                con.execute("UPDATE memory_retry_jobs SET due_at=0 WHERE id=1")
+            self.assertFalse(gate.admit(2,"extract",50,50)["allowed"])
+            self.assertTrue(gate.admit(1,"extract",50,50)["allowed"])
+            with closing(connect()) as con:
+                self.assertEqual([r[0] for r in con.execute("SELECT state FROM memory_model_budget ORDER BY rowid")],
+                                 ["released","unknown","reserved"])
+
     def test_external(self):
         app = self.app
         app.config = dict(options("memory","understanding", mode="插件共存"), api_key="private")
@@ -336,6 +422,34 @@ class Modules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(record.call_count,2)
             self.assertEqual(app.history.save.call_count,2)
         app._schedule_affect.assert_not_called()
+
+    async def test_contact_owner_changed_before_delivery(self):
+        self.app.config = options("proactive")
+        self.app.config["owner_id"] = "13"
+        ok = await self.app._deliver_contact("qq:FriendMessage:12","hello","ordinary",
+                                             time.time(),expected_owner="12")
+        self.assertFalse(ok)
+        self.app.context.send_message.assert_not_called()
+
+    async def test_measured_composer_history_window(self):
+        from test_novira import understanding_route as routing
+        cfg = dict(_novira_off=tuple(co.disabled(options("compose","understanding"))), _novira_energy=False)
+        turns = [dict(role="user",text=f"散步{i}",at=time.time()-60) for i in range(24)]
+        for relation, expected in (("new", 12), ("follow", 24)):
+            text = "早呀"
+            provider = Obj(text_chat=AsyncMock(return_value=Obj(completion_text="早",
+                raw_completion={"usage":{"prompt_tokens":21,"completion_tokens":2,"total_tokens":23}})))
+            r = routing.begin(text, True, time.time(), turns)
+            routing.accept(r,dict(understanding="问好",tools=[]),r["sha"])
+            state = dict(owner_private=True,route=r,meaning="问好",evidence=dict(relation=relation),
+                expression=dict(exchange="settled",context="casual",text_sha=r["sha"]),
+                retrieval=dict(query="",focus_complete=True,focus=[],text_sha=r["sha"]))
+            routing.settle(state,text)
+            result = await pipeline.reply(self.app.store,provider,"12",text,turns,cfg,understanding=state)
+            self.assertFalse(result["fallback"])
+            self.assertEqual((r["history_used"], r["history_total"]), (expected, 24))
+            self.assertEqual(r["tokens"]["total_tokens"],23)
+            self.assertEqual(len(turns),24)
 
     async def test_composer_pipeline_off(self):
         app = self.app
@@ -628,6 +742,10 @@ class ContactCounters(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.live_state({}).sessions["12"]["unanswered"], 4)
         self.engine._log(dict(sent=True, text="test"), self.cfg)
         self.assertEqual(self.engine.recent_sent(self.cfg), ["test"])
+        for dest, text in [("one:FriendMessage:12", "private"), ("two:FriendMessage:12", "other"),
+                           ("one:GroupMessage:12", "group")]:
+            self.engine._log(dict(session_id="12", umo=dest, sent=True, text=text), self.cfg)
+        self.assertEqual(self.engine.recent_sent(self.cfg, session="12", dest="one:FriendMessage:12"), ["private"])
         self.assertTrue((self.root/"custom/log.jsonl").is_file())
 
     async def test_private_only_and_opt_out(self):
@@ -644,6 +762,27 @@ class ContactCounters(unittest.IsolatedAsyncioTestCase):
             await app.reply_handler(message())
         self.assertEqual(self.state.live_state().sessions["12"]["unanswered"], 4)
         self.assertEqual(self.state.live_state().sessions["group:12"]["unanswered"], 4)
+
+    async def test_quiet_contact_does_not_call_every_tick_or_charge_send_quota(self):
+        self.write(count=0)
+        generator = AsyncMock(return_value=None)
+        first = await self.engine.tick(self.cfg, generator, self.send, self.now)
+        second = await self.engine.tick(self.cfg, generator, self.send, self.now+60)
+        self.assertIn("安静", first[0]["reason"])
+        self.assertIn("冷却", second[0]["reason"])
+        generator.assert_awaited_once()
+        self.send.assert_not_awaited()
+        state = self.state.live_state()
+        self.assertEqual(state.sessions["12"]["unanswered"], 0)
+        self.assertEqual(state.global_state["sent_today"], 2)
+
+    async def test_history_pause_does_not_log_body(self):
+        self.write(count=0)
+        self.cfg["_novira_off"] = ("energy", "promises", "history")
+        result = await self.engine.tick(self.cfg, AsyncMock(return_value="private"), self.send, self.now)
+        self.assertTrue(result[0]["sent"])
+        self.assertNotIn("text", result[0])
+        self.assertEqual(self.engine.recent_sent(self.cfg), [])
 
     async def test_exact_replay_and_actual_unanswered(self):
         legacy = self.root/"proactive_live_state.json"

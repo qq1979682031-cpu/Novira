@@ -1,6 +1,7 @@
 """有凭证的自动收录和限额重处理；不把失败、沉默、格式合格当成事实正确。"""
 
 import copy
+from contextlib import closing
 
 try:
     from .identity_who import owner_id as _owner_id
@@ -144,16 +145,24 @@ class MemoryAutomation:
         """Read a previously registered unsent batch without changing its grouping.
 
         Returns:
-            Exact original turns, or an empty list. Unknown sent jobs are excluded.
+            Original turns, [] when empty, or None while the batch is not due.
         """
         if self.budget is None:
             return []
         con = self.store._conn()
         try:
             row = con.execute(
-                "SELECT payload FROM memory_retry_jobs WHERE state='queued_extract' OR (state='waiting_budget' AND budget_purpose='extract') ORDER BY id LIMIT 1"
+                "SELECT payload, (due_at<=? AND (state='queued_extract' OR "
+                "COALESCE(julianday(budget_next_at),0)<=julianday('now'))) AS ready "
+                "FROM memory_retry_jobs WHERE kind='batch' AND attempts<2 AND "
+                "(state='queued_extract' OR (state='waiting_budget' AND budget_purpose='extract')) "
+                "ORDER BY ready DESC,id LIMIT 1", (time.time(),)
             ).fetchone()
-            return json.loads(row["payload"]).get("turns", []) if row else []
+            if not row:
+                return []
+            if not row["ready"]:
+                return None
+            return json.loads(row["payload"]).get("turns", [])
         finally:
             con.close()
 
@@ -204,7 +213,7 @@ class MemoryAutomation:
                     "unknown_request"
                     if error
                     in ("budget_transport_unknown", "budget_accounting_unknown")
-                    else (("pending" if raw else "deferred") if error else "done")
+                    else ("deferred" if error else "done")
                 ),
                 dumps({"error": error, "raw_output": raw, "usage": usage}),
                 now,
@@ -228,8 +237,8 @@ class MemoryAutomation:
         c = self.store._conn()
         now = time.time()
         c.execute(
-            "INSERT OR IGNORE INTO memory_retry_jobs(job_key,kind,payload,state,due_at,updated_at) VALUES(?,?,?,'pending',?,?)",
-            (key, kind, dumps(payload), now + 300, now),
+            "INSERT OR IGNORE INTO memory_retry_jobs(job_key,kind,payload,state,due_at,updated_at) VALUES(?,?,?,?,?,?)",
+            (key, kind, dumps(payload), "deferred" if kind == "batch" else "pending", now + 300, now),
         )
         c.commit()
         # 返回真实 job id：预算准入要它才能领取
@@ -680,6 +689,13 @@ class MemoryAutomation:
             outcome = {"error": str(exc)[:180]}
             error = str(exc)[:180]
         if grant is None or not grant.get("allowed"):
+            # A permanently oversized source will never fit another preparation attempt.
+            if error == "source_exceeds_automatic_budget":
+                with closing(self.store._conn()) as con, con:
+                    con.execute("UPDATE memory_retry_jobs SET state='deferred',result=?,updated_at=? "
+                                "WHERE id=? AND state IN ('pending','waiting_budget') AND attempts=?",
+                                (dumps(outcome), time.time(), job["id"], job["attempts"]))
+                return {"job_id": job["id"], "state": "deferred", "reason": error}
             c = self.store._conn()
             try:
                 c.execute(
