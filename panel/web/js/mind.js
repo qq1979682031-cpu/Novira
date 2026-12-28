@@ -88,14 +88,17 @@
     else card.append(el('p','',r.private?'这轮没有可用的理解摘要。':'这段会话只保留调度概况。'));
     if(r.unverified){
       const reasons = new Map([
+        ['turn_ref_mismatch','返回的消息编号和本轮不符'], ['missing_binding','没有返回本轮编号或原话'],
+        ['invalid_json','判断结果格式不完整'], ['unavailable','本轮没有取得有效判断'], ['deadline','理解超时'],
         ['anchor_mismatch','没能核对这句话的原文'], ['invalid_relation','没能确认这句话和前文的关系'],
         ['prior_index_invalid','引用的编号不在本轮对话里'], ['prior_mismatch','引用和前文对不上'],
         ['missing_prior','判断为接话，但没有指出接的是哪一句'], ['missing_understanding','这次没有返回理解摘要']
       ]);
-      card.append(el('p','mi-mini',(reasons.get(r.grounding_error)||'引用未能核实')+'，本轮未采用这份判断。'));
+      const checked=r.bound_current?'已确认本轮消息，但':'';
+      card.append(el('p','mi-mini',checked+(reasons.get(r.grounding_error)||'引用未能核实')+'，本轮未采用这份判断。'));
     }
     if(page==='home'){
-      if(r.timed_out)card.append(el('p','mi-mini','这次没赶上完整判断，沿用了常规回复。'));
+      if(r.timed_out && !r.unverified)card.append(el('p','mi-mini','这次没赶上完整判断，沿用了常规回复。'));
       if(r.exchange)card.append(item('当时的情境',label(r.exchange)));
       if(r.delivery)card.append(item('回应方式',label(r.delivery)));
       if(transport(r))card.append(item('实际结果',transport(r)));
@@ -126,7 +129,7 @@
       plan.append(head,body);
       card.append(plan);
     }
-    if(r.timed_out)card.append(el('p','','本轮未及时取得完整判断，已沿用常规流程。'));
+    if(r.timed_out && !r.unverified)card.append(el('p','','本轮未及时取得完整判断，已沿用常规流程。'));
     card.append(item('判断依据',label(r.identity)+' · 近期 '+r.recent+' 条'));
     if(r.facts?.length)card.append(item('现场记录',r.facts.map(k=>({sleep:'作息记录',busy:'忙碌安排',energy:'当前精力'})[k]).join('、')));
     if(r.exchange)card.append(item('交流情境',label(r.exchange)));
@@ -230,7 +233,7 @@
     actions.append(item('发送记录',describe([...(r.sent?[r.sent+' 条文字']:[]),...(r.receipts||[])],label(r.status))));
     if(r.schema)actions.append(item('工具说明','约 '+Math.round(r.schema*.59)+' tokens'));
     for(const [k,v] of [['理解',r.judge_tokens],['规划',r.plan_tokens],['记忆筛选',r.rerank_tokens],['正文',r.tokens]])if(v)actions.append(item(k+'回执','输入 '+v.prompt_tokens+' · 输出 '+v.completion_tokens));
-    if(Number.isInteger(r.history_used))material.append(item('近期对话',r.history_used+' / '+r.history_total+' 条'+(r.compact?' · 独立闲聊':' · 常规范围')));
+    if(Number.isInteger(r.history_used))material.append(item('近期对话',r.history_used+' / '+r.history_total+' 条'+(r.window_reason==='recovery'?' · 近期对话兜底':r.window_reason==='dialogue'?' · 当前对话':r.compact?' · 独立闲聊':' · 常规范围')));
     if(Number.isFinite(r.recall_ms))material.append(item('检索耗时',r.recall_ms+' 毫秒'+(r.recall_partial?' · 部分来源异常':'')));
     const selection={cached:'复用近期筛选结果',picked:'已选出相关记忆',empty:'没有相关记忆',fallback:'筛选异常，沿用已核准候选'};
     if(selection[r.rerank])material.append(item('记忆筛选',selection[r.rerank]));
@@ -291,7 +294,7 @@
   const outcomes={done:'已完成',pending:'待确认',scheduled:'已安排',accepted:'接口已接受',sent:'已发出',
     quiet:'安静收尾',unconfirmed:'未确认',skipped:'跳过',deferred:'暂缓',failed:'失败',interrupted:'中断'};
   const reasons={no_change:'没有需要改口的地方',unverified:'未核实原话',unknown:'暂无可核对的状态',no_wake:'还没有实际醒来记录',waiting:'等待问候时机',ready:'仍在问候时段',
-    greeted:'已经问候过',opened:'已主动联系过',talked:'醒后已有私聊',expired:'已过问候时段',declined:'她这次没打算开口',
+    greeted:'已经问候过',opened:'已主动联系过',talked:'醒后已有私聊',expired:'已过问候时段',declined:'她这次没打算开口',unverified_time:'告别里有未经确认的时间约定，已跳过',
     asleep:'处于睡眠时段',quiet:'对方希望安静',sleep:'对方说要休息',away:'对方暂时离开',cooldown:'前一次联系仍在间隔内',
     disabled:'未启用或已让位',dialogue:'正在处理私聊',incoming:'期间收到新的私聊',reserved:'优先等起床问候的决定',
     voice:'语音已发送',conditions:'本轮没有可发布的内容',unchanged:'保留原签名',empty:'没有生成可用内容',

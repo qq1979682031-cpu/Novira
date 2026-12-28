@@ -871,7 +871,9 @@ async def reply(
             }
 
     route = (understanding or {}).get("route")
-    skip_optional = bool(query_from_understanding and route and route.get("skip"))
+    routing = plugin_module("understanding_route")
+    greeting_only = kind == "private" and routing.greeting_recovery(understanding, user_text, event_meta)
+    skip_optional = greeting_only or bool(query_from_understanding and route and route.get("skip"))
     if skip_optional:
         query = ""
     selection_conf = plugin_conf()
@@ -925,7 +927,7 @@ async def reply(
         route["hits"] = len(merged_hits)
 
     # 画像：带 ID 的结构化条目（私聊才加，群聊一律不加）
-    if "profile" not in off and kind == "private" and selection_conf.get("inject_core", True):
+    if not greeting_only and "profile" not in off and kind == "private" and selection_conf.get("inject_core", True):
         try:
             from .profile import build_items as _profile_items
 
@@ -1165,7 +1167,7 @@ async def reply(
             )
 
     # 画像是"我对这个人的印象"：只对当前说话人带，对不上一条都不带。
-    if "profile" not in off:
+    if not greeting_only and "profile" not in off:
         try:
             _profile = plugin_module("profile")
 
@@ -1331,7 +1333,7 @@ async def reply(
             _skip("self_study.tick", exc)
 
     # 被问到"你有什么爱好"这类自己的事：先给材料，没材料就让她照实说。
-    if "life" not in off:
+    if not greeting_only and "life" not in off:
         try:
             _self = plugin_module("self_facts")
 
@@ -1368,7 +1370,7 @@ async def reply(
         try:
             _daynote = plugin_module("daynote")
 
-            _du = _daynote.unit_for(store, render_now) if kind == "private" and (
+            _du = _daynote.unit_for(store, render_now) if not greeting_only and kind == "private" and (
                 not route or "skip" not in route or "daynote" in focused_kinds
             ) else None
             if _du:
@@ -2035,14 +2037,18 @@ async def reply(
     time_block = next((u["text"] for u in kept_units if u.get("kind") == "time"), "")
     # Only shorten older dialogue for a verified, self-contained exchange.
     # Keep time anchors, context retrieval, privacy gates and raw history intact.
-    routing = plugin_module("understanding_route")
     compact = bool(kind == "private" and not media_context and not conversation_context
                    and not extra_hint and not (action_media or {}).get("context")
                    and routing.local_exchange(understanding, user_text))
     if route is not None:
         route["history_total"] = len(prompt_turns) - 1
         route["compact"] = compact
-    if compact:
+    limit, window_reason = routing.reply_window(
+        understanding, user_text, prompt_turns[:-1], render_now) if kind == "private" else (0, "")
+    if window_reason:
+        route["window_reason"] = window_reason
+        prompt_turns = prompt_turns[-(limit+1):]
+    elif compact:
         prompt_turns = prompt_turns[-13:]  # 12 previous messages plus current text
     if route is not None:
         route["history_used"] = len(prompt_turns) - 1

@@ -6,7 +6,7 @@ from .reply import voice_choice
 
 def assemble(*, identity, understanding_context, expression_requirements, label, evidence,
              understanding_state, off, voice_mood, route, voice_context, closing_instruction,
-             reference_catalog, active, current_line, emotion_only):
+             reference_catalog, active, current_line, emotion_only, turn_ref=""):
     if emotion_only:
         return (
             identity + "\n" + str(understanding_context or "")
@@ -26,7 +26,7 @@ def assemble(*, identity, understanding_context, expression_requirements, label,
         + (f"（依据：{evidence[:120]}）" if evidence else "（未写明则按中性陪伴，不另设关系）")
         + (
             "只填JSON。"
-            + turn_basis.guide(understanding_state)
+            + turn_basis.guide(understanding_state, turn_ref)
             + "核对主客、指代、否定、时间数量；反问转述不执行。未见≠没说。"
             + ("本人问内心或没说的话才填feelings_asked=true、feelings_question抄原话，排除意见、引用、假设。"
                if (understanding_state or {}).get("owner_private") else "")
@@ -50,6 +50,7 @@ def assemble(*, identity, understanding_context, expression_requirements, label,
         )
         + inner_world.guide(route)
         + ("每项一次，末尾写need和move。" if route and route.get("_choice") else "")
-        + "\n\n【本轮最新原话】anchor照抄以下原话，短句整句抄，保留标点，不含说话人或历史编号："
+        + ("\n\n【本轮最新原话】开头填turn_ref=" + turn_ref + "，不用复述原话。只判断下方消息："
+           if turn_ref else "\n\n【本轮最新原话】")
         + current_line
     )

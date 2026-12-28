@@ -61,6 +61,61 @@ def local_exchange(state, text):
                 and route.get("exchange") == "settled" and expr.get("context") in ("casual", "praise"))
 
 
+def greeting_recovery(state, text, meta):
+    """Do not search for a hidden topic in a greeting after a failed decision."""
+    state = state or {}
+    route = state.get("route") or {}
+    if not (state.get("owner_private") and state.get("greeting_span")
+            and route.get("private") and route.get("sealed") and route.get("unverified")
+            and route.get("sha") == signature(text) and route.get("prefs", {}).get("recall")
+            and not (meta or {}).get("reply_to_user_msg_id")):
+        return False
+    if __package__:
+        from .recall_entry import parse_recall_query
+        from .reply.recall_selection import _recall_intent
+    else:
+        from recall_entry import parse_recall_query
+        from reply.recall_selection import _recall_intent
+    return not (parse_recall_query(text)["explicit"] or _recall_intent(text))
+
+
+def reply_window(state, text, history, now):
+    """Limit only the writer's raw transcript. Keep history tools and scoped recall intact."""
+    state = state or {}
+    route = state.get("route") or {}
+    if not (state.get("owner_private") and route.get("private") and route.get("sealed")):
+        return len(history), ""
+    evidence = state.get("evidence") or {}
+    if route.get("unverified") or route.get("timed_out"):
+        reason = "recovery"
+    elif (route.get("valid") and route.get("sha") == signature(text)
+          and (route.get("skip") or (state.get("greeting_span") and not route.get("focus")
+                                    and not (state.get("retrieval") or {}).get("query")))
+          and not route.get("focus") and route.get("selected", []) == []
+          and not route.get("plan_requested") and route.get("exchange") != "task"
+          and (state.get("greeting_span") or (
+              evidence.get("relation") in ("follow", "correct") and evidence.get("prior")))):
+        reason = "dialogue"
+    else:
+        return len(history), ""
+
+    # Keep a referenced line even if it predates a pause. Never guess an antecedent.
+    count = min(len(history), 10)
+    required = 1
+    if evidence.get("prior"):
+        prior = evidence["prior"]
+        required = next((i for i, row in enumerate(reversed(history[-count:]), 1)
+                         if prior in row["text"]), count)
+    if state.get("greeting_span"):
+        return min(count, state["greeting_span"]), reason
+    for i, row in enumerate(reversed(history[-count:]), 1):
+        ts = row.get("ts")
+        if ts and now - ts > 1800:
+            count = max(i - 1, required)
+            break
+    return count, reason
+
+
 def add_usage(route, counts, elapsed_ms):
     """Retries count too. Missing usage is unknown, never zero spend."""
     route["reply_ms"] = route.get("reply_ms", 0) + elapsed_ms
@@ -197,6 +252,8 @@ def settle(state, text):
         return
     r["sealed"] = True
     if r["sha"] != signature(text) or not state.get("meaning") or not r.get("valid"):
+        r["unverified"] = True
+        r.setdefault("grounding_error", "deadline" if r.get("timed_out") else "unavailable")
         r.pop("selected", None)
         r.pop("plan_requested", None)
         r.pop("choice", None)
@@ -329,7 +386,7 @@ def persist(state, media):
         "focus", "retrieved", "hits", "materials", "available", "calls", "schema", "archive",
         "delivery", "sent", "tokens", "judge_tokens", "judge_ms", "reply_ms", "reply_requests",
         "recall_ms", "recall_partial", "rerank", "rerank_tokens", "rerank_ms",
-        "partial_usage", "history_total", "history_used", "compact", "timed_out", "fallback", "room", "plan"
+        "partial_usage", "history_total", "history_used", "compact", "window_reason", "timed_out", "fallback", "room", "plan"
     ) if k in r}
     if __package__:
         from .reply.action_status import snapshot
@@ -340,7 +397,7 @@ def persist(state, media):
     row["delivery_states"] = snapshot(media, r)
     row["id"] = signature([r["at"], r["sha"]])
     if r["private"]:
-        for k in ("delivery_focus", "plan_status", "plan_tokens", "plan_estimate", "plan_ms", "unverified", "grounding_error"):
+        for k in ("delivery_focus", "plan_status", "plan_tokens", "plan_estimate", "plan_ms", "unverified", "grounding_error", "bound_current"):
             if k in r:
                 row[k] = r[k]
         if state.get("evidence"):

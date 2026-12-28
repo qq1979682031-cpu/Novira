@@ -2382,7 +2382,9 @@ class XiaopMemory(Star):
                 else f"\n{who}说：{text}\n"
             )
             from .understanding_prompt import assemble
+            turn_ref = turn_basis.new_ref() if understanding_state is not None and not emotion_only else ""
             prompt = assemble(
+                turn_ref=turn_ref,
                 identity=identity, understanding_context=understanding_context,
                 expression_requirements=expression_requirements, label=label, evidence=evidence,
                 understanding_state=understanding_state, off=off, voice_mood=voice_mood, route=route,
@@ -2409,6 +2411,8 @@ class XiaopMemory(Star):
             raw = str(getattr(resp, "completion_text", "") or "")
             match = re.search(r"\{.*\}", raw, re.S)
             if not match:
+                if route and not route.get("sealed") and not emotion_only:
+                    route.update(unverified=True, grounding_error="invalid_json")
                 self._obs(
                     "parse",
                     "parse_failed",
@@ -2429,7 +2433,12 @@ class XiaopMemory(Star):
                         seq=seq,
                     )
                 return
-            data = json.loads(match.group(0))
+            try:
+                data = json.loads(match.group(0))
+            except json.JSONDecodeError:
+                if route and not route.get("sealed") and not emotion_only:
+                    route.update(unverified=True, grounding_error="invalid_json")
+                raise
             if emotion_only:
                 understanding_state = None
                 voice_context = None
@@ -2438,8 +2447,10 @@ class XiaopMemory(Star):
                 return ""
             if understanding_state is not None:
                 grounding = turn_basis.ground(
-                    data, text, understanding_state.get("_recent"), understanding_state.get("last_action"),
+                    data, text, turn_basis.dialogue_source(understanding_state, understanding_state.get("_recent")),
+                    understanding_state.get("last_action"),
                     diagnostics=route if route and not route.get("sealed") else None,
+                    expected_ref=turn_ref,
                 )
                 if not grounding or not isinstance(data.get("understanding"), str) or not data["understanding"].strip():
                     if route and not route.get("sealed"):
@@ -3249,7 +3260,7 @@ class XiaopMemory(Star):
         except (AttributeError, TypeError, ValueError):
             pass
 
-    def _note_own_line(self, umo: str, text: str, context=None) -> None:
+    def _note_own_line(self, umo: str, text: str, context=None, *, greeting=None) -> None:
         """她主动说出去的话（醒来/睡前那两句）也写进自己的历史。
 
         不写的话，她只存在于你的聊天窗里：你问她"你刚醒来说了啥"，她答不上来。
@@ -3299,6 +3310,7 @@ class XiaopMemory(Star):
                     ),
                     "session_kind": "group" if is_group else "private",
                     "umo": str(umo), "proactive": True,
+                    **({"greeting": greeting} if greeting else {}),
                     **({"proactive_context": context} if context else {}),
                 },
             )
@@ -3316,6 +3328,7 @@ class XiaopMemory(Star):
                     meta={
                         "message_id": _cred,
                         "platform": "qq",
+                        **({"greeting": greeting} if greeting else {}),
                         **({"proactive_context": context} if context else {}),
                     },
                 )
@@ -3496,7 +3509,7 @@ class XiaopMemory(Star):
                 )
             if ok:
                 _sl.mark_greeting(db, time.time(), _sl.WAKE_MSG)
-                self._note_own_line(umo, text)
+                self._note_own_line(umo, text, greeting="wake")
                 logger.info(f"[novira] 醒来那句发了：{text}")
             return bool(ok)
 
@@ -3509,7 +3522,13 @@ class XiaopMemory(Star):
         ) and _sl.want_sleep_greeting(db, now):
             if not self._contact_allowed("sleep"):
                 return False
+            if now - getattr(self, "_sleep_declined_at", 0) < 1800:
+                return False
             text = await self._sleep_greeting_line("sleep", now)
+            if text and _sl.ungrounded_time_promise(text):
+                self._sleep_declined_at = now
+                _coord.log("sleep", "skipped", "unverified_time")
+                return False
             if not text or "不说了" in text[:6]:
                 _coord.log("sleep", "skipped" if text else "failed", "declined" if text else "empty")
                 return False
@@ -3524,7 +3543,7 @@ class XiaopMemory(Star):
                 )
             if ok:
                 _sl.mark_greeting(db, time.time(), _sl.SLEEP_MSG)
-                self._note_own_line(umo, text)
+                self._note_own_line(umo, text, greeting="sleep")
                 logger.info(f"[novira] 睡前那句发了：{text}")
             return bool(ok)
 
@@ -4097,19 +4116,16 @@ class XiaopMemory(Star):
             situation = "现在是 %s，你的精力 %s。下方是你自己的作息记录。" % (_clock(now), energy_txt)
             want = "根据实际醒来时间、相处和对方的情况，自己决定要不要联系他。"
         else:
-            sleep_at = ""
+            from . import sleep_cycle
             try:
                 from energy import model as _energy2
 
-                sleep_at = "%02d:00" % int(_energy2.sleep_window()[0])
-            except Exception:
-                sleep_at = ""
-            situation = "现在是 %s，你%s就要去睡了，精力 %s。" % (
-                _clock(now),
-                (" %s " % sleep_at) if sleep_at else "",
-                energy_txt,
-            )
-            want = "你困得差不多了，走之前想跟他说句话。"
+                plan = sleep_cycle.upcoming_rest(now, _energy2.sleep_window())
+            except (ImportError, AttributeError, TypeError, ValueError):
+                plan = ""
+            situation = f"现在是 {_clock(now)}，你准备去睡，精力 {energy_txt}。{plan}"
+            want = ("这是你自己的睡前告别。计划入睡时间不是下次见面时间，过去的作息也不是约定。"
+                    "没有约好下次联系，不自行约几点见或承诺几点醒来，不推测对方要睡或刚醒。")
 
         _greeting_understanding = _turn_understanding.render(_greeting_facts)
         prompt = (
@@ -5582,6 +5598,8 @@ class XiaopMemory(Star):
                 str(event.get_sender_id()), 10
             )
             _hook_facts["_recent"] = _hook_recent
+            if self._energy_layer_enabled():
+                _turn_understanding.attach_greeting(_hook_facts, _hook_recent, event.unified_msg_origin)
             if all(_co.uses(selected, k) for k in ("proactive", "history", "life")):
                 from .proactive.context import continuation
                 _hook_facts["contact"] = continuation(_hook_recent, hook_now, event.unified_msg_origin)
@@ -8069,6 +8087,8 @@ class XiaopMemory(Star):
             from .reply import action_status
 
             _understanding["_recent"] = _understanding_turns
+            if is_owner_private and persist_history and "sleep" not in off and self._energy_layer_enabled():
+                _turn_understanding.attach_greeting(_understanding, _understanding_turns, event.unified_msg_origin)
             if is_owner_private and not {"proactive", "life", "history"}.intersection(off):
                 from .proactive.context import continuation
                 _understanding["contact"] = continuation(
@@ -8443,7 +8463,8 @@ class XiaopMemory(Star):
                             quiet = decision["action"] == "silence"
                             reason = decision["reason"]
                         else:
-                            quiet, reason = await judge(provider, text, turns)
+                            quiet, reason = await judge(
+                                provider, text, _turn_understanding.dialogue_source(_understanding, turns))
                         if quiet:
                             if _route is not None:
                                 _route["status"] = "quiet"
@@ -8521,7 +8542,8 @@ class XiaopMemory(Star):
                         lookup_text = retrieval["query"]
                         if not lookup_text and _route and _route.get("skip") is False:
                             lookup_text = text
-                    if _route and _route.get("skip"):
+                    if (_route and _route.get("skip")) or _routing.greeting_recovery(
+                            _understanding, text, event_meta):
                         lookup_text = ""
                     _terms = self._keywords(lookup_text) if lookup_text else []
                     if _route:

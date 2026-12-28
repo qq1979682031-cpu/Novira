@@ -2615,6 +2615,24 @@ class ActivityScenes(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await p._deliver_contact("bot:GroupMessage:12", [], "reminder", due))
         self.send.assert_awaited_once()
 
+    async def test_sleep_message_guard_and_receipt(self):
+        p = self.plugin
+        p._contact_allowed = lambda *args: True
+        with patch.object(self.c,"wake",return_value="talked"), patch.object(
+            self.sl,"want_sleep_greeting",return_value=True):
+            p._sleep_greeting_line.return_value = "我要去休息了，九点见～"
+            self.assertFalse(await p._sleep_greeting_tick({}))
+            self.assertFalse(await p._sleep_greeting_tick({}))
+            p._sleep_greeting_line.assert_awaited_once()
+            self.send.assert_not_awaited()
+            p._note_own_line.assert_not_called()
+            self.assertIsNone(self.sl._last(self.db,self.sl.SLEEP_MSG))
+            self.now += 86400
+            p._sleep_greeting_line.return_value = "我先睡啦"
+            self.assertTrue(await p._sleep_greeting_tick({}))
+            p._note_own_line.assert_called_once_with(self.umo, "我先睡啦", greeting="sleep")
+            self.assertEqual(self.sl._last(self.db,self.sl.SLEEP_MSG)["note"],"sent")
+
     async def test_failed_transport_no_fake_greeting_and_disabled_layer(self):
         self.wake()
         self.send.return_value = False

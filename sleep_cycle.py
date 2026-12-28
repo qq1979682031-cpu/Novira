@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import sqlite3
 import time
 from contextlib import closing
@@ -319,6 +320,31 @@ def already_talking_since_wake(db, now, owner=""):
 
 def want_wake_greeting(db, now, owner=""):
     return wake_status(db, now, owner) == "ready"
+
+
+def upcoming_rest(now, hours):
+    """Describe the planned interval with both dates, including overnight sleep."""
+    start_hour, end_hour = hours
+    if not (0 <= start_hour < 24 and 0 <= end_hour < 24) or start_hour == end_hour:
+        return ""
+    current = datetime.datetime.fromtimestamp(now)
+    start = current.replace(hour=start_hour, minute=0, second=0, microsecond=0)
+    if start < current:
+        start += datetime.timedelta(days=1)
+    end = start.replace(hour=end_hour)
+    if end <= start:
+        end += datetime.timedelta(days=1)
+    return f"你计划在 {start:%m-%d %H:%M} 入睡，预计 {end:%m-%d %H:%M} 起床。"
+
+
+_CLOCK = r"(?:(?:\d{1,2}|[零〇一二两三四五六七八九十]{1,3})[点时點]|[0-2]?\d[:：]\d{2})"
+_MEET = r"(?:再?见[面啦了哦呀～~。！!，, ]*(?:$|[，。！？])|再聊|再说|找你|等你|叫你|喊你|联系你|给你发|来陪你|醒来|起床)"
+
+
+def ungrounded_time_promise(text):
+    """This autonomous goodbye has no confirmed appointment or wake guarantee."""
+    return bool(re.search(_CLOCK + r"[^，。！？,!\n]{0,7}" + _MEET, text)
+                or re.search(r"(?:约好|约在|等我到|我们约|叫我起床)[^，。！？,!\n]{0,6}" + _CLOCK, text))
 
 
 def want_sleep_greeting(db: str, now: float) -> bool:

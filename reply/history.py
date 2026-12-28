@@ -225,6 +225,7 @@ class History:
                 "session_kind",
                 # 主动发送要留下：是自己主动说的、发到哪个会话
                 "proactive",
+                "greeting",
                 "umo",
                 # 这条是语音消息（她说话时用了声音，不是打字）
                 "voice",

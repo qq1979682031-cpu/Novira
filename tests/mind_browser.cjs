@@ -11,7 +11,7 @@ async function exercise(browser,embedded){
   page.setDefaultTimeout(4500);
   const errors=[];
   const turns=['第一条','第二条'].map((text,id)=>({id:String(id),private:true,text,at:100+id,results:[],receipts:[]}));
-  Object.assign(turns[1],{unverified:true,grounding_error:'prior_mismatch'});
+  Object.assign(turns[1],{unverified:true,bound_current:true,grounding_error:'prior_mismatch'});
   Object.assign(turns[0],{evidence:{relation:'follow',anchor:'第二个',prior:'海边还是山里',role:'assistant'},
     practice:['本轮参考','先听完，再看是否需要建议'],choice:{need:'互动',move:'回应'},inner_events:[['abcd123','待核']],
     delivery:'voice',delivery_focus:'亲口回应',delivery_states:{voice:'failed'},plan_status:'ready',plan_ms:502,elapsed_ms:2310,reply_requests:2,
@@ -102,7 +102,7 @@ async function exercise(browser,embedded){
       assert.match(await f.locator('.mi-basis').innerText(),/海边还是山里/);
       await f.locator('.mi-entry').last().click();
       assert.equal(await f.locator('.mi-reading h2').innerText(),'第二条');
-      assert.match(await f.locator('.mi-reading').innerText(),/引用和前文对不上/);
+      assert.match(await f.locator('.mi-reading').innerText(),/已确认本轮消息，但引用和前文对不上/);
     }
     if(i===5){
       await f.locator('.mi-select').selectOption('0');

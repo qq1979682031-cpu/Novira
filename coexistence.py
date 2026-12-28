@@ -372,6 +372,8 @@ async def prepare(plugin, event, req, owner, selected=None):
             )
             facts["_disabled"] = tuple(disabled(cfg))
             facts["_recent"] = recent[-10:]
+            if show_sleep and uses(cfg, "history"):
+                turn_understanding.attach_greeting(facts, recent, event.unified_msg_origin)
             if all(uses(cfg, k) for k in ("proactive", "history", "life")):
                 from .proactive.context import continuation
                 facts["contact"] = continuation(recent, now, event.unified_msg_origin)

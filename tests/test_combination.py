@@ -763,6 +763,161 @@ class Modules(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("candidate-4",recorder[0])
         self.assertNotIn("candidate-",str(recorder[1:]))
 
+    def test_turn_ref_is_scoped_and_conflicts_fail_closed(self):
+        from test_novira import turn_understanding as tu
+        ref = tu.new_ref()
+        rows = [dict(role="assistant", text="我先睡啦")]
+        base = dict(turn_ref=ref, relation="follow", prior_index=1)
+        for text in ("听到了", "我刚醒", "晚安呀", "I heard you.", "嗯？", "👋"):
+            evidence = tu.ground(base, text, rows, expected_ref=ref)
+            self.assertEqual((evidence["anchor"], evidence["prior"]), (text, "我先睡啦"))
+        for change, why in [(dict(turn_ref=tu.new_ref(),anchor="收到"),"turn_ref_mismatch"),
+                            (dict(anchor="睡醒了"),"anchor_mismatch"),
+                            (dict(prior_index=2),"prior_index_invalid"),
+                            (dict(prior="错误引用"),"prior_mismatch")]:
+            diag = {}
+            self.assertIsNone(tu.ground(dict(base, **change), "收到", rows, expected_ref=ref, diagnostics=diag))
+            self.assertEqual(diag["grounding_error"], why)
+        diag = {}
+        self.assertIsNone(tu.ground({}, "收到", rows, expected_ref=ref, diagnostics=diag))
+        self.assertEqual(diag["grounding_error"], "missing_binding")
+        self.assertEqual(tu.ground({"anchor":"收到"},"收到",rows,expected_ref=ref)["anchor"], "收到")
+
+    async def test_private_bedtime_and_correction_real_prompt_path(self):
+        import re
+        from test_novira import turn_understanding as tu, understanding_route as u, identity_who
+        now = time.time()
+        dest = "qq:FriendMessage:12"
+        old = [dict(role="assistant", text="早就醒了"+str(i), at=now-7200-i) for i in range(79)]
+        opening = dict(role="assistant", text="我先去睡啦", greeting="sleep", at=now-100, umo=dest)
+        user = dict(role="user",text="听到啦",at=now-80)
+        answer = dict(role="assistant", text="你醒了？", at=now-70)
+        cases = [([opening],"听到啦","follow","确认收到告别"),
+                 ([opening],"我刚醒","new","对方明确说自己醒了"),
+                 ([opening,user,answer],"什么醒了？","correct","质疑角色上一句")]
+        cfg = dict(_novira_off=tuple(co.disabled(options("compose","understanding","history"))),
+                   _novira_energy=False)
+        app = self.app
+        app._obs = Mock()
+        for tail, text, relation, meaning in cases:
+            turns = (old + tail)[-80:]
+            for fault in ("", "missing", "wrong", "broken", "timeout"):
+                route = u.begin(text, True, now, turns[-10:])
+                recent = turns[-10:]
+                state = dict(owner_private=True, at=now, facts=["现场"], route=route, _recent=recent,
+                             _disabled=("interaction",))
+                tu.attach_greeting(state,recent,dest)
+                prompts = []
+                async def model(**kw):
+                    prompt = kw["prompt"]
+                    prompts.append(prompt)
+                    ref = re.search(r'"turn_ref":"(T[0-9a-f]+)"',prompt)[1]
+                    data = dict(turn_ref=ref, relation=relation, understanding=meaning, tools=[],
+                                material_focus=[],recall_query="", expression_context="casual",
+                                exchange="repair" if relation=="correct" else "settled")
+                    if relation != "new":
+                        data["prior_index"] = len(tail)
+                    if fault == "missing":
+                        del data["turn_ref"]
+                    if fault == "wrong":
+                        data.update(turn_ref="T000",tools=["voice","draw"],voice_pref="more")
+                    return Obj(completion_text="{" if fault=="broken" else json.dumps(data),
+                               raw_completion={"usage":{"prompt_tokens":33,"completion_tokens":9,"total_tokens":42}})
+                app.context.get_using_provider = lambda: Obj(text_chat=model)
+                with patch.object(identity_who,"persona_prompt",return_value="小云"):
+                    if fault=="timeout":
+                        route["timed_out"] = True
+                    else:
+                        state["meaning"] = await app._appraise_affect(
+                            text,{"label":"好朋友"},allow_emotion=False,
+                            understanding_context=tu.render(state,recent=recent,include_meaning=False),
+                            understanding_state=state)
+                        self.assertEqual(len(prompts),1)
+                        self.assertIn("睡前告别",prompts[0])
+                        self.assertNotIn("早就醒了",prompts[0])
+                        self.assertEqual(route["judge_tokens"]["total_tokens"],42)
+                u.settle(state,text)
+                if fault:
+                    self.assertTrue(route.get("unverified"))
+                    self.assertFalse(state.get("meaning"))
+                    self.assertNotIn("voice_decision",state)
+                    self.assertFalse(u.choose(route,("speak_aloud","draw_image","mark_busy"),{},"auto"))
+                else:
+                    self.assertEqual(state["meaning"],meaning)
+                    self.assertEqual(state["evidence"]["anchor"],text)
+                    self.assertEqual(route["mode"],"selected")
+                provider = Obj(text_chat=AsyncMock(return_value=Obj(completion_text="好呀")))
+                await pipeline.reply(app.store,provider,"12",text,turns,cfg,understanding=state)
+                writer = provider.text_chat.await_args.kwargs
+                self.assertEqual(writer["prompt"],text)
+                self.assertEqual(route["history_used"],len(tail))
+                self.assertEqual(len(turns),80)
+                self.assertNotIn("早就醒了",str(writer))
+                self.assertIn("我先去睡啦",str(writer))
+                self.assertIn("睡前告别",str(writer))
+
+    def test_greeting_scope_and_independent_lookup(self):
+        from test_novira import turn_understanding as tu, understanding_route as u
+        dest = "qq:FriendMessage:12"
+        row = dict(role="assistant", text="起来啦", greeting="wake", at=100, umo=dest)
+        for changes, scope in [({"owner_private":False},dest),({"_disabled":["sleep"]},dest),
+                               ({"at":6000},dest),({}, "qq:FriendMessage:34")]:
+            state = dict(at=110, owner_private=True, facts=[])
+            state.update(changes)
+            tu.attach_greeting(state,[row],scope)
+            self.assertNotIn("greeting_span",state)
+        route=u.begin("那封信",True,110,[row])
+        state=dict(at=110, owner_private=True, facts=[],route=route)
+        tu.attach_greeting(state,[row],dest)
+        self.assertIn("醒后问候",str(state["facts"]))
+        route.update(valid=True,sealed=True,selected=["history"],focus=["memory"],skip=False)
+        self.assertEqual(u.reply_window(state,"那封信",[{}]*80,110),(80,""))
+        route.update(unverified=True)
+        self.assertEqual(u.reply_window(state,"那封信",[{}]*80,110),(1,"recovery"))
+        for text, guard in [("听到了", True), ("你刚才怎么说我醒了", True),
+                            ("还记得上次说好什么吗", False), ("昨天呢", False), ("记忆#123", False)]:
+            route["sha"] = u.signature(text)
+            self.assertEqual(u.greeting_recovery(state, text, {}), guard)
+            self.assertFalse(u.greeting_recovery(state, text, dict(reply_to_user_msg_id="old")))
+        state.pop("greeting_span")
+        self.assertEqual(u.reply_window(state,"那封信",[{}]*80,110),(10,"recovery"))
+
+    async def test_bedtime_generation_uses_both_boundaries_and_scoped_metadata(self):
+        from datetime import datetime
+        from test_novira import judge_usage, sleep_cycle
+        from energy import model
+        app=self.app
+        app.config=options("history","energy")
+        app.store=Obj(db_path=str(Path(sandbox.name)/"sleep-greeting.db"))
+        app.history=history.History(Path(sandbox.name)/"greeting.json")
+        dest="qq:FriendMessage:12"
+        now=datetime(2026,12,28,8,52).timestamp()
+        with (patch.object(model,"sleep_window",return_value=(9,18)),
+              patch.object(model,"read",return_value={"value":20}),
+              patch.object(judge_usage,"measured_chat",return_value=Obj(completion_text="先睡啦")) as model_call):
+            text=await app._sleep_greeting_line("sleep",now)
+            prompt=model_call.await_args.kwargs["prompt"]
+            self.assertIn("09:00 入睡",prompt)
+            self.assertIn("18:00 起床",prompt)
+            self.assertEqual(text,"先睡啦")
+            app._note_own_line(dest,text,greeting="sleep")
+        row=history.History(app.history.path).turns("12",1)[0]
+        self.assertEqual(row["greeting"],"sleep")
+        self.assertEqual(row["umo"],dest)
+
+    def test_sleep_plan_across_midnight_and_unverified_appointments(self):
+        from datetime import datetime
+        from test_novira import sleep_cycle as sl
+        for clock, hours, expected in [
+            ("2026-12-28 08:52",(9,18),"12-28 09:00 入睡，预计 12-28 18:00 起床"),
+            ("2026-12-28 22:54",(23,7),"12-28 23:00 入睡，预计 12-29 07:00 起床"),
+            ("2026-12-31 23:54",(0,9),"01-01 00:00 入睡，预计 01-01 09:00 起床")]:
+            self.assertIn(expected, sl.upcoming_rest(datetime.fromisoformat(clock).timestamp(),hours))
+        for line in ("我去睡了，九点见～", "早上7点再聊", "明天09:00找你", "我先走啦，十一点见！"):
+            self.assertTrue(sl.ungrounded_time_promise(line),line)
+        for line in ("我先去睡觉了～", "我打算九点去睡", "醒了再聊", "我有点困啦"):
+            self.assertFalse(sl.ungrounded_time_promise(line),line)
+
     async def test_measured_composer_history_window(self):
         from test_novira import understanding_route as routing
         cfg = dict(_novira_off=tuple(co.disabled(options("compose","understanding"))), _novira_energy=False)

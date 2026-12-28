@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
+import secrets
 from astrbot.api import logger
 import sqlite3
 from contextlib import closing
@@ -175,12 +176,21 @@ def bind_material(state, data, text, digest, references):
         }
 
 
-def guide(state):
+def new_ref():
+    """Ephemeral label for one request only, independent of persona and chat IDs."""
+    return "T" + secrets.token_hex(4)
+
+
+def guide(state, ref=""):
     if state is None:
         return ""
-    reference = ("短答、追问或接话用follow，prior只抄对应前文的连续原话，不加角色或概括。也可留空并填prior_index为该行编号。纠正correct；独立话题new。"
-                 if state.get("_recent") or state.get("last_action") else "无前文，relation=new，prior留空。")
-    return ('必填{"anchor":"照抄本句连续原文","relation":"new","prior":"","needs_plan":false,"understanding":"本句意图"}。'
+    reference = (
+        "接话、短答、追问用follow，质疑前话用correct。优先填prior_index为承接的前文行号（整数），"
+        "也可用prior抄前文连续原话或动作回执。独立话题new，不填前文。"
+        if state.get("_recent") or state.get("last_action") else "无前文，relation=new。"
+    )
+    field = '"turn_ref":"' + ref + '"' if ref else '"anchor":"照抄本句连续原文"'
+    return ('必填{' + field + ',"relation":"new","needs_plan":false,"understanding":"本句意图"}。'
             + reference + "仅比较方案、多约束或分步计算填needs_plan=true。")
 
 
@@ -230,19 +240,29 @@ def _dialogue(recent):
             for t in list(recent or [])[-10:] if isinstance(t, dict)]
 
 
-def ground(data, text, recent, last_action='', *, diagnostics=None):
+def ground(data, text, recent, last_action='', *, diagnostics=None, expected_ref=None):
     """Validate literal references against only the lines exposed for this turn."""
     def reject(reason):
         if diagnostics is not None:
             diagnostics["grounding_error"] = reason
         return None
 
+    # Never patch over a wrong request ID or an explicitly conflicting quote.
+    bound = "turn_ref" in data
+    if bound and (not expected_ref or data["turn_ref"] != expected_ref):
+        return reject("turn_ref_mismatch")
     anchor = data.get("anchor")
-    if not anchor:
-        anchor = data.get("request_quote") if data.get("delivery") == "request" else None
+    if bound and anchor in (None, ""):
+        anchor = text
+    elif not anchor and data.get("delivery") == "request":
+        anchor = data.get("request_quote")
+    if anchor in (None, ""):
+        return reject("missing_binding")
     anchor = _literal(anchor, text)
     if not anchor:
         return reject("anchor_mismatch")
+    if diagnostics is not None and bound:
+        diagnostics["bound_current"] = True
     relation = data.get("relation", "unspecified")
     if relation not in ("new", "follow", "correct", "unspecified"):
         return reject("invalid_relation")
@@ -250,14 +270,14 @@ def ground(data, text, recent, last_action='', *, diagnostics=None):
     prior = data.get("prior")
     rows = _dialogue(recent)
     index = data.get("prior_index")
-    if relation == "follow" and index is not None:
+    if relation in ("follow", "correct") and index is not None:
         if type(index) is not int or not 1 <= index <= len(rows):
             return reject("prior_index_invalid")
         role, line = rows[index-1]
         span = line.strip() if prior in ("", None) else _literal(prior, line)
         if not span or role not in ("assistant", "user"):
             return reject("prior_mismatch")
-        evidence.update(prior=span[:80], role=role)
+        evidence.update(prior=span[:80], role=role, prior_index=index)
     elif relation != "new" and isinstance(prior, str) and prior.strip():
         for role, line in reversed(rows):
             span = _literal(prior, line)
@@ -279,7 +299,46 @@ def ground(data, text, recent, last_action='', *, diagnostics=None):
             evidence.update(relation="unspecified", retrieval_only=True)
         else:
             return reject("missing_prior")
+    if bound:
+        evidence["binding"] = "current"
     return evidence
+
+
+def dialogue_source(state, recent):
+    """Keep prompt row numbers and source checks on the same snapshot."""
+    span = (state or {}).get("greeting_span")
+    if span:
+        return list(recent or [])[-span:]
+    return recent
+
+
+def attach_greeting(state, recent, dest):
+    """Only a delivered, recent greeting in this private thread is a cue."""
+    if not state.get("owner_private") or not dest or {"history", "sleep"}.intersection(state.get("_disabled", ())):
+        return
+    replies = 0
+    for n, row in enumerate(reversed(list(recent)[-10:]), 1):
+        if row.get("session_kind") == "group" or (row.get("umo") and row["umo"] != dest):
+            return
+        if row.get("role") != "assistant":
+            continue
+        if row.get("greeting") in ("sleep", "wake"):
+            try:
+                age = state["at"] - float(row["at"])
+            except (KeyError, TypeError, ValueError):
+                return
+            if row.get("umo") != dest or not 0 <= age < 1800:
+                return
+            state["greeting_span"] = n
+            name = "睡前告别，表示自己准备休息" if row["greeting"] == "sleep" else "醒后问候，说的是自己醒来"
+            state["facts"].append(
+                f"刚才是你发起的{name}。对方接话时先看他在回应哪句。"
+                "他能回复只说明此刻能说话，不能推断他之前在睡或刚醒。对方明确自述状态时，以他的原话为准。"
+                "若对方质疑上句，核对自己是否误会，别把猜测说成事实。")
+            return
+        if replies or row.get("proactive"):
+            return
+        replies += 1
 
 
 def render(state=None, *, recent=None, media_context="", include_meaning=True, quote_contact=True):
@@ -307,6 +366,9 @@ def render(state=None, *, recent=None, media_context="", include_meaning=True, q
     ]
     if not include_meaning:
         parts = ["【当前可核对事实】旧说法不覆盖已知事实，仅按当前话题取用。"]
+    if ((state or {}).get("route") or {}).get("unverified"):
+        parts.append("本轮只以当前原话、近期对话和已核实事实为依据。先看对方是否在回应或纠正你的上句话。"
+                     "不要用旧情境补出对方当前的活动或状态。")
     if facts:
         parts.append("已知现场：\n" + "\n".join(facts))
     if (state or {}).get("owner_private") and state.get("contact"):
@@ -314,6 +376,7 @@ def render(state=None, *, recent=None, media_context="", include_meaning=True, q
         if quote_contact:
             parts.append(state["contact"])
     if recent:
+        recent = dialogue_source(state, recent)
         turns = [[i, role, line] for i, (role, line) in enumerate(_dialogue(recent), 1)]
         for item, t in zip(turns, (t for t in list(recent)[-10:] if isinstance(t, dict))):
             try:
