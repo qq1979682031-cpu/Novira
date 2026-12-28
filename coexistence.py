@@ -372,6 +372,9 @@ async def prepare(plugin, event, req, owner, selected=None):
             )
             facts["_disabled"] = tuple(disabled(cfg))
             facts["_recent"] = recent[-10:]
+            if all(uses(cfg, k) for k in ("proactive", "history", "life")):
+                from .proactive.context import continuation
+                facts["contact"] = continuation(recent, now, event.unified_msg_origin)
             state["facts"] = facts if understand else {}
             task = None
             if plugin._claim_understanding(event, "coexistence"):

@@ -293,6 +293,13 @@ def _too_similar(text: str, recent_lines: list) -> bool:
     except Exception:
         pass
 
+    # An exact repeat can be shorter than a single useful bigram.
+    def _whole(line):
+        return _re.sub(r"[，。！？、~～…\s\"'“”‘’.,!?]+", "", str(line or "")).casefold()
+
+    exact = _whole(text)
+    if exact and any(exact == _whole(line) for line in recent_lines or []):
+        return True
     mine = _grams(text)
     if not mine:
         return False
@@ -2431,11 +2438,13 @@ class XiaopMemory(Star):
                 return ""
             if understanding_state is not None:
                 grounding = turn_basis.ground(
-                    data, text, understanding_state.get("_recent"), understanding_state.get("last_action")
+                    data, text, understanding_state.get("_recent"), understanding_state.get("last_action"),
+                    diagnostics=route if route and not route.get("sealed") else None,
                 )
                 if not grounding or not isinstance(data.get("understanding"), str) or not data["understanding"].strip():
                     if route and not route.get("sealed"):
                         route["unverified"] = True
+                        route.setdefault("grounding_error", "missing_understanding")
                     return ""
                 if not route or not route.get("sealed"):
                     understanding_state["evidence"] = grounding
@@ -3216,32 +3225,6 @@ class XiaopMemory(Star):
         except Exception:
             return False
 
-    def _recent_proactive_context(self, turns, now=None) -> str:
-        """Return the source behind the latest unanswered proactive message."""
-        try:
-            now = time.time() if now is None else float(now)
-            for item in reversed(list(turns or [])):
-                if str(item.get("role") or "") != "assistant":
-                    continue
-                ctx = item.get("proactive_context")
-                if not isinstance(ctx, dict):
-                    return ""
-                at = float(item.get("at") or 0)
-                if at and now - at > 6 * 3600:
-                    return ""
-                parts = []
-                if ctx.get("topic"):
-                    parts.append("话题：" + str(ctx.get("topic"))[:120])
-                if ctx.get("why_now"):
-                    parts.append("当时原因：" + str(ctx.get("why_now"))[:120])
-                text = str(ctx.get("text") or "").strip()
-                if text:
-                    parts.append("来源原文：\n" + text[:2400])
-                return "\n".join(parts)
-        except (AttributeError, TypeError, ValueError):
-            return ""
-        return ""
-
     def _resolve_user_waiting(self, event, raw_text: str) -> None:
         """A user reply ends the wait immediately, before a follow-up can fire."""
         try:
@@ -3285,7 +3268,7 @@ class XiaopMemory(Star):
                 hist.load()
             # 同一句在 3 分钟内不重复写（以前 18:18 那条写了两遍）
             try:
-                recent = (hist.data.get(key) or [])[-1:]
+                recent = hist.turns(key, 1)
                 if (
                     recent
                     and str(recent[0].get("role")) == "assistant"
@@ -3315,6 +3298,7 @@ class XiaopMemory(Star):
                         "%Y-%m-%dT%H:%M:%S", _t2.localtime(_at)
                     ),
                     "session_kind": "group" if is_group else "private",
+                    "umo": str(umo), "proactive": True,
                     **({"proactive_context": context} if context else {}),
                 },
             )
@@ -4437,7 +4421,16 @@ class XiaopMemory(Star):
                 except Exception:
                     action_block = ""
             limit = int(config.get("max_text_chars", 60))
-            prompt = opener + avoid + recent_block + action_block + contact.instructions(private, limit)
+            if private and history_on and self._module_on("life"):
+                _receipts.setdefault("proactive_context", {"source": "contact", "at": time.time()})
+            timing = ""
+            if private and self._energy_layer_enabled():
+                from . import turn_understanding
+                snapshot = await asyncio.to_thread(
+                    turn_understanding.capture, self.store.db_path, time.time(),
+                    owner_private=True, busy_enabled=False)
+                timing = snapshot.get("wake_reference", "") + "\n"
+            prompt = opener + avoid + recent_block + action_block + timing + contact.instructions(private, limit)
             try:
                 provider = self.context.get_using_provider()
                 if provider is None:
@@ -4514,7 +4507,7 @@ class XiaopMemory(Star):
                     try:
                         resp2 = await measured_chat(
                             provider, "主动联系", prompt=prompt
-                            + "\n刚才那句跟前面说过的太像了，换个完全不同的由头："
+                            + "\n这句重复了。如果确有想说的，就说出原本的来意，不另编理由。"
                             "没有新内容就只输出 [SKIP]。\n",
                             contexts=[],
                             system_prompt=prompt_profile.trim_persona(
@@ -4530,7 +4523,7 @@ class XiaopMemory(Star):
                             return None
                     except Exception:
                         _receipt("decided_quiet", "too_similar")
-                        return ""
+                        return None
                 # 文本在这里才算真的生成完；生成不出来算安静，不算失败。
                 if text:
                     _receipt("generated", "text_generated")
@@ -5577,21 +5570,6 @@ class XiaopMemory(Star):
         from . import turn_understanding as _turn_understanding
         from .reply.history import History
 
-        if _co.uses(selected, "proactive") and _co.uses(selected, "history"):
-            try:
-                _ctx_hist = (getattr(self, "history", None) or History()).turns(
-                    str(event.get_sender_id()), 10
-                )
-                _proactive_ctx = self._recent_proactive_context(_ctx_hist)
-                if _proactive_ctx:
-                    self._append(
-                        req,
-                        "【她刚才主动提起的话题来源（只用于接住她自己的话，不是新发生的事）】\n"
-                        + _proactive_ctx,
-                    )
-            except (AttributeError, ImportError, TypeError, ValueError):
-                pass
-
         if shared:
             _hook_facts = shared["facts"]
             _ids = shared["ids"]
@@ -5604,6 +5582,9 @@ class XiaopMemory(Star):
                 str(event.get_sender_id()), 10
             )
             _hook_facts["_recent"] = _hook_recent
+            if all(_co.uses(selected, k) for k in ("proactive", "history", "life")):
+                from .proactive.context import continuation
+                _hook_facts["contact"] = continuation(_hook_recent, hook_now, event.unified_msg_origin)
             _hook_understanding = _turn_understanding.render(
                 _hook_facts, recent=_hook_recent, include_meaning=False
             )
@@ -8088,6 +8069,10 @@ class XiaopMemory(Star):
             from .reply import action_status
 
             _understanding["_recent"] = _understanding_turns
+            if is_owner_private and not {"proactive", "life", "history"}.intersection(off):
+                from .proactive.context import continuation
+                _understanding["contact"] = continuation(
+                    _understanding_turns, _turn_started_at, event.unified_msg_origin)
             try:
                 from astrbot.core.message.components import Plain
 
@@ -8782,19 +8767,6 @@ class XiaopMemory(Star):
                         system_prompt=system_prompt,
                     )
 
-            if "proactive" not in off:
-                try:
-                    _proactive_ctx = self._recent_proactive_context(turns)
-                    if _proactive_ctx:
-                        _conversation_note = (
-                            (
-                                _conversation_note
-                                + "\n\n【她刚才主动提起的话题来源（只用于接住她自己的话，不是新发生的事）】\n"
-                                + _proactive_ctx
-                            ).strip()
-                        )
-                except Exception:
-                    pass
             if _co.custom(self.config):
                 cfg = dict(cfg, _novira_energy="energy" not in off and _co.energy_available(),
                            _novira_sleep="sleep" not in off and self._energy_layer_enabled(),

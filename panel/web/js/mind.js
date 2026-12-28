@@ -86,8 +86,15 @@
     card.append(el('div','mi-eyebrow',when(r)+'   ·   '+label(r.status)),el('h2','',summary(r)));
     if(r.meaning)card.append(el('p','mi-meaning',r.meaning));
     else card.append(el('p','',r.private?'这轮没有可用的理解摘要。':'这段会话只保留调度概况。'));
+    if(r.unverified){
+      const reasons = new Map([
+        ['anchor_mismatch','没能核对这句话的原文'], ['invalid_relation','没能确认这句话和前文的关系'],
+        ['prior_index_invalid','引用的编号不在本轮对话里'], ['prior_mismatch','引用和前文对不上'],
+        ['missing_prior','判断为接话，但没有指出接的是哪一句'], ['missing_understanding','这次没有返回理解摘要']
+      ]);
+      card.append(el('p','mi-mini',(reasons.get(r.grounding_error)||'引用未能核实')+'，本轮未采用这份判断。'));
+    }
     if(page==='home'){
-      if(r.unverified)card.append(el('p','mi-mini','这一轮的引用未能核实，已放弃这份判断。'));
       if(r.timed_out)card.append(el('p','mi-mini','这次没赶上完整判断，沿用了常规回复。'));
       if(r.exchange)card.append(item('当时的情境',label(r.exchange)));
       if(r.delivery)card.append(item('回应方式',label(r.delivery)));
@@ -101,7 +108,6 @@
       if(e.prior)basis.append(el('small','',(e.role==='action'?'操作记录':e.role==='assistant'?'角色前文':'对方前文')+' · '+e.prior));
       card.append(basis);
     }
-    if(r.unverified)card.append(el('p','mi-mini','引用与原话未能核对，本轮未采用这份判断。'));
     if(r.plan?.chosen){
       const plan=el('details','mi-plan');
       const head=el('summary');

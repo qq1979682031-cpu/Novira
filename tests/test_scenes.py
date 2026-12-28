@@ -1095,7 +1095,7 @@ class Replays(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("局部", context)
         self.assertIn(facts[0], context)
-        self.assertIn('["user","几点？"]', context)
+        self.assertIn('[1,"user","几点？"]', context)
         final = tu.render(dict(facts=facts, meaning="旧推测"), include_meaning=False)
         self.assertIn(facts[0], final)
         self.assertNotIn("旧推测", final)
@@ -2534,6 +2534,11 @@ class ActivityScenes(unittest.IsolatedAsyncioTestCase):
         self.c.contact.understand("12", "我醒了", dict(contact_state="back", contact_quote="我醒了"), self.now)
         facts = turn_understanding.capture(self.db, self.now, owner_private=True)
         self.assertIn("6 小时 14 分", "".join(facts["facts"]))
+        self.assertIn("对方醒来不代表你刚醒", facts["wake_reference"])
+        self.assertNotIn("wake_reference", turn_understanding.capture(
+            self.db, self.now, owner_private=True, sleep_enabled=False))
+        self.assertNotIn("对方醒来不代表你刚醒", turn_understanding.capture(
+            self.db, self.at + 60, owner_private=True)["wake_reference"])
         self.assertEqual(facts["sleep_minutes"], 480)
         self.assertFalse(await self.plugin._sleep_greeting_tick({}))
         self.plugin._sleep_greeting_line.assert_not_awaited()

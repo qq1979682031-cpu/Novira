@@ -882,6 +882,165 @@ class Modules(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(inner_world.inspect_note("other",ident))
             self.assertEqual(app.context.send_message.await_count,2)
 
+    def test_stale_contact_writer_keeps_intervening_dialogue(self):
+        path = Path(sandbox.name) / "rebase.json"
+        live, worker = history.History(path), history.History(path)
+        live.append("u", "assistant", "晚些聊", 100)
+        live.save()
+        worker.load()
+        worker.append("u", "assistant", "在吗", 130, dict(message_id="wake"))
+        for i in range(9):
+            live.append("u", "user", str(i), 110+i, dict(message_id=str(i)))
+        live.append("group:u", "user", "群里", 120)
+        live.save()
+        worker.save()
+        self.assertEqual([r["text"] for r in live.turns("u")],
+                         ["晚些聊"] + list(map(str, range(9))) + ["在吗"])
+        self.assertEqual(worker.turns("group:u")[0]["text"], "群里")
+        live.turns("u", 1)[0]["action_status"] = {"voice": "sent"}
+        worker.append("u", "user", "收到", 140)
+        worker.save()
+        live.save()
+        self.assertEqual(worker.turns("u")[-2]["action_status"], {"voice":"sent"})
+        self.assertEqual(live.turns("u")[-1]["text"], "收到")
+        path.unlink()
+        worker.append("u", "user", "重新开始", 150)
+        worker.save()
+        self.assertEqual([r["text"] for r in live.turns("u")], ["重新开始"])
+        path.write_text("{bad", encoding="utf8")
+        with self.assertRaises(ValueError):
+            live.save()
+        self.assertEqual(path.read_text(encoding="utf8"), "{bad")
+
+    def test_concurrent_histories_do_not_drop_turns(self):
+        from concurrent.futures import ThreadPoolExecutor
+        path = Path(sandbox.name) / "writers.json"
+        writers = [history.History(path) for _ in range(8)]
+        for i, writer in enumerate(writers):
+            writer.append("u", "user", "同一句", i, dict(message_id=str(i)))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda h: h.save(), writers))
+        self.assertEqual(len(writers[0].turns("u")), 8)
+        for i in range(130):
+            writers[0].append("u", "user", "追加", i+10, dict(message_id=f"t{i}"))
+        writers[0].save()
+        self.assertEqual(len(writers[1].turns("u", 200)), history.MAX_TURNS)
+
+    def test_scoped_contact_continuation_and_short_repeats(self):
+        from test_novira.proactive.context import continuation
+        dest = "qq:FriendMessage:12"
+        opener = dict(role="assistant", text="阿月", at=100, umo=dest,
+                      proactive_context=dict(source="self_study", text="查过月相"))
+        rows = [opener, dict(role="user", text="我在", at=2020),
+                dict(role="assistant", text="来啦", at=2030)]
+        self.assertIn("查过月相", continuation(rows, 2050, dest))
+        self.assertIn("不能据此断定来意", continuation(rows, 2050, dest))
+        for turns, now, scope in [(rows, 2050, "qq:FriendMessage:13"),
+                                  (rows, 4000, dest), ([opener], 22000, dest),
+                                  ([opener], 50, dest), ([dict(opener,session_kind="group")], 110, dest),
+                                  (rows + [dict(role="assistant", at=2051)], 2055, dest)]:
+            self.assertFalse(continuation(turns, now, scope))
+        self.assertFalse(main._too_similar("阿月", []))
+        self.assertTrue(main._too_similar("阿月～", ["阿月"]))
+        self.assertTrue(main._too_similar("喂？", ["喂"]))
+        self.assertFalse(main._too_similar("阿月，看到月亮了吗", ["阿月"]))
+
+    def test_contact_context_reaches_judge_and_followup_in_owner_chat(self):
+        from test_novira import turn_understanding as tu
+        from test_novira.reply import shadow
+        now = 100000
+        recent = [dict(role="assistant", text="刚起床", at=now-7*3600),
+                  dict(role="assistant", text="晚些聊", at=now-3)]
+        state = dict(at=now, facts=["时间已核对"], owner_private=True, contact="查过星座")
+        hint = tu.render(state, recent=recent, include_meaning=False)
+        self.assertIn("420分钟前", hint)
+        self.assertIn("查过星座", hint)
+        self.assertNotIn("查过星座", tu.render(dict(state, owner_private=False)))
+        messages = shadow.build_prompt(
+            [dict(self=True, text=t["text"], ts=t["at"]) for t in recent]
+            + [dict(self=False, text="我醒了", ts=now)], [], now_ts=now)
+        self.assertIn("刚起床（7 小时前）", messages[1]["content"])
+        self.assertEqual([m["content"] for m in messages if m["role"]=="assistant"], ["晚些聊"])
+        self.assertEqual(messages[-1]["content"], "我醒了")
+
+    def test_dialogue_evidence_is_bound_to_real_source(self):
+        from test_novira.turn_understanding import ground
+        recent = [dict(role="user", text="约明天"), dict(role="assistant", text="快来呀……")]
+        data = dict(anchor="嗯? 我在", relation="follow", prior="快来呀...", prior_index=2)
+        out = ground(data, "嗯？我在", recent)
+        self.assertEqual((out["anchor"], out["prior"], out["role"]), ("嗯？我在", "快来呀……", "assistant"))
+        self.assertEqual(ground(dict(data, prior=""),"嗯？ 我在",recent)["prior"],"快来呀……")
+        for change, reason in [(dict(anchor="我不在"),"anchor_mismatch"),
+                               (dict(prior="找不到"),"prior_mismatch"),
+                               (dict(prior_index=1),"prior_mismatch"),
+                               (dict(prior_index=True),"prior_index_invalid"),
+                               (dict(prior_index=3),"prior_index_invalid"),
+                               (dict(prior_index=None,prior=""),"missing_prior")]:
+            diag = {}
+            self.assertIsNone(ground(dict(data, **change), "嗯？ 我在", recent, diagnostics=diag))
+            self.assertEqual(diag, {"grounding_error":reason})
+        self.assertIsNone(ground(dict(anchor="花了12元"), "花了1 2元", recent))
+
+    async def test_duplicate_contact_takes_cooldown_without_delivery(self):
+        from test_novira import judge_usage, self_study
+        from test_novira.proactive import engine, config
+        from reply import persona_choice
+        app = self.app
+        app.config = options("proactive", "history", "life")
+        app._energy_layer_enabled = lambda: False
+        app._busy_call_tick = AsyncMock(return_value=False)
+        app._contact_allowed = lambda reason: True
+        app._human_gap_seconds = lambda now: 7200
+        app._deliver_contact = AsyncMock(return_value=True)
+        app._current_dims = lambda: {}
+        app._obs = Mock()
+        app._note_own_line = Mock()
+        cfg = dict(enabled=True, send_enabled=True)
+        row = dict(session_kind="private", umo="qq:FriendMessage:12", session_id="12", idle_seconds=7200)
+        outcomes = []
+        async def run(config, generate, send):
+            text = await generate(row, {})
+            outcomes.append(text)
+            if text:
+                await send(row["umo"], text)
+        with (patch.object(config, "load_live_config", return_value=cfg),
+              patch.object(engine, "tick", side_effect=run),
+              patch.object(engine, "recent_sent", return_value=["阿月"]),
+              patch.object(persona_choice, "system_prompt", return_value="一位朋友"),
+              patch.object(main._coord, "heartbeat"), patch.object(main._coord, "body", return_value="awake"),
+              patch.object(self_study, "unit_for", return_value={"text":"刚查过流星雨"}),
+              patch.object(judge_usage, "measured_chat", side_effect=[
+                  Obj(completion_text=t) for t in ("阿月～","阿月","今晚看流星雨吗")]) as chat):
+            await app._proactive_tick()
+            self.assertEqual(outcomes, [None])
+            self.assertEqual(chat.await_count, 2)
+            app._deliver_contact.assert_not_awaited()
+            app._note_own_line.assert_not_called()
+            await app._proactive_tick()
+            self.assertEqual(outcomes[-1], "今晚看流星雨吗")
+            app._deliver_contact.assert_awaited_once()
+            app._note_own_line.assert_called_once()
+            self.assertEqual(app._note_own_line.call_args.kwargs["context"]["text"], "刚查过流星雨")
+
+    async def test_follow_up_after_private_opener_across_an_answer(self):
+        from reply import config
+        app = self.app
+        app.config = options("compose","understanding","history","life","proactive")
+        app.history = history.History(Path(sandbox.name) / "continue.json")
+        app.history.append("12", "assistant", "阿月", time.time() - 1970,
+                           dict(umo="qq:FriendMessage:12",proactive_context={"topic":"看流星雨"}))
+        app.capture_turn = AsyncMock()
+        answers = [dict(text=t, bubbles=[dict(text=t, delay=.001)], attempts=1, fallback=False)
+                   for t in ("你来啦", "想和你看星星", "好")]
+        with (patch.object(config, "load_config", return_value={"reply_enabled":True}),
+              patch.object(pipeline, "reply", new=AsyncMock(side_effect=answers)) as compose):
+            for i, line in enumerate(("嗯？我在呢", "你找我怎么啦", "好的")):
+                await app._reply_turn(message("m"+str(i), line))
+            self.assertEqual(compose.await_count, 3)
+            for i in (0,1,2):
+                self.assertEqual("看流星雨" in app._schedule_affect.call_args_list[i].kwargs["understanding_context"], i < 2)
+                self.assertEqual("看流星雨" in compose.await_args_list[i].kwargs["understanding"].get("contact",""), i < 2)
+
     async def test_two_private_turns_voice_failure_then_question(self):
         from reply import config
         from test_novira import understanding_route as routing

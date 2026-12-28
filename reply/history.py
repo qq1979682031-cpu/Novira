@@ -5,6 +5,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
+from contextlib import contextmanager
+from copy import deepcopy
+from functools import wraps
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -67,6 +71,59 @@ def _restore_voice_order(items: list[dict[str, Any]]) -> bool:
     return changed
 
 
+def _locked(method):
+    @wraps(method)
+    def run(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return run
+
+
+@contextmanager
+def _writer(path):
+    # The module can be imported under two names and old workers may outlive a reload.
+    # Lock a stable sibling because the actual data file is atomically replaced.
+    with path.with_name(path.name + ".lock").open("a+b") as guard:
+        if os.name == "nt":
+            import msvcrt
+            guard.seek(0)
+            msvcrt.locking(guard.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(guard, fcntl.LOCK_EX)
+        yield  # closing releases the OS lock even on error
+
+
+def _key(row):
+    role = row.get("role")
+    mid = row.get("message_id") or (row.get("user_msg_id") if role == "user" else "")
+    return (role, str(mid)) if mid else (role, str(row.get("at")), str(row.get("text")))
+
+
+def _merge(base, local, disk):
+    """Rebase only local edits. Unchanged stale rows must never resurrect cleared history."""
+    for sid in base.keys() | local.keys():
+        if base.get(sid) == local.get(sid):
+            continue
+        old = {_key(t): t for t in base.get(sid, [])}
+        rows = disk.setdefault(sid, [])
+        current = {_key(t): t for t in rows}
+        for item in local.get(sid, []):
+            key = _key(item)
+            if key not in old and key not in current:
+                rows.append(item)
+                current[key] = item
+            elif key in old and key in current and old[key] != item:
+                current[key].update({k: v for k, v in item.items() if old[key].get(k) != v})
+        if sid not in local:
+            rows[:] = [t for t in rows if _key(t) not in old]
+            if not rows:
+                disk.pop(sid)
+        _restore_voice_order(rows)
+        del rows[:-MAX_TURNS]
+    return disk
+
+
 class History:
     def __init__(self, path: Path | str | None = None) -> None:
         if path:
@@ -75,26 +132,40 @@ class History:
             self.path = DEFAULT_PATH
             _copy_legacy()
         self.data: dict[str, list[dict[str, Any]]] = {}
-        self._loaded = False
+        self._lock = threading.RLock()
+        self._base = {}
+        self._stamp = None
 
-    def load(self) -> None:
-        if self._loaded:
-            return
-        self._loaded = True
-        if not self.path.exists():
-            return
+    def _version(self):
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+            stat = self.path.stat()
+        except FileNotFoundError:
+            return (0,)
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+    def _refresh(self):
+        stamp = self._version()
+        if stamp == self._stamp:
             return
-        if isinstance(raw, dict):
-            self.data = {
-                str(k): [dict(x) for x in v if isinstance(x, dict)]
-                for k, v in raw.items()
-                if isinstance(v, list)
-            }
-            for items in self.data.values():
-                _restore_voice_order(items)
+        raw = json.loads(self.path.read_text(encoding="utf-8-sig")) if stamp != (0,) else {}
+        if not isinstance(raw, dict) or any(
+            not isinstance(v, list) or any(not isinstance(t, dict) for t in v)
+            for v in raw.values()
+        ):
+            raise ValueError("invalid history format")
+        for items in raw.values():
+            _restore_voice_order(items)
+        base = deepcopy(raw)
+        self.data = _merge(self._base, self.data, raw)
+        self._base, self._stamp = base, stamp
+
+    @_locked
+    def load(self) -> None:
+        try:
+            self._refresh()
+        except (OSError, ValueError):
+            # Continue reading the last valid snapshot. Save must validate again.
+            return
 
     def turns(self, session_id: str, limit: int = 20) -> list[dict[str, Any]]:
         self.load()
@@ -113,6 +184,7 @@ class History:
             out.append(item)
         return out[-limit:]
 
+    @_locked
     def append(
         self,
         session_id: str,
@@ -182,8 +254,17 @@ class History:
             return ""
         return ""
 
+    @_locked
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        with _writer(self.path):
+            self._refresh()
+            if self.data == self._base:
+                return
+            self._write()
+            self._base, self._stamp = deepcopy(self.data), self._version()
+
+    def _write(self):
         fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -242,7 +323,10 @@ class SessionWindow(History):
 
     def __init__(self):
         self.data = {}
-        self._loaded = True
+        self._lock = threading.RLock()
+
+    def load(self):
+        pass
 
     def save(self):
         for key, rows in self.data.items():

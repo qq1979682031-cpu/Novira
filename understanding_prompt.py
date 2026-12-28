@@ -50,6 +50,6 @@ def assemble(*, identity, understanding_context, expression_requirements, label,
         )
         + inner_world.guide(route)
         + ("每项一次，末尾写need和move。" if route and route.get("_choice") else "")
-        + "\n\n【本轮最新原话】anchor照抄以下原话，短句整句抄，不含说话人："
+        + "\n\n【本轮最新原话】anchor照抄以下原话，短句整句抄，保留标点，不含说话人或历史编号："
         + current_line
     )

@@ -340,7 +340,7 @@ def persist(state, media):
     row["delivery_states"] = snapshot(media, r)
     row["id"] = signature([r["at"], r["sha"]])
     if r["private"]:
-        for k in ("delivery_focus", "plan_status", "plan_tokens", "plan_estimate", "plan_ms", "unverified"):
+        for k in ("delivery_focus", "plan_status", "plan_tokens", "plan_estimate", "plan_ms", "unverified", "grounding_error"):
             if k in r:
                 row[k] = r[k]
         if state.get("evidence"):

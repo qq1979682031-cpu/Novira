@@ -483,6 +483,12 @@ def build_prompt(
 
     history_turns = turns[:-1] if turns and not turns[-1].get("self") else turns
     recent_turns = history_turns[-6:] if kind == "private" else []
+    # After a gap, retain the dated words in the background instead of replaying
+    # an old exchange as if the assistant had just spoken in the present.
+    for index in range(len(recent_turns) - 1, -1, -1):
+        if _ago(recent_turns[index].get("ts")):
+            recent_turns = recent_turns[index + 1:]
+            break
     background_turns = (
         history_turns[: -len(recent_turns)] if recent_turns else history_turns
     )
@@ -527,12 +533,6 @@ def build_prompt(
 
     # Retain only the time source admitted by the existing material budget.
     time_note = "时间参考：\n" + str(time_block) + "\n\n" if time_block else ""
-    # Keep age annotations outside native speech so they cannot become reply style.
-    recent_times = [
-        [i, age]
-        for i, t in enumerate(recent_turns, 1)
-        if (age := _ago(t.get("ts")))
-    ]
     user = (
         (f"较早对话原话（仅核对事实，不模仿语气）：\n{history}\n\n" if history else "")
         + f"{time_note}"
@@ -541,13 +541,6 @@ def build_prompt(
         f"{mood_block}"
         f"{energy_block}"
         f"{waited_block}"
-        + (
-            "最近对话时间[序号,距今]："
-            + json.dumps(recent_times, ensure_ascii=False, separators=(",", ":"))
-            + "\n\n"
-            if recent_times
-            else ""
-        )
         + (GROUP_BOUNDARY if kind == "group" else "")
     )
     system_text = core_system_text(kind)

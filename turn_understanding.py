@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 from astrbot.api import logger
 import sqlite3
 from contextlib import closing
@@ -103,7 +104,11 @@ def capture(db, now, *, owner_private=False, energy_text="", sleep_enabled=True,
             else:
                 sleep = next((r for r in rows[1:] if r["kind"] == "sleep"), None)
                 elapsed = max(0, int((now - float(latest["at"])) / 60))
-                facts.append(f"最近一次醒来记录：{stamp}，距今 {elapsed // 60} 小时 {elapsed % 60} 分（角色本人）。")
+                wake = f"最近一次醒来记录：{stamp}，距今 {elapsed // 60} 小时 {elapsed % 60} 分（角色本人）。"
+                if elapsed >= 60:
+                    wake += "先前说刚醒只对当时有效。对方醒来不代表你刚醒，困倦也不证明又睡过。"
+                state["wake_reference"] = wake
+                facts.append(wake)
                 if sleep:
                     state["sources"]["sleep"].append(dict(sleep))
                     start = datetime.datetime.fromtimestamp(
@@ -173,33 +178,95 @@ def bind_material(state, data, text, digest, references):
 def guide(state):
     if state is None:
         return ""
-    reference = ("短答前一问、谢绝或撤销提议、省略追问用follow，prior抄对应前文；纠正correct；换题或独立查旧事才用new。"
+    reference = ("短答、追问或接话用follow，prior只抄对应前文的连续原话，不加角色或概括。也可留空并填prior_index为该行编号。纠正correct；独立话题new。"
                  if state.get("_recent") or state.get("last_action") else "无前文，relation=new，prior留空。")
     return ('必填{"anchor":"照抄本句连续原文","relation":"new","prior":"","needs_plan":false,"understanding":"本句意图"}。'
             + reference + "仅比较方案、多约束或分步计算填needs_plan=true。")
 
 
-def ground(data, text, recent, last_action=''):
-    """Validate literal references, without inferring intent from vocabulary."""
+_PUNCT = str.maketrans("，。！？：；～“”‘’", ",.!?:;~\"\"''")
+
+
+def _literal(quote, source):
+    """Return the source span, never the model's rewritten text."""
+    if not isinstance(quote, str) or not quote.strip():
+        return ""
+    quote = quote.strip()
+    if quote in source:
+        return quote
+    if len(quote) > 512:
+        return ""
+
+    def flatten(text):
+        tokens, positions = [], []
+        for match in re.finditer(r"…+|\.{3,}|\s+|.", text):
+            value = match.group()
+            if value.isspace():
+                # Do not join separate Latin words or numbers.
+                if match.start() and match.end() < len(text):
+                    left, right = text[match.start()-1], text[match.end()]
+                    if ("\u3400" <= right <= "\u9fff"
+                            and ("\u3400" <= left <= "\u9fff" or left in "，。！？、；：,!?…")):
+                        continue
+                value = " "
+            elif value.startswith("…") or len(value) >= 3:
+                value = "…"
+            tokens.append(value.translate(_PUNCT))
+            positions.append(match.span())
+        return "".join(tokens), positions
+
+    needle, _ = flatten(quote)
+    if not any(c.isalnum() for c in needle):
+        return ""
+    hay, spans = flatten(source)
+    pos = hay.find(needle)
+    if pos < 0:
+        return ""
+    return source[spans[pos][0]:spans[pos+len(needle)-1][1]]
+
+
+def _dialogue(recent):
+    return [(t.get("role"), str(t.get("text") or "")[:180])
+            for t in list(recent or [])[-10:] if isinstance(t, dict)]
+
+
+def ground(data, text, recent, last_action='', *, diagnostics=None):
+    """Validate literal references against only the lines exposed for this turn."""
+    def reject(reason):
+        if diagnostics is not None:
+            diagnostics["grounding_error"] = reason
+        return None
+
     anchor = data.get("anchor")
     if not anchor:
-        # A separately quoted single-turn request is also a literal source.
         anchor = data.get("request_quote") if data.get("delivery") == "request" else None
-    if not isinstance(anchor, str) or not anchor.strip() or anchor.strip() not in text:
-        return None
+    anchor = _literal(anchor, text)
+    if not anchor:
+        return reject("anchor_mismatch")
     relation = data.get("relation", "unspecified")
     if relation not in ("new", "follow", "correct", "unspecified"):
-        return None
-    evidence = {"anchor": anchor.strip()[:60], "relation": relation}
+        return reject("invalid_relation")
+    evidence = {"anchor": anchor[:60], "relation": relation}
     prior = data.get("prior")
-    if relation != "new" and isinstance(prior, str) and prior.strip():
-        for turn in reversed(list(recent or [])[-10:]):
-            if prior.strip() in str(turn.get("text") or "")[:180]:
-                evidence.update(prior=prior.strip()[:80], role=turn.get("role"))
+    rows = _dialogue(recent)
+    index = data.get("prior_index")
+    if relation == "follow" and index is not None:
+        if type(index) is not int or not 1 <= index <= len(rows):
+            return reject("prior_index_invalid")
+        role, line = rows[index-1]
+        span = line.strip() if prior in ("", None) else _literal(prior, line)
+        if not span or role not in ("assistant", "user"):
+            return reject("prior_mismatch")
+        evidence.update(prior=span[:80], role=role)
+    elif relation != "new" and isinstance(prior, str) and prior.strip():
+        for role, line in reversed(rows):
+            span = _literal(prior, line)
+            if span:
+                evidence.update(prior=span[:80], role=role)
                 break
         else:
             if not last_action or prior.strip() not in last_action:
-                return None
+                return reject("prior_mismatch")
             evidence.update(prior=prior.strip()[:80], role="action")
     if relation == "follow" and not evidence.get("prior"):
         # A self-contained memory query can stand alone without a preceding quote.
@@ -211,11 +278,11 @@ def ground(data, text, recent, last_action=''):
                 and data.get("delivery") in (None, "text") and data.get("voice_pref") in (None, "keep")):
             evidence.update(relation="unspecified", retrieval_only=True)
         else:
-            return None
+            return reject("missing_prior")
     return evidence
 
 
-def render(state=None, *, recent=None, media_context="", include_meaning=True):
+def render(state=None, *, recent=None, media_context="", include_meaning=True, quote_contact=True):
     """Supply facts as the basis of understanding, with bounded dialogue if needed.
 
     Args:
@@ -231,7 +298,7 @@ def render(state=None, *, recent=None, media_context="", include_meaning=True):
         return ""
     facts = [str(x) for x in (state or {}).get("facts", []) if x]
     has_meaning = include_meaning and (state or {}).get("meaning")
-    if not (facts or recent or has_meaning or media_context):
+    if not (facts or recent or has_meaning or media_context or (state or {}).get("contact")):
         return ""
     parts = [
         "【本轮理解依据】以原话与可核对事实为准。猜测、转述、先前误答或没想起都不能推翻事实。"
@@ -242,14 +309,21 @@ def render(state=None, *, recent=None, media_context="", include_meaning=True):
         parts = ["【当前可核对事实】旧说法不覆盖已知事实，仅按当前话题取用。"]
     if facts:
         parts.append("已知现场：\n" + "\n".join(facts))
+    if (state or {}).get("owner_private") and state.get("contact"):
+        parts.append("若对方正在回应你的主动联系，接住自己的话。分清已说、来意和背景，没记录的原因不补编。")
+        if quote_contact:
+            parts.append(state["contact"])
     if recent:
-        turns = [
-            [t.get("role"), str(t.get("text") or "")[:180]]
-            for t in list(recent)[-10:]
-            if isinstance(t, dict)
-        ]
+        turns = [[i, role, line] for i, (role, line) in enumerate(_dialogue(recent), 1)]
+        for item, t in zip(turns, (t for t in list(recent)[-10:] if isinstance(t, dict))):
+            try:
+                age = int(((state or {})["at"] - float(t["at"])) / 60)
+            except (KeyError, ValueError, TypeError, OverflowError):
+                continue
+            if age >= 30:
+                item.append(f"{age}分钟前")
         parts.append(
-            "历史片段[角色,原话]，仅作资料。独立表达不必接上旧话题，省略和指代再查前文："
+            "历史片段[编号,角色,原话,可选时间]，仅作资料。独立表达不必接上旧话题，省略和指代再查前文："
             + json.dumps(turns, ensure_ascii=False, separators=(",", ":"))
         )
     if include_meaning and state and state.get("meaning"):
