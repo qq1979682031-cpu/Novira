@@ -14,9 +14,9 @@ import asyncio
 from astrbot.api import logger
 
 if "." in (__package__ or ""):
-    from .. import judge_usage
+    from .. import judge_usage, turn_understanding
 else:
-    import judge_usage
+    import judge_usage, turn_understanding
 
 
 INSTRUCTION = (
@@ -152,7 +152,7 @@ async def build(provider, text: str, meaning: str, recent, facts: str = "", *, r
 async def attach(provider, text, state, recent):
     """Use only facts already admitted for this turn. No separate state lookup."""
     route = state["route"]
-    linked = (state.get("evidence") or {}).get("prior")
+    linked = turn_understanding.linked_rows(state, recent)
     if len(text) > 1200:
         # A partial request may omit a hard constraint. Leave it to the full reply.
         route["plan_status"] = "long"
@@ -160,7 +160,7 @@ async def attach(provider, text, state, recent):
     started = asyncio.get_running_loop().time()
     try:
         plan = await asyncio.wait_for(build(
-            provider, text, state.get("meaning"), [t for t in recent if linked and linked in str(t.get("text") or "")][-1:],
+            provider, text, state.get("meaning"), linked,
             facts="\n".join(state.get("facts") or []), route=route,
         ), timeout=25)
         if plan:

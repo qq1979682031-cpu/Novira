@@ -856,6 +856,34 @@ class Modules(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("我先去睡啦",str(writer))
                 self.assertIn("睡前告别",str(writer))
 
+    def test_same_words_preserve_selected_speaker_and_time(self):
+        from test_novira import turn_understanding as tu, understanding_route as u
+        for phrase in ("我先去洗澡", "我下班了", "到车站了", "我想吃面", "嗯"*100):
+            rows = [dict(umo="chat", role=r, text=phrase, at=i, message_id=str(i))
+                    for i,r in enumerate(("user","assistant","user"), 1)]
+            data = dict(anchor="那你呢", relation="follow", prior=phrase)
+            self.assertIsNone(tu.ground(data, "那你呢", rows))
+            ev = tu.ground(dict(data, prior_index=2), "那你呢", rows)
+            state = dict(evidence=ev, owner_private=True, route=dict(private=True,
+                         sealed=True,valid=True,skip=True,selected=[],sha=u.signature("那你呢")))
+            self.assertEqual(tu.linked_rows(state,rows), [rows[1]])
+            self.assertEqual(tu.linked_rows(state,rows[2:]), [])
+            self.assertEqual(tu.linked_rows(state,[dict(rows[1],umo="other")]), [])
+            self.assertEqual(u.reply_window(state,"那你呢",pipeline._turns_to_prompt(rows),
+                                            5000,sources=rows), (2,"dialogue"))
+
+    def test_resume_before_greeting(self):
+        from test_novira import turn_understanding as tu, understanding_route as u
+        rows = [dict(umo="chat",role="user",at=90,text="第二个方案"),
+                dict(umo="chat",role="assistant",at=98,text="起来啦",greeting="wake")]
+        s=dict(owner_private=True,at=100,facts=[],route=u.begin("刚说那个",True,100,rows))
+        tu.attach_greeting(s,rows,"chat")
+        self.assertEqual(tu.dialogue_source(s,rows),rows)
+        s["route"].update(sealed=True,unverified=True)
+        self.assertEqual(u.reply_window(s,"刚说那个",rows,100,meta={"reply_to_user_msg_id":"x"}),(2,""))
+        rows[0]["umo"]="elsewhere"
+        self.assertEqual(tu.dialogue_source(s,rows),rows[1:])
+
     def test_greeting_scope_and_independent_lookup(self):
         from test_novira import turn_understanding as tu, understanding_route as u
         dest = "qq:FriendMessage:12"
@@ -1332,6 +1360,33 @@ class MemoryContinuity(unittest.TestCase):
         self.db.semantic_search = lambda *a, **kw: []
         self.jobs = memory_automation.MemoryAutomation(self.db, enabled=True, daily_limit=0)
         self.seq = 0
+
+    def test_panel_confirmation_scope(self):
+        from test_novira.panel.nebula_ui_api import build_router, ManualMemory
+        confirm = next(r.endpoint for r in build_router(self.db).routes
+                       if r.path.endswith("/{pid}/confirm"))
+        item = ManualMemory(text="我喜欢画水彩", category="喜好", confirmed=True)
+        mid = self.save(item.text, visibility="public")
+        pid = self.db.add_pending(item.text, category="喜好", payload={"eval":{"visibility":"secret"}})
+        self.assertEqual(confirm(pid, item)["id"], mid)
+        self.assertEqual(self.db.get(mid)["visibility"], "secret")
+
+    def test_confirmation_scope(self):
+        for i, (given, want) in enumerate([("secret","secret"), ("private","private"),
+                                           (None,"private"), ("public","private")]):
+            pid = self.db.add_pending(f"我喜欢杯子{i}", category="喜好",
+                                      payload={"eval":{"visibility":given}} if given else {})
+            mid = self.db.approve_pending(pid)
+            self.assertEqual(self.db.get(mid)["visibility"], want)
+        mid = self.save("我喜欢画水彩",visibility="public")
+        con = self.db._conn()
+        try:
+            self.db.restrict_confirmed(con,mid,"secret")
+            self.db.restrict_confirmed(con,mid,"private")
+            con.commit()
+        finally:
+            con.close()
+        self.assertEqual(self.db.get(mid)["visibility"],"secret")
 
     def save(self, line, text=None, visibility="public", old=None, domain="preference",
              anchor="最爱", offers=None, **kwargs):

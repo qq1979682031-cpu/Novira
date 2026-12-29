@@ -1129,6 +1129,7 @@ class MemoryStore:
             "basis": raw.get("basis")
             or ("valid_until" if valid_until else "created_at"),
             "fact_revision": raw.get("fact_revision"),
+            **({"visibility": raw["visibility"]} if raw.get("visibility") in ("public", "private", "secret") else {}),
             "candidate_ids": cand,
             "dir_mode": self.dir_mode_for(
                 {
@@ -2531,6 +2532,34 @@ class MemoryStore:
         con.close()
         return [dict(r) for r in rows]
 
+    @staticmethod
+    def confirmation_visibility(payload, category, text, evaluation=None):
+        """Confirming a fact never grants permission to share it."""
+        if __package__:
+            from .memory_safety import restrict, _CONFIDENTIAL
+        else:
+            from memory_safety import restrict, _CONFIDENTIAL
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except ValueError:
+                payload = {}
+        payload = payload if isinstance(payload, dict) else {}
+        level = restrict("private", _fallback_visibility(category))
+        for source in (payload, payload.get("eval"), evaluation):
+            if isinstance(source, dict):
+                for field in ("visibility", "scene_visibility"):
+                    level = restrict(level, source.get(field))
+        return "secret" if _CONFIDENTIAL.search(text) else level
+
+    @staticmethod
+    def restrict_confirmed(con, mid, level):
+        if __package__:
+            from .memory_safety import tighten
+        else:
+            from memory_safety import tighten
+        tighten(con, mid, level)
+
     def approve_pending(self, pending_id, eval_result=None):
         con = self._conn()
         row = con.execute("SELECT * FROM pending WHERE id=?", (pending_id,)).fetchone()
@@ -2544,6 +2573,8 @@ class MemoryStore:
                 payload = json.loads(raw_payload)
             except Exception:
                 payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
         if eval_result is None and isinstance(payload.get("eval"), dict):
             eval_result = payload["eval"]
         checked = None
@@ -2562,6 +2593,12 @@ class MemoryStore:
                         str(checked.get("reason") or "")
                         + "；入队证据不完整或来源未通过校验，待核"
                     )[:500]
+        if checked is None:
+            checked = _default_eval(row["category"], "pending", row["text"])
+            if eval_result is not None:
+                checked.update(state="review", always_inject=False)
+        checked["visibility"] = self.confirmation_visibility(
+            payload, row["category"], row["text"], eval_result)
         mid = self.add(
             row["text"],
             category=row["category"],

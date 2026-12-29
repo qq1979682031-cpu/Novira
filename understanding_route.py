@@ -62,6 +62,19 @@ def local_exchange(state, text):
 
 
 def greeting_recovery(state, text, meta):
+    if not state or not state.get("greeting_span"):
+        return False
+    key = (signature(text), bool((meta or {}).get("reply_to_user_msg_id")))
+    cached = state.get("_greeting_check")
+    if cached and cached[0] == key:
+        return cached[1]
+    result = _check_greeting(state, text, meta)
+    if (state.get("route") or {}).get("sealed"):
+        state["_greeting_check"] = (key, result)
+    return result
+
+
+def _check_greeting(state, text, meta):
     """Do not search for a hidden topic in a greeting after a failed decision."""
     state = state or {}
     route = state.get("route") or {}
@@ -79,7 +92,7 @@ def greeting_recovery(state, text, meta):
     return not (parse_recall_query(text)["explicit"] or _recall_intent(text))
 
 
-def reply_window(state, text, history, now):
+def reply_window(state, text, history, now, *, sources=None, meta=None):
     """Limit only the writer's raw transcript. Keep history tools and scoped recall intact."""
     state = state or {}
     route = state.get("route") or {}
@@ -102,12 +115,25 @@ def reply_window(state, text, history, now):
     # Keep a referenced line even if it predates a pause. Never guess an antecedent.
     count = min(len(history), 10)
     required = 1
-    if evidence.get("prior"):
-        prior = evidence["prior"]
-        required = next((i for i, row in enumerate(reversed(history[-count:]), 1)
-                         if prior in row["text"]), count)
+    if (meta or {}).get("reply_to_user_msg_id"):
+        return len(history), ""
+    if evidence.get("source_key"):
+        if __package__:
+            from .turn_understanding import row_key
+        else:
+            from turn_understanding import row_key
+        positions = [i for i, row in enumerate(reversed(sources or []), 1)
+                     if row_key(row) == evidence["source_key"]]
+        if len(positions) != 1 or len(sources) != len(history):
+            return len(history), ""
+        required = positions[0]
+        count = max(count, required)
+    elif evidence.get("prior"):
+        return len(history), ""
     if state.get("greeting_span"):
-        return min(count, state["greeting_span"]), reason
+        if reason == "recovery" and not greeting_recovery(state, text, meta):
+            return len(history), ""
+        return max(required, min(count, state["greeting_span"])), reason
     for i, row in enumerate(reversed(history[-count:]), 1):
         ts = row.get("ts")
         if ts and now - ts > 1800:

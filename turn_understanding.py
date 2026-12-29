@@ -279,11 +279,13 @@ def ground(data, text, recent, last_action='', *, diagnostics=None, expected_ref
             return reject("prior_mismatch")
         evidence.update(prior=span[:80], role=role, prior_index=index)
     elif relation != "new" and isinstance(prior, str) and prior.strip():
-        for role, line in reversed(rows):
-            span = _literal(prior, line)
-            if span:
-                evidence.update(prior=span[:80], role=role)
-                break
+        matches = [(i, role, _literal(prior, line)) for i, (role, line) in enumerate(rows, 1)]
+        matches = [m for m in matches if m[2]]
+        if len(matches) > 1:
+            return reject("prior_mismatch")
+        if matches:
+            index, role, span = matches[0]
+            evidence.update(prior=span[:80], role=role, prior_index=index)
         else:
             if not last_action or prior.strip() not in last_action:
                 return reject("prior_mismatch")
@@ -299,16 +301,48 @@ def ground(data, text, recent, last_action='', *, diagnostics=None, expected_ref
             evidence.update(relation="unspecified", retrieval_only=True)
         else:
             return reject("missing_prior")
+    if evidence.get("prior_index"):
+        source = [r for r in list(recent or [])[-10:] if isinstance(r, dict)][index-1]
+        evidence["source_key"] = row_key(source)
     if bound:
         evidence["binding"] = "current"
     return evidence
+
+
+def row_key(row):
+    """Identify a source without storing another copy of the message."""
+    import hashlib
+    fields = (row.get("umo"), row.get("message_id"), row.get("at"),
+              row.get("role"), row.get("text"))
+    return hashlib.sha256(json.dumps(fields, default=str, ensure_ascii=False).encode()).hexdigest()
+
+
+def linked_rows(state, recent):
+    key = (state.get("evidence") or {}).get("source_key")
+    if not key:
+        return []
+    rows = [r for r in list(recent or [])[-10:] if isinstance(r, dict) and row_key(r) == key]
+    return rows if len(rows) == 1 else []
 
 
 def dialogue_source(state, recent):
     """Keep prompt row numbers and source checks on the same snapshot."""
     span = (state or {}).get("greeting_span")
     if span:
-        return list(recent or [])[-span:]
+        rows = list(recent or [])[-10:]
+        # Keep nearby context across an unsolicited greeting, never revive stale chatter.
+        start = max(0, len(rows) - span)
+        while start:
+            row = rows[start-1]
+            if row.get("session_kind") == "group" or row.get("umo") != state.get("greeting_dest"):
+                break
+            try:
+                if not 0 <= state["at"] - float(row["at"]) < 1800:
+                    break
+            except (KeyError, TypeError, ValueError):
+                break
+            start -= 1
+        return rows[start:]
     return recent
 
 
@@ -329,6 +363,7 @@ def attach_greeting(state, recent, dest):
                 return
             if row.get("umo") != dest or not 0 <= age < 1800:
                 return
+            state["greeting_dest"] = dest
             state["greeting_span"] = n
             name = "睡前告别，表示自己准备休息" if row["greeting"] == "sleep" else "醒后问候，说的是自己醒来"
             state["facts"].append(
@@ -395,6 +430,9 @@ def render(state=None, *, recent=None, media_context="", include_meaning=True, q
             + str(state["meaning"])[:200]
         )
     evidence = (state or {}).get("evidence") or {}
+    if include_meaning and evidence.get("source_key") and not (state.get("route") or {}).get("unverified"):
+        who = "角色自己" if evidence["role"] == "assistant" else "对方"
+        parts.append(f"本轮承接的原话来自{who}，说话人不一定是句中行动的人。")
     if evidence.get("relation") == "new" and not recent:
         parts.append("本句独立表达，不替对方补答前面的问题。")
     plan = (state or {}).get("plan") if include_meaning else None

@@ -280,6 +280,8 @@ def build_router(store):
                 con.execute('INSERT INTO memory_eval(memory_id,retention,always_inject,expires_at,basis,window_days,state,source_type,confidence,evidence,review_reason,wake_cues,relation_type,relation_detail,created_at,dir_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     (mid,ev['retention'],0,until,'manual_confirmation_time',ev.get('window_days'),'active','explicit',.8,ev['evidence'],ev.get('reason',''),'[]','none','',now.isoformat(),'descriptive'))
                 con.execute('INSERT INTO memory_evidence_check(memory_id,details) VALUES(?,?)', (mid,json.dumps(ev['evidence_check'],ensure_ascii=False)))
+            level = store.confirmation_visibility(pending["payload"] if pending else {}, category, item.text)
+            store.restrict_confirmed(con, mid, level)
             con.execute('INSERT INTO memory_audit(memory_id,event,at,detail) VALUES(?,?,?,?)',
                 (mid,'manual_web_confirmed',now.isoformat(),json.dumps({'confirmation':ev['evidence_check'],'reused':reused,'pending_before':dict(pending) if pending else None},ensure_ascii=False)))
             if pending:

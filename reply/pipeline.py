@@ -2044,7 +2044,7 @@ async def reply(
         route["history_total"] = len(prompt_turns) - 1
         route["compact"] = compact
     limit, window_reason = routing.reply_window(
-        understanding, user_text, prompt_turns[:-1], render_now) if kind == "private" else (0, "")
+        understanding, user_text, prompt_turns[:-1], render_now, sources=turns, meta=event_meta) if kind == "private" else (0, "")
     if window_reason:
         route["window_reason"] = window_reason
         prompt_turns = prompt_turns[-(limit+1):]
