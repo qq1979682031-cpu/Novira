@@ -18,6 +18,51 @@ class _Session:
     last: float = 0.0
 
 
+class ReadingBatch(list):
+    """Transfer only queued plain messages, once, before any dispatch."""
+    def __init__(self, events, session, waiters, deadline):
+        super().__init__(events)
+        self.session = session
+        self.waiters = waiters
+        self.deadline = deadline
+        self.extra = []
+        self.stage = ""
+        self.locked = False
+        self.charged = False
+        self.appraised = False
+
+    def revise(self, stage, route=None, media=None):
+        if self.stage:
+            return True
+        if self.locked:
+            return False
+        if (route or {}).get("calls") or any((media or {}).get(k) for k in
+                ("outcomes", "delivery_states", "draw_attempted")) or any(
+                ((media or {}).get("receipts") or {}).values()) or (
+                (media or {}).get("plan") or {}).get("actions"):
+            self.locked = True
+            return False
+        pending = self.session.pending
+        if not pending or self.session.last > self.deadline or len(self) + len(pending) > 64:
+            return False
+        extra = [e for e, _ in pending]
+        ids = set()
+        for event in list(self) + extra:
+            msg = event.message_obj
+            mid = str(getattr(msg, "message_id", "") or "")
+            if (not mid or mid in ids or not str(event.message_str or "").strip()
+                    or any(type(part).__name__ != "Plain" for part in (getattr(msg, "message", None) or []))):
+                return False
+            ids.add(mid)
+        self.extra = extra
+        self.waiters.extend(pending)
+        self.session.pending = []
+        self.stage = stage
+        if route is not None:
+            route.update(status="superseded", revised_at=stage)
+        return True
+
+
 class ReadingQueue:
     """Keep original event lifetimes open until their one shared turn finishes."""
 
@@ -79,12 +124,17 @@ class ReadingQueue:
                         await asyncio.wait_for(state.changed.wait(), timeout=wait)
                     except TimeoutError:
                         break
-                current, state.pending = state.pending, []
+                if self.quiet_seconds == 0:
+                    current, state.pending = state.pending[:1], state.pending[1:]
+                else:
+                    current, state.pending = state.pending, []
                 try:
                     events = [event for event, _ in current]
                     events.sort(
                         key=lambda e: float(getattr(e.message_obj, "timestamp", 0) or 0)
                     )
+                    if self.quiet_seconds > 0:
+                        events = ReadingBatch(events, state, current, state.first + self.max_seconds)
                     result = await process(events)
                 except Exception as exc:  # noqa: BLE001 - Release every waiter and continue draining.
                     for _, future in current:

@@ -735,6 +735,7 @@ async def reply(
     understanding: dict | None = None,
     speaker: str = "",
     room_scene: str = "",
+    draft=None,
 ) -> dict[str, Any]:
     """生成一条回复（含分条）。永不抛异常。"""
     cfg = cfg or {}
@@ -2458,6 +2459,8 @@ async def reply(
             except Exception:
                 pass
 
+            if draft and draft.revise("before_generation", route, action_media):
+                return {"superseded": True}
             _reply_start = time.monotonic()
             if agent is not None:
                 resp = await asyncio.wait_for(

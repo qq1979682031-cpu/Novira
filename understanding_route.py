@@ -55,7 +55,7 @@ def local_exchange(state, text):
                 and (state.get("evidence") or {}).get("relation") == "new"
                 and route.get("mode") == "selected" and route.get("selected") == []
                 and route.get("skip") is True and not route.get("focus")
-                and not route.get("plan_requested") and not state.get("last_action")
+                and not route.get("plan_requested") and not state.get("last_action") and not state.get("question") and not state.get("burst")
                 and not expr.get("answered") and not expr.get("feelings_asked")
                 and not state.get("voice_requested") and not route.get("_mention")
                 and route.get("exchange") == "settled" and expr.get("context") in ("casual", "praise"))
@@ -412,7 +412,7 @@ def persist(state, media):
         "focus", "retrieved", "hits", "materials", "available", "calls", "schema", "archive",
         "delivery", "sent", "tokens", "judge_tokens", "judge_ms", "reply_ms", "reply_requests",
         "recall_ms", "recall_partial", "rerank", "rerank_tokens", "rerank_ms",
-        "partial_usage", "history_total", "history_used", "compact", "window_reason", "timed_out", "fallback", "room", "plan"
+        "partial_usage", "history_total", "history_used", "compact", "window_reason", "timed_out", "fallback", "room", "plan", "revised_at", "revised_from"
     ) if k in r}
     if __package__:
         from .reply.action_status import snapshot
@@ -426,6 +426,10 @@ def persist(state, media):
         for k in ("delivery_focus", "plan_status", "plan_tokens", "plan_estimate", "plan_ms", "unverified", "grounding_error", "bound_current"):
             if k in r:
                 row[k] = r[k]
+        if state.get("burst"):
+            row["burst"] = state["burst"]
+        if state.get("question"):
+            row["question_index"] = state["question"]["index"]
         if state.get("evidence"):
             row["evidence"] = state["evidence"]
         row["facts"] = [k for k in ("sleep", "busy") if (state.get("sources") or {}).get(k)]

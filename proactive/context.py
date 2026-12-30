@@ -56,6 +56,10 @@ def continuation(turns, now, destination):
         if row.get("role") != "assistant":
             continue
         ctx = row.get("proactive_context")
+        # Older delivered contacts lack a motive. Keep their literal words only.
+        if (ctx is None and row.get("proactive") is True and destination
+                and row.get("umo") == destination and row.get("session_kind") == "private"):
+            ctx = {}
         if isinstance(ctx, dict):
             try:
                 age = float(now) - float(row.get("at") or 0)
@@ -64,6 +68,10 @@ def continuation(turns, now, destination):
             if not 0 <= age <= 21600:
                 return ""
             source = {"主动发出的原话": str(row.get("text") or "")[:140]}
+            kind = {"poke": "间隔后主动询问", "miss": "主动想念", "follow": "等待后跟进",
+                    "sleep": "角色睡前告别", "wake": "角色醒后问候", "reminder": "到点提醒"}.get(str(ctx.get("source")))
+            if kind:
+                source["联系类型"] = kind
             if ctx.get("topic"):
                 source["当时的话题"] = str(ctx["topic"])[:100]
             if ctx.get("why_now"):

@@ -2446,6 +2446,7 @@ class XiaopMemory(Star):
             if not isinstance(data, dict):
                 return ""
             if understanding_state is not None:
+                turn_basis.reconcile_answer(understanding_state, data)
                 grounding = turn_basis.ground(
                     data, text, turn_basis.dialogue_source(understanding_state, understanding_state.get("_recent")),
                     understanding_state.get("last_action"),
@@ -2459,6 +2460,10 @@ class XiaopMemory(Star):
                     return ""
                 if not route or not route.get("sealed"):
                     understanding_state["evidence"] = grounding
+                    if not turn_basis.check_exchange(understanding_state, data, text):
+                        if route is not None:
+                            route.update(unverified=True, grounding_error="answer_conflict")
+                        return ""
             if understanding_state is not None and grounding.get("retrieval_only"):
                 # No verified antecedent. Keep only a read-only search for the current text.
                 data = dict(understanding=text[:200], recall_query=text[:160], material_focus=["memory"],
@@ -3295,6 +3300,8 @@ class XiaopMemory(Star):
             import time as _t2
 
             _at = _t2.time()
+            if greeting and not context:
+                context = {"source": greeting}
             _sha = _hl.sha256(str(text).encode("utf-8")).hexdigest()
             _cred = "self:%d:%s" % (int(_at * 1000), _sha[:10])
             hist.append(
@@ -3883,7 +3890,7 @@ class XiaopMemory(Star):
                     marker.write_text(json.dumps({"at": now}), encoding="utf-8")
                 except OSError:
                     pass
-                self._note_own_line(umo, line)
+                self._note_own_line(umo, line[:60], context={"source": "miss"})
                 logger.info("[novira] 她太想他，破例说了一句：%s" % line[:30])
             return ok
         except Exception as exc:  # noqa: BLE001
@@ -3947,7 +3954,7 @@ class XiaopMemory(Star):
             if ok:
                 if _busy.due_call() == due:
                     _busy.mark_called()
-                self._note_own_line(umo, line)
+                self._note_own_line(umo, line[:80], context={"source": "reminder"})
                 logger.info("[novira] 到点叫他：%s" % line[:30])
             return ok
         except Exception as exc:  # noqa: BLE001
@@ -4066,7 +4073,7 @@ class XiaopMemory(Star):
         except Exception as exc:
             logger.warning(f"[novira] poke send failed: {type(exc).__name__}")
         if ok:
-            self._note_own_line(umo, text)
+            self._note_own_line(umo, text, context={"source": "poke"})
             try:
                 from . import sleep_cycle as _sl2
 
@@ -4808,7 +4815,7 @@ class XiaopMemory(Star):
                             f"[novira] waiting send not routed: {target}"
                         )
                     else:
-                        self._note_own_line(target, line)
+                        self._note_own_line(target, line, context={"source": "follow"})
             except (sqlite3.Error, ValueError, TypeError, OSError) as exc:
                 logger.warning(
                     f"[novira] waiting affect tick failed: {type(exc).__name__}: {exc}"
@@ -5603,6 +5610,8 @@ class XiaopMemory(Star):
             if all(_co.uses(selected, k) for k in ("proactive", "history", "life")):
                 from .proactive.context import continuation
                 _hook_facts["contact"] = continuation(_hook_recent, hook_now, event.unified_msg_origin)
+            if _co.uses(selected, "history") and _co.uses(selected, "understanding"):
+                _turn_understanding.attach_exchange(_hook_facts, _hook_recent, event, hook_now)
             _hook_understanding = _turn_understanding.render(
                 _hook_facts, recent=_hook_recent, include_meaning=False
             )
@@ -7544,8 +7553,27 @@ class XiaopMemory(Star):
         ):
             await self._reply_turn(events[0])
             events = events[1:]
+        from .reply.turn_queue import ReadingBatch
         event = combine(events)
-        if _co.uses(_sharing.for_event(self, event), "history") and len(events) > 1:
+        if len(events) > 1:
+            self._archive_burst(events)
+        draft = events if isinstance(events, ReadingBatch) else None
+        try:
+            await self._reply_turn(event, draft=draft)
+            if draft and draft.extra:
+                # First-pass admissions already ran. Only admit the new arrivals;
+                # reconstruct the common input after the admission gates.
+                self._archive_burst(([] if is_batch else list(events)) + draft.extra)
+                await self._reply_turn(combine(draft.extra), prefix=draft)
+                return True
+            return is_batch or bool(event.is_stopped())
+        finally:
+            if draft:
+                draft.locked = True
+
+    def _archive_burst(self, events):
+        """Write individual original IDs, never a fabricated merged source."""
+        if _co.uses(_sharing.for_event(self, events[0]), "history"):
             from .store.archive import record
 
             for original in events:
@@ -7578,8 +7606,9 @@ class XiaopMemory(Star):
                     str(original.get_sender_id()), "user", body, at, meta=meta
                 )
                 source_row = self.history.data[str(original.get_sender_id())][-1]
-                source_row["original_text"] = str(original.message_str or "")
-                source_row["media_refs"] = meta["media_refs"]
+                if source_row.get("message_id") == meta["message_id"]:
+                    source_row["original_text"] = str(original.message_str or "")
+                    source_row["media_refs"] = meta["media_refs"]
                 record(
                     self.store,
                     str(original.get_sender_id()),
@@ -7591,10 +7620,8 @@ class XiaopMemory(Star):
                 )
             self.history.save()
             logger.info("Private burst collected: messages=%d", len(events))
-        await self._reply_turn(event)
-        return is_batch or bool(event.is_stopped())
 
-    async def _reply_turn(self, event: AstrMessageEvent):
+    async def _reply_turn(self, event: AstrMessageEvent, *, draft=None, prefix=None):
         """Run the existing understanding, tool and send path for one reading turn.
 
         Args:
@@ -8027,12 +8054,22 @@ class XiaopMemory(Star):
             if not text:
                 return
 
+            if draft and draft.revise("admission"):
+                return
+            fresh_text = text
+            if prefix:
+                from .reply.turn_queue import combine
+                event = combine(list(prefix) + prefix.extra)
+                text = event.message_str
+
             # 聊一轮掉一点精力（不传数量，让它读配置里的 talk_cost）
             try:
                 import energy as _energy
 
-                if _co.uses(selected, "energy"):
+                if _co.uses(selected, "energy") and not (prefix and prefix.charged):
                     _energy.consume()
+                    if draft:
+                        draft.charged = True
             except Exception:
                 pass
 
@@ -8087,6 +8124,13 @@ class XiaopMemory(Star):
             from .reply import action_status
 
             _understanding["_recent"] = _understanding_turns
+            if persist_history and not group_id and understand:
+                _turn_understanding.attach_exchange(_understanding, _understanding_turns, event, _turn_started_at)
+            _burst = getattr(event, "_xiaop_batch_events", ())
+            if _burst and not group_id:
+                _understanding["burst"] = len(_burst)
+                if prefix and prefix.appraised:
+                    _understanding["scored"] = len(prefix)
             if is_owner_private and persist_history and "sleep" not in off and self._energy_layer_enabled():
                 _turn_understanding.attach_greeting(_understanding, _understanding_turns, event.unified_msg_origin)
             if is_owner_private and not {"proactive", "life", "history"}.intersection(off):
@@ -8139,6 +8183,8 @@ class XiaopMemory(Star):
                         _routing.begin, text, is_owner_private, _turn_started_at, _understanding_turns
                     )
                     _route["room"] = "group" if group_id else "private"
+                    if prefix:
+                        _route["revised_from"] = prefix.stage
                     _understanding["route"] = _route
                     if is_owner_private and persist_history:
                         _action_scope = _routing.signature([_route["key"], event.get_platform_id(), session_key])
@@ -8204,13 +8250,15 @@ class XiaopMemory(Star):
                     )
                     if "mood" not in off and self._emotion_active():
                         self.immediate_affect.apply(
-                            text,
+                            fresh_text if prefix and prefix.appraised else text,
                             event_key=_event_key,
                             occurred_at=_ids.get("occurred_at"),
                             request_id=_ids["message_id"] or _event_key,
                         )
                     _understanding_task = None
                     if self._claim_understanding(event, "plugin"):
+                        if draft:
+                            draft.appraised = True
                         _understanding_task = self._schedule_affect(
                             text,
                             relation,
@@ -8425,6 +8473,10 @@ class XiaopMemory(Star):
                     # Freeze only this turn. A slow emotion update may still finish in the background.
                     _understanding = dict(_understanding)
             _routing.settle(_understanding, text)
+            if draft and _route and _route.get("timed_out"):
+                draft.locked = True
+            if draft and draft.revise("understanding", _route):
+                return
             if _routing.needs_plan(_route):
                 from .reply import decision_plan
 
@@ -8592,6 +8644,8 @@ class XiaopMemory(Star):
 
             from . import media_understanding as _media
 
+            if draft and draft.revise("retrieval", _route):
+                return
             _media_state = await _media.prepare(
                 self,
                 event,
@@ -8733,7 +8787,10 @@ class XiaopMemory(Star):
                                     tool = _media.bind_drawing_tool(
                                         tool, event, _media_state
                                     )
-                                tools.add_tool(_routing.observe(tool, _route))
+                                observed = _routing.observe(tool, _route)
+                                if draft and observed is tool:
+                                    draft.locked = True
+                                tools.add_tool(observed)
                     except Exception as _tool_exc:  # noqa: BLE001
                         tools = None
                         logger.warning(
@@ -8761,6 +8818,8 @@ class XiaopMemory(Star):
                             contexts=contexts or [],
                             system_prompt=system_prompt,
                         )
+                    if draft and not _route:
+                        draft.locked = True
                     _agent_result = await self.context.tool_loop_agent(
                         event=event,
                         chat_provider_id=provider_id,
@@ -8800,6 +8859,7 @@ class XiaopMemory(Star):
                 text,
                 turns,
                 cfg,
+                draft=draft,
                 kind="private" if event.is_private_chat() else "group",
                 extra_hint=waited_hint,
                 event_key=event_key,
@@ -8820,6 +8880,8 @@ class XiaopMemory(Star):
                 action_media=_media_state,
                 speaker=self._speaker_label(event),
             )
+            if draft and draft.revise("generation", _route, _media_state):
+                return
             umo = event.unified_msg_origin
             quote_roll = False
             try:
@@ -9006,11 +9068,20 @@ class XiaopMemory(Star):
                 from .reply.voice import MAX_CHARS
 
                 try:
+                    if draft and draft.revise("before_voice", _route, _media_state):
+                        return
+                    event._novira_voice_window = draft
                     await voice_choice.deliver(
                         self.speak_aloud, event, result, _media_state["receipts"], MAX_CHARS
                     )
                 except Exception as exc:
                     logger.warning("Voice unavailable, using original text: %s", type(exc).__name__)
+                finally:
+                    event._novira_voice_window = None
+                if draft and draft.stage:
+                    if _route is not None:
+                        _route.update(status="superseded", revised_at=draft.stage)
+                    return
 
             if result.get("pending_voice") and not _media_state["receipts"].get("voice"):
                 # Do not send a spoken-only claim as text if synthesis or transport failed.
@@ -9023,6 +9094,10 @@ class XiaopMemory(Star):
             sent_parts = []
             for bubble in result["bubbles"]:
                 await asyncio.sleep(float(bubble.get("delay") or 0.5))
+                if draft:
+                    if draft.revise("before_send", _route, _media_state):
+                        return
+                    draft.locked = True
                 piece = str(bubble.get("text") or "")
                 chain = MessageChain().message(piece)
                 if first_bubble and quote_roll and piece:
@@ -9091,7 +9166,7 @@ class XiaopMemory(Star):
                     session_key, "assistant", result["text"], time.time(),
                     meta=dict(
                         **({"voice": False, "voice_scope": _voice_scope} if _voice_context else {}),
-                        platform=event_meta.get("platform"), session_kind="private",
+                        platform=event_meta.get("platform"), session_kind="private", umo=str(umo),
                         action_scope=getattr(event, "_novira_action_scope", ""),
                         action_status=action_status.snapshot(_media_state, _route),
                     ) if is_owner_private else None,
@@ -9813,6 +9888,11 @@ class XiaopMemory(Star):
             )
             if not audio:
                 return "语音没发出去。就跟他说：可能出了点问题，发不出来语音。"
+            window = getattr(event, "_novira_voice_window", None)
+            if window:
+                if window.revise("synthesis"):
+                    return ""
+                window.locked = True
             delivered = await action_status.send(
                 event, "voice", self.context.send_message, umo,
                 MessageChain([Record(file=str(audio), text=body)]),
@@ -9848,7 +9928,7 @@ class XiaopMemory(Star):
                         "assistant",
                         body,
                         time.time(),
-                        meta={"voice": True, "platform": event.get_platform_name(),
+                        meta={"voice": True, "platform": event.get_platform_name(), "umo": umo,
                               "action_scope": getattr(event, "_novira_action_scope", ""),
                               "action_status": {"voice": "accepted"},
                               "voice_scope": getattr(event, "_nebula_voice_scope", ""),

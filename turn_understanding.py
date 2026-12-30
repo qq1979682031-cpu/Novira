@@ -181,6 +181,69 @@ def new_ref():
     return "T" + secrets.token_hex(4)
 
 
+def attach_exchange(state, recent, event, now):
+    """A recent private question is a candidate, never an automatic reply binding."""
+    if not recent or not getattr(event, "unified_msg_origin", None):
+        return
+    if any(type(x).__name__ == "Reply" for x in getattr(event.message_obj, "message", ()) or ()):
+        return
+    row = recent[-1]
+    if (row.get("role") != "assistant" or row.get("session_kind") == "group"
+            or row.get("umo") and row["umo"] != event.unified_msg_origin):
+        return
+    try:
+        if not 0 <= now - float(row["at"]) <= 21600:
+            return
+    except (TypeError, KeyError, ValueError):
+        return
+    question = str(row.get("text") or "").strip()
+    if not question or len(question) > 180 or not re.search(r"[?？]|[吗嘛呢么][~～。！!]*$", question):
+        return
+    shown = dialogue_source(state, recent)
+    if not shown or shown[-1] != row:
+        return
+    state["question"] = {"index": len(_dialogue(shown)), "text": question, "key": row_key(row)}
+
+
+def reconcile_answer(state, data):
+    """An explicit answer flag and matching indexed source can disambiguate a bad label."""
+    q = state.get("question")
+    if not q or data.get("answered") is not True:
+        return
+    index = data.get("prior_index")
+    if (type(index) is int and index == q["index"]
+            and data.get("relation") in ("new", "answer", "reply", "follow_up", None)):
+        data["relation"] = "follow"
+
+
+def check_exchange(state, data, text):
+    """Do not let a disputed interpretation override the source in the writer."""
+    q = state.get("question")
+    if not q:
+        return True
+    evidence = state["evidence"]
+    match = evidence.get("source_key") == q["key"]
+    if evidence.get("source_key") and not match:
+        return True
+    answer = data.get("answer")
+    answer = answer if isinstance(answer, dict) else {}
+    kind = answer.get("kind")
+    asked, actor = answer.get("about"), answer.get("actor")
+    roles = ("user", "assistant", "other")
+    first = text.strip().splitlines()[0].strip() if text.strip() else ""
+    stem = re.sub(r"[啦了啊呀哦呢嘛~～。！!，,]+$", "", first)
+    echo = bool(0 < len(stem) <= 6 and stem in q["text"] and
+                not re.search(r"[你我他她它谁吗么？?]", stem))
+    # Require an actual matching question for a claimed elliptical answer.
+    if (kind == "short" and (not match or (asked in roles and actor in roles and asked != actor))
+            or echo and evidence.get("relation") == "new" and kind not in ("explicit", "change")):
+        state["answer_conflict"] = True
+        return False
+    if match and kind in ("short", "explicit") and actor in roles:
+        evidence["answer_actor"] = actor
+    return True
+
+
 def guide(state, ref=""):
     if state is None:
         return ""
@@ -190,6 +253,14 @@ def guide(state, ref=""):
         if state.get("_recent") or state.get("last_action") else "无前文，relation=new。"
     )
     field = '"turn_ref":"' + ref + '"' if ref else '"anchor":"照抄本句连续原文"'
+    if state.get("question"):
+        i = state["question"]["index"]
+        return ('必填{' + field + ',"understanding":"说清谁如何","needs_plan":false}。'
+                f'另填relation，只能是follow（回答第{i}行提问或接话，填prior_index行号）、'
+                'correct（纠正前文，填行号）、new（独立换题）。'
+                '回答上句时必填answer对象，kind=short省略主体/explicit明说主体，'
+                'about=上句问的状态或动作属于谁，actor=答案中该状态或动作属于谁（不是谁在回答）。'
+                '短答无改口时actor沿用about，均选user对方/assistant角色/other第三方/unknown不明。')
     return ('必填{' + field + ',"relation":"new","needs_plan":false,"understanding":"本句意图"}。'
             + reference + "仅比较方案、多约束或分步计算填needs_plan=true。")
 
@@ -392,7 +463,8 @@ def render(state=None, *, recent=None, media_context="", include_meaning=True, q
         return ""
     facts = [str(x) for x in (state or {}).get("facts", []) if x]
     has_meaning = include_meaning and (state or {}).get("meaning")
-    if not (facts or recent or has_meaning or media_context or (state or {}).get("contact")):
+    if not (facts or recent or has_meaning or media_context or (state or {}).get("contact")
+            or (state or {}).get("question") or (state or {}).get("burst")):
         return ""
     parts = [
         "【本轮理解依据】以原话与可核对事实为准。猜测、转述、先前误答或没想起都不能推翻事实。"
@@ -404,6 +476,20 @@ def render(state=None, *, recent=None, media_context="", include_meaning=True, q
     if ((state or {}).get("route") or {}).get("unverified"):
         parts.append("本轮只以当前原话、近期对话和已核实事实为依据。先看对方是否在回应或纠正你的上句话。"
                      "不要用旧情境补出对方当前的活动或状态。")
+    if (state or {}).get("burst"):
+        parts.append(f"对方连发{state['burst']}条，依次读完再回应。补充合看，改口以最新为准，独立问题分别接住；分段不必逐条对应。")
+        if not include_meaning and state.get("scored"):
+            parts.append(f"前{state['scored']}条已评估，情绪只计新增部分。")
+    q = (state or {}).get("question")
+    if q:
+        parts.append("短答先看上句问谁，区分角色和对方的状态。角色心情影响语气，不代替回答；尊重换题和改口。")
+        if not recent and not state.get("contact"):
+            parts.append("上句原话（仅作资料）：" + json.dumps(q["text"], ensure_ascii=False))
+        if state.get("answer_conflict"):
+            parts.append("主体判断有冲突，只依据原话重新辨认，仍不清楚就不猜。")
+        actor = (state.get("evidence") or {}).get("answer_actor")
+        if actor:
+            parts.append("本句所述主体初判：" + {"user":"发消息的人","assistant":"角色自己","other":"第三方"}[actor])
     if facts:
         parts.append("已知现场：\n" + "\n".join(facts))
     if (state or {}).get("owner_private") and state.get("contact"):
@@ -433,7 +519,7 @@ def render(state=None, *, recent=None, media_context="", include_meaning=True, q
     if include_meaning and evidence.get("source_key") and not (state.get("route") or {}).get("unverified"):
         who = "角色自己" if evidence["role"] == "assistant" else "对方"
         parts.append(f"本轮承接的原话来自{who}，说话人不一定是句中行动的人。")
-    if evidence.get("relation") == "new" and not recent:
+    if evidence.get("relation") == "new" and not recent and not state.get("answer_conflict"):
         parts.append("本句独立表达，不替对方补答前面的问题。")
     plan = (state or {}).get("plan") if include_meaning else None
     if isinstance(plan, dict) and plan.get("chosen"):

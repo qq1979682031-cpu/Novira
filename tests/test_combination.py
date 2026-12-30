@@ -1005,6 +1005,157 @@ class Modules(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(req.func_tool.tools, [external])
         self.assertEqual(global_tools.tools, [local,external])
 
+    def test_short_answer_ownership_and_scope(self):
+        from test_novira import turn_understanding as tu
+        from test_novira.proactive.context import continuation
+        dest = "qq:FriendMessage:12"
+        for question, text in [("睡醒了吗","醒啦"), ("到家了吗？","到了"), ("吃过饭吗","吃过了")]:
+            row = dict(at=100, role="assistant", text=question, proactive=True, session_kind="private", umo=dest)
+            ctx = continuation([row], 3542, dest)
+            self.assertIn(question, ctx)
+            self.assertNotIn("联系类型", ctx)
+            self.assertFalse(continuation([row],3542,"other"))
+            s = dict(at=3542, _recent=[row], facts=[], owner_private=True, contact=ctx)
+            tu.attach_exchange(s,[row],message(),3542)
+            self.assertIn("answer",tu.guide(s))
+            s["evidence"] = tu.ground(dict(anchor=text, relation="new"),text,[row])
+            self.assertFalse(tu.check_exchange(s,{},text))
+            self.assertNotIn("本句独立表达",tu.render(s))
+            s.pop("answer_conflict")
+            data = dict(anchor=text,relation="follow",prior_index=1,
+                        answer=dict(kind="short", about="user", actor="assistant"))
+            s["evidence"] = tu.ground(data,text,[row])
+            self.assertFalse(tu.check_exchange(s,data,text))
+            linked = dict(relation="new", prior_index=1, answered=True)
+            tu.reconcile_answer(s,linked)
+            self.assertEqual(linked["relation"], "follow")
+            other = dict(linked,relation="new",prior_index=2)
+            tu.reconcile_answer(s,other)
+            self.assertEqual(other["relation"],"new")
+            data["answer"]["actor"]="user"
+            self.assertTrue(tu.check_exchange(s,data,text))
+            self.assertEqual(s["evidence"]["answer_actor"],"user")
+            self.assertTrue(tu.check_exchange(dict(s,evidence={"relation":"new"}),
+                                              dict(answer=dict(kind="change")), "聊聊电影"))
+            for kw, at in [({"session_kind":"group"},110),({"umo":"wrong"},110),({},30000),({},80)]:
+                state={}
+                tu.attach_exchange(state,[dict(row,**kw)],message(),at)
+                self.assertNotIn("question",state)
+
+    async def test_delayed_addition_during_composition(self):
+        from reply import config
+        from test_novira.reply.turn_queue import ReadingQueue
+        app = self.app
+        app.config = options("compose","understanding","history","life","proactive")
+        app.history = history.History(Path(sandbox.name) / "revise.json")
+        app.capture_turn = AsyncMock()
+        app._detect_busy_window = AsyncMock()
+        app._note_own_line("qq:FriendMessage:12","睡醒了吗",context={"source":"poke"})
+        app.history.data["12"][-1]["at"] -= 3422
+        app.history.save()
+        entered, release = asyncio.Event(), asyncio.Event()
+        seen = []
+        async def compose(*args,**kw):
+            seen.append(args[3])
+            if len(seen)==1:
+                entered.set()
+                await release.wait()
+            return dict(text="收到",bubbles=[dict(text="收到",delay=.001)],attempts=1,fallback=False)
+        queue = ReadingQueue(.001)
+        with patch.object(config,"load_config",return_value={"reply_enabled":True}), patch.object(pipeline,"reply",compose):
+            a = asyncio.create_task(queue.submit("chat",message("a","醒啦"),app._reply_batch))
+            await asyncio.wait_for(entered.wait(), 3)
+            b = asyncio.create_task(queue.submit("chat",message("b","忘了找你了"),app._reply_batch))
+            await asyncio.sleep(0)
+            release.set()
+            self.assertEqual(await asyncio.gather(a,b), [True,True])
+        self.assertEqual(seen,["醒啦","醒啦\n忘了找你了"])
+        self.assertEqual(app.context.send_message.await_count,1)
+        self.assertEqual(app.capture_turn.await_count,1)
+        self.assertEqual([i["text"] for i in app.history.turns("12",10)],
+                         ["睡醒了吗","醒啦","忘了找你了","收到"])
+        last = app._schedule_affect.call_args.kwargs
+        self.assertIn("主动询问",last["understanding_context"])
+        self.assertEqual(last["understanding_state"]["burst"],2)
+        self.assertEqual(last["understanding_state"]["question"]["index"],1)
+        self.assertFalse(queue.sessions)
+
+    async def test_addition_during_intake_does_not_mix_senders(self):
+        from test_novira.reply.turn_queue import ReadingQueue
+        queue = ReadingQueue(.01)
+        entered, go = asyncio.Event(), asyncio.Event()
+        async def process(batch):
+            if batch[0].get_sender_id()=="12":
+                entered.set()
+                await go.wait()
+                self.assertTrue(batch.revise("admission"))
+                self.assertEqual([x.message_str for x in batch.extra],["补充"])
+                await asyncio.sleep(0)
+                return "combined"
+            self.assertFalse(batch.revise("admission"))
+            return "separate"
+        a = asyncio.create_task(queue.submit(("qq","12"),message("1"),process))
+        await asyncio.wait_for(entered.wait(),1)
+        b = asyncio.create_task(queue.submit(("qq","12"),message("2","补充"),process))
+        self.assertEqual(await queue.submit(("qq","34"),message("3","独立","34"),process),"separate")
+        go.set()
+        self.assertEqual(await asyncio.gather(a,b),["combined","combined"])
+
+    async def test_voice_rechecks_before_sending_after_synthesis(self):
+        from test_novira.reply import voice, voice_choice
+        from test_novira.reply.turn_queue import ReadingBatch
+        app = self.app
+        app.config = options("compose","voice")
+        event = message()
+        event._nebula_media = {"receipts":{}}
+        session = Obj(last=3,pending=[])
+        d = event._novira_voice_window = ReadingBatch([event],session,[],15)
+        async def synth(*args,**kw):
+            session.pending.append((message("2","还有件事"),None))
+            return "clip"
+        with (patch.dict(sys.modules,{"astrbot.core.message.message_event_result":Obj(MessageChain=list)}),
+              patch.object(voice,"synth",synth)):
+            ok=await voice_choice.deliver(app.speak_aloud,event,dict(text="我在"),{},60)
+        self.assertFalse(ok)
+        self.assertEqual(d.stage,"synthesis")
+        app.context.send_message.assert_not_called()
+        self.assertFalse(hasattr(event,"_nebula_voice_delivery"))
+
+    async def test_zero_wait_no_merge_and_separate_sessions(self):
+        from test_novira.reply.turn_queue import ReadingQueue
+        queue=ReadingQueue(0)
+        seen=[]
+        async def process(events):
+            seen.append([e.message_str for e in events])
+            self.assertFalse(hasattr(events,"revise"))
+            await asyncio.sleep(0)
+            return True
+        await asyncio.gather(queue.submit("x",message("1","a"),process),
+                             queue.submit("x",message("2","b"),process))
+        self.assertEqual(seen,[["a"],["b"]])
+        self.assertFalse(queue.sessions)
+
+    async def test_late_message_limits_and_side_effects(self):
+        from test_novira.reply.turn_queue import ReadingBatch
+        for condition in ("sent","unknown","tool","expired","image","quote","duplicate","media","safe"):
+            a,b=message("1"),message("2")
+            ctx=Obj(last=10,pending=[(b,None)])
+            waiters=[]
+            d=ReadingBatch([a],ctx,waiters,9 if condition=="expired" else 11)
+            if condition in ("image","quote"):
+                b.message_obj.message=[type(condition,(),{})()]
+            if condition=="duplicate":
+                b.message_obj.message_id="1"
+            if condition=="sent":
+                d.locked=True
+            media={"delivery_states":{"voice":"unknown"}} if condition=="unknown" else {}
+            if condition=="media":
+                media["plan"]={"actions":["draw"]}
+            self.assertEqual(d.revise("generation",{"calls":["draw"] if condition=="tool" else []},media),
+                             condition=="safe")
+            self.assertEqual(len(waiters),int(condition=="safe"))
+            self.assertEqual(len(ctx.pending),int(condition!="safe"))
+
     async def test_temporary_batch(self):
         from reply import config
         from reply.turn_queue import combine

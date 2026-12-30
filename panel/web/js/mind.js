@@ -21,7 +21,7 @@
     send_meme:'发送表情',save_meme:'收藏表情',meme_check:'检查表情',save_image:'保存图片',persona_change:'调整人设',
     image:'图片', send_existing:'发送原图', check:'检查图片', preference:'收藏偏好',
     selected:'按需选择', standard:'常规工具',fallback:'沿用常规流程',auto:'自由选择', text:'文字',quiet:'安静收尾',
-    sent:'已发送',unconfirmed:'未确认送达', interrupted:'回复中断', card:'判定卡', full:'完整人设', none:'未提供',
+    superseded:'已合入后续消息', sent:'已发送',unconfirmed:'未确认送达', interrupted:'回复中断', card:'判定卡', full:'完整人设', none:'未提供',
     file:'保存',idle:'未执行', failed:'未成功',unknown:'结果未知',accepted:'发送接口已接受',saved:'已保存',
     unspecified:'本轮原话',new:'独立表达',follow:'承接前文',correct:'纠正',ready:'已采用',declined:'无需规划',timeout:'超时',long:'保留完整原话，由正文处理',
     skipped:'跳过',searched:'未选入片段',included:'带入片段'
@@ -84,11 +84,13 @@
         link('查看理解偏好','/mind-settings'));return card;
     }
     card.append(el('div','mi-eyebrow',when(r)+'   ·   '+label(r.status)),el('h2','',summary(r)));
+    if(r.burst>1)card.append(el('p','mi-mini','合并理解 '+r.burst+' 条消息'+(r.revised_from?' · 已纳入回复前的补充':'')));
+    if(r.evidence?.answer_actor)card.append(item('回答中说的是',({user:'对方',assistant:'角色自己',other:'第三方'})[r.evidence.answer_actor]||'未确定'));
     if(r.meaning)card.append(el('p','mi-meaning',r.meaning));
     else card.append(el('p','',r.private?'这轮没有可用的理解摘要。':'这段会话只保留调度概况。'));
     if(r.unverified){
       const reasons = new Map([
-        ['turn_ref_mismatch','返回的消息编号和本轮不符'], ['missing_binding','没有返回本轮编号或原话'],
+        ['answer_conflict','回答的主体或承接关系有冲突'], ['turn_ref_mismatch','返回的消息编号和本轮不符'], ['missing_binding','没有返回本轮编号或原话'],
         ['invalid_json','判断结果格式不完整'], ['unavailable','本轮没有取得有效判断'], ['deadline','理解超时'],
         ['anchor_mismatch','没能核对这句话的原文'], ['invalid_relation','没能确认这句话和前文的关系'],
         ['prior_index_invalid','引用的编号不在本轮对话里'], ['prior_mismatch','引用和前文对不上'],
