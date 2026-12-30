@@ -188,6 +188,7 @@
     const outer=el('div','mi-grid mi-tools'), material=box('送入回复的材料'), actions=box('能力与回执');
     const m=Object.entries(r.materials||{});
     material.append(el('p','mi-mini',when(r)+'  ·  '+summary(r)));
+    if(r.history_retired>0)material.append(item('话题时效','本轮略过 '+r.history_retired+' 条较早对话，原记录保留'));
     if(r.material_status==='incomplete')material.append(item('选材核对','字段不全，保留常规检索'));
     if(r.material_status==='explicit')material.append(item('选材核对','明确要求回忆，保留检索'));
     if(r.checked_count)material.append(item('记忆原文核对',r.used_count==null?'核对未完成':

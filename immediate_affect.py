@@ -649,7 +649,11 @@ class ImmediateAffect:
     def waiting(self, emotion, intensity, now=None, event_key=""):
         level = max(0.0, min(1.0, float(intensity or 0.2)))
         now = float(now or datetime.datetime.now(TZ).timestamp())
-        if emotion == "worry":
+        if emotion == "miss":
+            weights = {"affection": 0.25 + level * 0.4, "sadness": level * 0.15}
+        elif emotion == "hurt":
+            weights = {"affection": 0.2, "sadness": 0.25 + level * 0.45}
+        elif emotion == "worry":
             weights = {
                 "fear": 0.45 + level * 0.35,
                 "sadness": 0.35 + level * 0.3,
@@ -675,6 +679,8 @@ class ImmediateAffect:
             }
 
         LABEL = {
+            "miss": "等回复时有点想念",
+            "hurt": "等回复时有点委屈",
             "worry": "他还没回，心里开始挂着",
             "anxiety": "等了更久，有点发慌",
             "anger": "一直没回，火了",

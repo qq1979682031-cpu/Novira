@@ -28,7 +28,8 @@ def assemble(*, identity, understanding_context, expression_requirements, label,
             "只填JSON。"
             + turn_basis.guide(understanding_state, turn_ref)
             + "核对主客、指代、否定、时间数量；反问转述不执行。未见≠没说。"
-            + ("本人问内心或没说的话才填feelings_asked=true、feelings_question抄原话，排除意见、引用、假设。"
+            + ("按关系和人设辨此刻需要，假设只描述字面问题，别断言动机。回话≠忙完。"
+               "本人问内心或没说的话才填feelings_asked=true、feelings_question抄原话，排除意见、引用、假设。"
                if (understanding_state or {}).get("owner_private") else "")
             + (inner_world.mood(voice_mood) if route and route.get("_choice") and not voice_context else "")
             + closing_instruction

@@ -257,19 +257,31 @@ def guide(state, ref=""):
     if state is None:
         return ""
     reference = (
-        "接话、短答、追问用follow，质疑前话用correct。优先填prior_index为承接的前文行号（整数），"
+        "relation按实际选择，承接具体前文、交代结果、解释失约、短答或追问改填follow，质疑前话用correct。优先填prior_index为承接的前文行号（整数），"
         "也可用prior抄前文连续原话或动作回执。独立话题new，不填前文。"
         if state.get("_recent") or state.get("last_action") else "无前文，relation=new。"
     )
     field = '"turn_ref":"' + ref + '"' if ref else '"anchor":"照抄本句连续原文"'
+    gap = ""
+    if state.get("owner_private") and state.get("_recent"):
+        if __package__:
+            from .reply.scene_window import gap_guide
+        else:
+            from reply.scene_window import gap_guide
+        gap = gap_guide(state)
+        if gap:
+            field += ',"resume":"本句承接原词或空串"'
     if state.get("question"):
         i = state["question"]["index"]
         return ('必填{' + field + ',"understanding":"说清谁如何","needs_plan":false}。'
                 f'另填relation，只能是follow（回答第{i}行提问或接话，填prior_index行号）、'
                 'correct（纠正前文，填行号）、new（独立换题）。'
-                '回答上句时必填answer对象，kind=short省略主体/explicit明说主体，'
+                '反问、打趣不算回答，answered=false且省略answer。确实回答才填answer对象，kind=short省略主体/explicit明说主体，'
                 'about=上句问的状态或动作属于谁，actor=答案中该状态或动作属于谁（不是谁在回答）。'
                 '短答无改口时actor沿用about，均选user对方/assistant角色/other第三方/unknown不明。')
+    if gap:
+        return ('必填{' + field + ',"relation":"new","needs_plan":false,"understanding":"本句意图"}。'
+                + gap + "仅复杂任务填needs_plan=true。")
     return ('必填{' + field + ',"relation":"new","needs_plan":false,"understanding":"本句意图"}。'
             + reference + "仅比较方案、多约束或分步计算填needs_plan=true。")
 
@@ -384,6 +396,9 @@ def ground(data, text, recent, last_action='', *, diagnostics=None, expected_ref
     if evidence.get("prior_index"):
         source = [r for r in list(recent or [])[-10:] if isinstance(r, dict)][index-1]
         evidence["source_key"] = row_key(source)
+        resume = _literal(data.get("resume"), text)
+        if resume:
+            evidence["resume"] = resume[:80]
     if bound:
         evidence["binding"] = "current"
     return evidence
@@ -490,16 +505,18 @@ def render(state=None, *, recent=None, media_context="", include_meaning=True, q
         return ""
     facts = [str(x) for x in (state or {}).get("facts", []) if x]
     has_meaning = include_meaning and (state or {}).get("meaning")
-    if not (facts or recent or has_meaning or media_context or (state or {}).get("contact")
+    if not ((state or {}).get("waiting_context") or facts or recent or has_meaning or media_context or (state or {}).get("contact")
             or (state or {}).get("question") or (state or {}).get("burst")):
         return ""
     parts = [
         "【本轮理解依据】以原话与可核对事实为准。猜测、转述、先前误答或没想起都不能推翻事实。"
-        "纠正时核对谁说过什么，认错不推给对方。先前说忙不代表现在拒绝交流。"
+        "纠正时核对谁说过什么，认错不推给对方。先前说忙不代表现在拒绝交流。按关系亲疏和此刻需要回应，不必补客套话。"
         "未知不编，按需澄清，不透露内部分析。"
     ]
     if not include_meaning:
         parts = ["【当前可核对事实】旧说法不覆盖已知事实，仅按当前话题取用。"]
+    if (state or {}).get("owner_private") and state.get("waiting_context"):
+        parts.append(state["waiting_context"])
     if ((state or {}).get("route") or {}).get("unverified"):
         parts.append("本轮只以当前原话、近期对话和已核实事实为依据。先看对方是否在回应或纠正你的上句话。"
                      "不要用旧情境补出对方当前的活动或状态。")

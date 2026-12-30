@@ -33,7 +33,7 @@ def chat_lines(history, row, owner, *, now=None):
             if now is not None:
                 try:
                     age = now - float(t["at"])
-                    if not 0 <= age <= 7 * 86400:
+                    if not 0 <= age <= 7 * 86400 or (row.get("session_kind") == "private" and age >= 7200):
                         continue
                     stamp = "刚才" if age < 1800 else "较早" if age < 86400 else "前几天"
                 except (KeyError, ValueError, TypeError):
@@ -44,7 +44,7 @@ def chat_lines(history, row, owner, *, now=None):
 
 def instructions(private, limit):
     scene = "这是你们的私聊。" if private else "仅使用当前会话公开可说的内容，勿引用私人关系、称呼或私聊经历。"
-    return (scene + "依据你的人设和眼下状态，判断现在是否想开口。沉默时长不代表对方有空。"
+    return (scene + "依据关系远近、你的人设和眼下状态，判断现在是否想开口。沉默时长不代表对方有空。"
             "尊重对方想安静的意思。时机不对、只会重复或没想说的，只输出 [SKIP]。"
             "可以接续没聊完的话、分享真实近况或单纯表达想念。开口时就带一点来意，不要求对方先回应称呼才能知道你想说什么。"
             "想说就自然地说，不催回复。只用有依据的经历，查过不等于做过，旧事不当作刚发生。"

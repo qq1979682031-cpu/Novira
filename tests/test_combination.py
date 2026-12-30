@@ -1313,6 +1313,101 @@ class Modules(unittest.IsolatedAsyncioTestCase):
                                    dict(role="user",text="别处",at=900000,umo="two:FriendMessage:12")]
         self.assertEqual(context.chat_lines(hist,row,"12",now=900001),["- 对方刚才：回来啦"])
 
+    def test_waiting_receipt_is_scoped_once_and_survives_pause(self):
+        from test_novira.waiting_affect import WaitingAffect
+        from test_novira.reply import scene_window as scene
+        with tempfile.TemporaryDirectory() as root:
+            wait = WaitingAffect(Path(root)/"case.db")
+            wait._interval = lambda now: 120
+            dest = "fake:FriendMessage:12"
+            wait.note("owner:12", "不应回放的旧话", dest, 100)
+            first, = wait.due(now=221)
+            self.assertEqual(first["follow_sent"], 0)
+            second, = wait.due(now=345)
+            self.assertEqual(second["follow_sent"], 0)
+            second.update(emotion="hurt", intensity=0.35)
+            self.assertTrue(wait.record_follow(second, 346))
+            self.assertFalse(wait.record_follow(second, 347))
+            wait.pause("owner:12", 350, row_id=second["id"])
+            self.assertIsNone(wait.finish("owner:12", "other", 400))
+            self.assertIsNone(wait.finish("owner:12", dest, 80))
+            self.assertEqual(wait.due(30000), [])
+            self.app.waiting = wait
+            event = Obj(is_private_chat=lambda:True, get_sender_id=lambda:"12",
+                        unified_msg_origin=dest, message_obj=Obj(timestamp=28900))
+            main.XiaopMemory._resolve_user_waiting(self.app,event,"回来了")
+            self.assertEqual(event._novira_wait,dict(minutes=480,sent=2))
+            self.assertIn("480分钟",scene.event_hint(event))
+            self.assertNotIn("旧话",scene.event_hint(event))
+            self.assertIsNone(wait.finish("owner:12",dest,29000))
+            self.assertFalse(wait.record_follow(second,30000))
+
+    async def test_contact_can_be_quiet_without_a_forced_line(self):
+        from test_novira import judge_usage,identity_who
+        app = self.app
+        app._module_on = lambda name: False
+        row = dict(sent_at=time.time()-600, attempts=3, follow_sent=1, text="在吗")
+        with patch.object(identity_who, "persona_prompt",return_value="朋友"), patch.object(
+                judge_usage, "measured_chat",new_callable=AsyncMock) as generate:
+            for raw in ('{"text":""}', "失败", "{}", '{"text":"[SKIP]"}'):
+                generate.return_value=Obj(completion_text=raw)
+                self.assertEqual(await app._waiting_line(row),"")
+            generate.return_value=Obj(completion_text='{"text":"突然有点想你","emotion":"miss","intensity":0.5}')
+            self.assertEqual(await app._waiting_line(row),"突然有点想你")
+            self.assertEqual(row["emotion"],"miss")
+            self.assertIn("又发过1次",generate.call_args.kwargs["prompt"])
+
+    async def test_private_scene_actual_prompt(self):
+        from test_novira import understanding_route as routing, turn_understanding as tu
+        from test_novira.reply import scene_window as scene
+        cfg = dict(_novira_off=tuple(co.disabled(options("compose","understanding"))), _novira_energy=False)
+        now=time.time()
+        rows=[dict(role="user",message_id="a",text="中午准备做茄汁面",at=now-28800),
+              dict(role="assistant",message_id="b",text="试试放小葱",at=now-28700)]
+        ev = tu.ground(dict(anchor="来找你",relation="follow",prior_index=1,resume="取好了"),
+                       "忙完了，来找你啦",rows)
+        self.assertNotIn("resume",ev)
+        self.assertFalse(scene.for_writer(rows,dict(evidence=ev),{},now,"忙完了，来找你啦"))
+        self.assertFalse(scene.for_writer(rows,dict(route=dict(material_status="explicit",exchange="sharing")),
+                                         {},now,"我昨天买的书到了"))
+        ev = tu.ground(dict(anchor="外卖",relation="follow",prior_index=1,resume="结果还是"),
+                       "结果还是点了外卖",rows)
+        self.assertEqual(scene.for_writer(rows,dict(evidence=ev),{},now),rows[:1])
+        state = dict(route=dict(exchange="sharing"),meaning="改了做茄汁面的计划",
+                     retrieval=dict(query="茄汁面 外卖"))
+        self.assertEqual(scene.for_writer(rows,state,{},now,"最后点了外卖"),rows[:1])
+        self.assertFalse(scene.for_writer(rows,state,{},now,"小月我回来了"))
+        self.assertFalse(scene.for_judge(rows,"小月我回来了",now))
+        self.assertEqual(scene.for_judge(rows,"结果还是点了外卖",now),rows)
+        self.assertEqual(scene.for_judge(rows,"回来啦",now,True),rows)
+        for text,ref,kind,count in (("昭宝，我回来了","","new",0),("今天真的累坏了","","new",0),
+                                    ("结果还是点了外卖","","follow",1),("没说要做","","correct",1),
+                                    ("这个","a","new",1),("还记得之前说的菜吗","","archive",2)):
+            provider=Obj(text_chat=AsyncMock(return_value=Obj(completion_text="好呀")))
+            r=routing.begin(text, True, now, rows)
+            routing.accept(r,dict(understanding="近况",tools=[]),r["sha"])
+            ev=dict(relation=kind)
+            if kind in ("follow","correct"):
+                ev.update(source_key=tu.row_key(rows[0]),role="user",resume=text)
+            state=dict(owner_private=True,route=r,meaning="近况",evidence=ev,
+                       waiting_context=scene.wait_hint(dict(sent=2,minutes=400)),
+                       expression=dict(exchange="open" if kind=="archive" else "settled",text_sha=r["sha"]),
+                       retrieval=dict(query="菜" if kind=="archive" else "",focus_complete=True,
+                                      focus=[],text_sha=r["sha"]))
+            routing.settle(state,text)
+            result=await pipeline.reply(self.app.store,provider,"12",text,rows,cfg,understanding=state,
+                                        now_ts=now,event_meta=dict(reply_to_user_msg_id=ref))
+            self.assertFalse(result["fallback"],text)
+            actual=str(provider.text_chat.call_args)
+            self.assertEqual("茄汁面" in actual,count>0,text)
+            self.assertEqual("小葱" in actual,count==2,text)
+            self.assertIn("400分钟",actual)
+            self.assertIn("旧计划只说明当时说要做",actual)
+            self.assertEqual(r["history_retired"],2-count)
+        self.assertEqual(len(rows),2)
+        continuous=[dict(at=now-i*3600,role="user") for i in range(5,0,-1)]
+        self.assertEqual(scene.for_writer(continuous,{},None,now),continuous)
+
     async def test_temporary_batch(self):
         from reply import config
         from reply.turn_queue import combine

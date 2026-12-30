@@ -430,7 +430,7 @@ def persist(state, media):
         "delivery", "sent", "tokens", "judge_tokens", "judge_ms", "reply_ms", "reply_requests",
         "tool_issue", "correction_review", "checked_count", "used_count", "material_status", "busy_ms", "voice_ms", "send_ms", "total_ms",
         "recall_ms", "recall_partial", "rerank", "rerank_tokens", "rerank_ms",
-        "partial_usage", "history_total", "history_used", "compact", "window_reason", "timed_out", "fallback", "room", "plan", "revised_at", "revised_from"
+        "partial_usage", "history_total", "history_used", "history_retired", "compact", "window_reason", "timed_out", "fallback", "room", "plan", "revised_at", "revised_from"
     ) if k in r}
     if __package__:
         from .reply.action_status import snapshot

@@ -1921,6 +1921,8 @@ class XiaopMemory(Star):
                         hist.turns(str(self.config.get("owner_id") or _owner_id()), 6)
                         or []
                     )
+                    from .reply import scene_window
+                    rows = scene_window.for_judge(rows, text, time.time())
                     recent = [
                         {"role": r.get("role"), "text": str(r.get("text") or "")[:180]}
                         for r in rows
@@ -1963,7 +1965,7 @@ class XiaopMemory(Star):
                 "相对时间改填minutes)；明确取消提醒用cancel_call=true和call_quote。\n"
                 "明确要求下条静默一次填skip_next=true和command_evidence。"
                 "要求改说话方式（含平和提出、禁用、补充范围、允许、撤回）才填style_rule和style_evidence，"
-                "还原所指词语，完整保留谁对谁、场景、例外和许可，不截短。"
+                "同时填style_scope，仅明确长期规则、修改或撤销用lasting，当次或今天用temporary，假设和不确定不填。还原所指词语，完整保留谁对谁、场景、例外和许可，不截短。"
                 "明确新增长期场景称呼或群聊禁提才填scene_rules数组，每项含scene(private/group)、"
                 "kind(address/forbid)、value(原话中的具体称呼或事项)、evidence。否认误解、动作或自拟称呼不填。\n%s"
             ) % (stamp, context)
@@ -2039,7 +2041,7 @@ class XiaopMemory(Star):
                 # Preserve complete, current-turn wording feedback and its scope.
                 _style_rule = str(data.get("style_rule") or "").strip()
                 _style_quote = data.get("style_evidence")
-                if (_style_rule and isinstance(_style_quote, str) and _style_quote.strip()
+                if (data.get("style_scope") == "lasting" and _style_rule and isinstance(_style_quote, str) and _style_quote.strip()
                         and _style_quote in text):
                     # The exact utterance remains the source, not the model's paraphrase.
                     try:
@@ -2666,42 +2668,55 @@ class XiaopMemory(Star):
         return task
 
     async def _waiting_line(self, row):
-        emotion = str(row.get("emotion") or "worry")
-        attempts = int(row.get("attempts") or 1)
-        minutes = max(
-            1, int((time.time() - float(row.get("sent_at") or time.time())) // 60)
-        )
-        prompt = (
-            f"你之前主动给你发了：{row.get('text') or ''}\n"
-            f"现在已经过去 {minutes} 分钟，他还没回。\n"
-            f"你的情绪：{emotion}，强度 {float(row.get('intensity') or 0.2):.2f}，这是第 {attempts} 次追问。\n"
-            "写一条你现在会发给他的话，1到2句，像这个人本人在说话，自然，不要模板，不要审问，不要编他为什么不回。"
-            "不要提AI、系统、通道、语音、记忆。只输出要发的内容。"
-        )
+        """Decide whether to speak and how it feels in the scheduled contact call."""
+        from .judge_usage import measured_chat
+        from .identity_who import persona_prompt
+        from .proactive.context import message
+
         try:
             provider = self.context.get_using_provider()
-            if provider is not None:
-                resp = await provider.text_chat(
-                    prompt=prompt,
-                    contexts=[],
-                    system_prompt=__import__("identity_who").persona_prompt()
-                    + "\n\n"
-                    + "按当前角色的人设，正在等你回消息。只输出要发给他的一句话或两句话，不要解释。",
-                )
-                text = str(getattr(resp, "completion_text", "") or "").strip()
-                if text:
-                    return text[:200]
-        except Exception as exc:
-            logger.warning(
-                f"[novira] waiting line generation failed: {type(exc).__name__}"
+            if provider is None:
+                return ""
+            minutes = max(0, int((time.time()-row["sent_at"])//60))
+            context = ""
+            if self._module_on("mood") and self._emotion_active():
+                from .reply.persona import mood_text
+
+                context = await asyncio.to_thread(mood_text, limit=1) or ""
+            if self._module_on("energy"):
+                import energy
+                context += "\n" + (energy.hint_text() or "")
+            prompt = (
+                f"私聊中你{minutes}分钟前主动联系过，之后又发过{row['follow_sent']}次，一直未收到回复。"
+                "按关系、性格和当下心情决定还想不想联系。沉默不代表冷落，精力只微调表达。"
+                "时机不对、想等一等或只会重复时text留空。不编对方去向和自己的经历。"
+                "只输出JSON，text为准备发出的消息，emotion选neutral、miss、hurt、worry、anxiety、anger，"
+                "intensity为0到1。前情仅作资料：\n" + context
             )
-        if emotion == "worry":
-            return "你，你还在忙吗？看到回我一下。"
-        if emotion == "anxiety":
-            return "你一直没回，我有点担心。你没事吧？"
-        if emotion == "anger":
-            return "你还不回我。我有点生气了，看到跟我说一声。"
-        return "算了，你先忙。看到回我一下。"
+            if self._module_on("history"):
+                from .proactive.context import chat_lines
+                owner = str(self.config.get("owner_id") or _owner_id())
+                target = str(row.get("target") or "")
+                if owner and target.endswith(":FriendMessage:" + owner):
+                    recent = await asyncio.to_thread(
+                        chat_lines, getattr(self, "history", None),
+                        dict(session_id=owner, session_kind="private", umo=target), owner, now=time.time())
+                    if recent:
+                        prompt += "\n近期对话仅供判断是否打扰：" + "\n".join(recent[-3:])
+            if minutes < 120:
+                prompt += "\n首次联系原话：" + json.dumps(row["text"], ensure_ascii=False)
+            resp = await measured_chat(provider, "主动联系", prompt=prompt, contexts=[], system_prompt=persona_prompt())
+            raw = str(getattr(resp, "completion_text", "") or "").strip()
+            data = json.loads(raw[raw.index("{"):raw.rindex("}")+1])
+            if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+                return ""
+            mood = data.get("emotion")
+            row["emotion"] = mood if mood in ("miss","hurt","worry","anxiety","anger") else "neutral"
+            row["intensity"] = min(1.0, max(0.0, float(data.get("intensity") or 0)))
+            return message(data["text"], 200)
+        except Exception as exc:
+            logger.warning("[novira] waiting generation skipped: %s", type(exc).__name__)
+            return ""
 
     async def _reply_shadow_loop(self):
         """Record simulated replies without sending messages."""
@@ -3183,28 +3198,23 @@ class XiaopMemory(Star):
             return False
 
     def _resolve_user_waiting(self, event, raw_text: str) -> None:
-        """A user reply ends the wait immediately, before a follow-up can fire."""
+        """Stop follow-ups immediately. Carry facts on the event, including debounce copies."""
         try:
-            if not event.is_private_chat():
+            if not event.is_private_chat() or hasattr(event, "_novira_wait"):
                 return
-            scope = f"owner:{event.get_sender_id()}"
-            if any(
-                word in str(raw_text or "")
-                for word in (
-                    "晚安",
-                    "睡了",
-                    "去睡",
-                    "睡觉",
-                    "先睡",
-                    "困了",
-                    "关灯",
-                )
-            ):
-                self.waiting.pause(scope)
-            else:
-                self.waiting.resolve(scope, str(raw_text or ""))
-        except (AttributeError, TypeError, ValueError):
-            pass
+            sid = str(event.get_sender_id() or "")
+            if not sid or sid == str(getattr(event, "get_self_id", lambda: "")()):
+                return
+            now = time.time()
+            stamp = float(getattr(event.message_obj, "timestamp", None) or now)
+            if stamp > 1e12:
+                stamp /= 1000
+            target = str(getattr(event, "unified_msg_origin", "") or "")
+            if target:
+                event._novira_wait = self.waiting.finish(
+                    f"owner:{sid}", target, min(now, stamp+0.999))
+        except (AttributeError, TypeError, ValueError, sqlite3.Error, OverflowError) as exc:
+            logger.debug("[novira] waiting acknowledgement: %s", type(exc).__name__)
 
     def _note_own_line(self, umo: str, text: str, context=None, *, greeting=None) -> None:
         """她主动说出去的话（醒来/睡前那两句）也写进自己的历史。
@@ -4566,7 +4576,8 @@ class XiaopMemory(Star):
             if ok:
                 try:
                     sender = str(umo).rsplit(":", 1)[-1]
-                    self.waiting.note(f"owner:{sender}", text, target=umo)
+                    if ":GroupMessage:" not in umo:
+                        self.waiting.note(f"owner:{sender}", text, target=umo)
                 except Exception as exc:
                     logger.warning(
                         f"[novira] waiting note failed: {type(exc).__name__}: {exc}"
@@ -4702,51 +4713,20 @@ class XiaopMemory(Star):
                     session = sessions.get(target.rsplit(":", 1)[-1], {})
                     if int(session.get("muted_until") or 0) > follow_started:
                         continue
-                    # 他两小时没说话了，多半在忙或者在睡。
-                    # 这时候再追第三遍"你吃了没"不叫惦记，叫催命——直接收掉。
-                    # 但"收掉"不等于"没感觉"：她发了一晚上没人回，心里该有结。
-                    # 这里先记一笔情绪（等得越久越重），再收掉追问。
-                    try:
-                        gap = self._human_gap_seconds(time.time())
-                        if gap > 2 * 3600:
-                            sender = target.rsplit(":", 1)[-1]
-                            try:
-                                hours = gap / 3600.0
-                                level = min(0.9, 0.30 + hours * 0.08)
-                                mood = "anger" if hours >= 6 else "anxiety"
-                                self.immediate_affect.waiting(
-                                    mood,
-                                    level,
-                                    event_key="wait-away:%s:%d"
-                                    % (sender, int(time.time() // 3600)),
-                                )
-                                logger.info(
-                                    "[novira] 他 %.1f 小时没动静，等她这一等记成一笔情绪（%s %.2f）"
-                                    % (hours, mood, level)
-                                )
-                            except Exception as exc:  # noqa: BLE001
-                                logger.debug(
-                                    f"[novira] waiting affect failed: {type(exc).__name__}"
-                                )
-                            self.waiting.resolve(
-                                "owner:" + sender, "他很久没动静，别追了"
-                            )
-                            logger.info(
-                                "[novira] 他没动静超过两小时，这次追问收掉"
-                            )
-                            continue
-                    except Exception:
-                        pass
-                    # 配了「追问对象」就只追这些人；留空则跟随主动消息白名单
-                    if allowed and not any(part in target for part in allowed):
+                    if allowed and target not in allowed and target.rsplit(":", 1)[-1] not in allowed:
+                        continue
+                    if ":GroupMessage:" in target:
+                        continue
+                    if (follow_started - row["sent_at"] >= 2 * 3600
+                            or self._human_gap_seconds(follow_started) > 2 * 3600):
+                        self.waiting.pause(row["scope_key"], row_id=row["id"])
                         continue
                     line = await self._waiting_line(row)
-                    try:
-                        self.immediate_affect.waiting(
-                            row.get("emotion"), row.get("intensity")
-                        )
-                    except (sqlite3.Error, ValueError, TypeError):
-                        pass
+                    current = self.waiting.current(row["scope_key"], target)
+                    if (not line or not current or current["id"] != row["id"]
+                            or current["status"] != "waiting" or current["attempts"] != row["attempts"]
+                            or not self._contact_allowed("follow")):
+                        continue
                     sent = await self._deliver_contact(
                         target, MessageChain().message(line), "follow",follow_started
                     )
@@ -4756,6 +4736,12 @@ class XiaopMemory(Star):
                         )
                     else:
                         self._note_own_line(target, line, context={"source": "follow"})
+                        if (self.waiting.record_follow(row) and self._module_on("mood")
+                                and self._emotion_active() and row["emotion"] != "neutral" and row["intensity"]):
+                            self.immediate_affect.waiting(
+                                row["emotion"], row["intensity"],
+                                event_key=f"wait:{row['id']}:{row['attempts']}",
+                            )
             except (sqlite3.Error, ValueError, TypeError, OSError) as exc:
                 logger.warning(
                     f"[novira] waiting affect tick failed: {type(exc).__name__}: {exc}"
@@ -5544,6 +5530,11 @@ class XiaopMemory(Star):
             _hook_recent = (getattr(self, "history", None) or History()).turns(
                 str(event.get_sender_id()), 10
             )
+            from .reply import scene_window
+            _hook_recent = scene_window.for_judge(
+                _hook_recent, raw_text, hook_now, scene_window.quoted(event))
+            if _co.uses(selected, "proactive"):
+                _hook_facts["waiting_context"] = scene_window.event_hint(event)
             _hook_facts["_recent"] = _hook_recent
             if self._energy_layer_enabled():
                 _turn_understanding.attach_greeting(_hook_facts, _hook_recent, event.unified_msg_origin)
@@ -5590,55 +5581,10 @@ class XiaopMemory(Star):
                             "Native understanding result unavailable: %s",
                             type(exc).__name__,
                         )
-                self._append(
-                    req,
-                    _turn_understanding.render(_hook_facts, recent=_hook_recent),
-                )
-                waiting_scope = f"owner:{event.get_sender_id()}"
-                if any(
-                    word in raw_text
-                    for word in (
-                        "晚安",
-                        "睡了",
-                        "去睡",
-                        "睡觉",
-                        "先睡",
-                        "睡了",
-                        "困了",
-                        "关灯",
-                    )
-                ):
-                    self.waiting.pause(waiting_scope)
-                    # 等待结束要结算掉等待那笔贡献，否则会继续按旧值投影。
-                    try:
-                        if self._emotion_active():
-                            self.immediate_affect.clear_waiting()
-                    except Exception:
-                        pass
-                else:
-                    resolved = self.waiting.resolve(waiting_scope, raw_text)
-                    if resolved:
-                        units.append(
-                            {
-                                "kind": "affect",
-                                "id": "waiting_resolved",
-                                "text": "【等待后的情绪】\n" + resolved,
-                            }
-                        )
-                        try:
-                            if self._emotion_active():
-                                self.immediate_affect.clear_waiting()
-                        except Exception:
-                            pass
-                    waiting_hint = self.waiting.tick(waiting_scope)
-                    if waiting_hint:
-                        units.append(
-                            {
-                                "kind": "affect",
-                                "id": "waiting_affect",
-                                "text": "【等回复时的情绪】\n" + waiting_hint,
-                            }
-                        )
+                visible = scene_window.for_writer(
+                    _hook_recent, _hook_facts, scene_window.quoted(event), hook_now, raw_text)
+                self._append(req, _turn_understanding.render(
+                    scene_window.trim_facts(_hook_facts, visible), recent=visible))
             except (sqlite3.Error, ValueError, TypeError):
                 pass
         recent_ctx = getattr(self, "_recent_text_by_session", None)
@@ -7405,6 +7351,7 @@ class XiaopMemory(Star):
             content = getattr(getattr(event, "message_obj", None), "message", None)
             if sid and (not allowed or sid in allowed) and (str(event.message_str or "").strip() or content):
                 event._novira_missed = self._ack_contact(event, sid)
+                self._resolve_user_waiting(event, str(event.message_str or ""))
         if final_speaker == "agent":
             if _co.custom(selection) and self._bool("enabled", True):
                 try:
@@ -7571,10 +7518,6 @@ class XiaopMemory(Star):
         _media_state = {}
         try:
             event._novira_reply_owner = "plugin"
-            try:
-                self._resolve_user_waiting(event, str(event.message_str or ""))
-            except Exception:
-                pass
             if not self._bool("enabled", True):
                 return
             import sys
@@ -8067,6 +8010,12 @@ class XiaopMemory(Star):
             ][-10:]
             from .reply import action_status
 
+            from .reply import scene_window
+            if not group_id:
+                _understanding_turns = scene_window.for_judge(
+                    _understanding_turns, text, _turn_started_at, scene_window.quoted(event))
+            if is_owner_private and "proactive" not in off:
+                _understanding["waiting_context"] = scene_window.event_hint(event)
             _understanding["_recent"] = _understanding_turns
             if persist_history and not group_id and understand:
                 _turn_understanding.attach_exchange(_understanding, _understanding_turns, event, _turn_started_at)
@@ -8226,69 +8175,6 @@ class XiaopMemory(Star):
                         f"[novira] reply affect failed: {type(exc).__name__}"
                     )
 
-            # 对方开口了：结算等待中的追问（reply_handler 不经过 on_llm_request，得自己搬）
-            if "proactive" not in off and "mood" not in off:
-                try:
-                    waiting_scope = f"owner:{event.get_sender_id()}"
-                    # 他回来之前她等了多久——这段不能白等。
-                    # 以前的做法是"他一开口就把等待那笔情绪撤掉"，于是她永远乖，
-                    # 一晚上没回音也像没事一样。现在撤掉追问的担心，但把"被晾了多久"
-                    # 折成一笔委屈/火气留着，让这句话带点脾气。
-                    _wait_minutes = 0.0
-                    try:
-                        _row = self.waiting.current(waiting_scope)
-                        if _row:
-                            _wait_minutes = max(
-                                0.0, (time.time() - float(_row.get("sent_at") or 0)) / 60.0
-                            )
-                    except Exception:
-                        _wait_minutes = 0.0
-                    if any(
-                        word in text
-                        for word in ("晚安", "睡了", "去睡", "睡觉", "先睡", "困了", "关灯")
-                    ):
-                        self.waiting.pause(waiting_scope)
-                        try:
-                            if self._emotion_active():
-                                self.immediate_affect.clear_waiting()
-                        except Exception:
-                            pass
-                    else:
-                        self.waiting.resolve(waiting_scope, text)
-                        try:
-                            if self._emotion_active():
-                                self.immediate_affect.clear_waiting()
-                        except Exception:
-                            pass
-                    # 超过 90 分钟没回音：这笔""被晾着""要留下来
-                    if _wait_minutes >= 90 and self._emotion_active():
-                        try:
-                            _level = min(0.85, 0.30 + _wait_minutes / 600.0)
-                            _mood = "anger" if _wait_minutes >= 300 else "anxiety"
-                            self.immediate_affect.waiting(
-                                _mood,
-                                _level,
-                                event_key="left-hanging:%d" % int(time.time() // 600),
-                            )
-                            logger.info(
-                                "[novira] 他 %.0f 分钟才回，等她这一等记成一笔情绪（%s %.2f）"
-                                % (_wait_minutes, _mood, _level)
-                            )
-                        except Exception:
-                            pass
-                except (sqlite3.Error, ValueError, TypeError):
-                    pass
-
-            # 用统一实例，避免两个 History 互相覆盖
-
-            # Waiting is context, not a requirement to describe feelings.
-            waited_hint = ""
-            if "proactive" not in off:
-                missed = getattr(event, "_novira_missed", None)
-                if missed is None:
-                    missed = self._ack_contact(event, session_key)
-                if missed and is_owner_private:
-                    waited_hint = f"上次对话后你主动联系过 {missed} 次，对方现在发来了消息。"
             from reply import prompt_profile
 
             profile_limit = prompt_profile.config()["history_turns"]
@@ -8423,6 +8309,10 @@ class XiaopMemory(Star):
                 draft.locked = True
             if draft and draft.revise("understanding", _route):
                 return
+            if not group_id:
+                _understanding_turns = scene_window.for_writer(
+                    _understanding_turns, _understanding, event_meta, _turn_started_at, text)
+                _understanding = scene_window.trim_facts(_understanding, _understanding_turns)
             if _routing.needs_plan(_route):
                 from .reply import decision_plan
 
@@ -8442,7 +8332,7 @@ class XiaopMemory(Star):
                         logger.warning("Voice preference not saved: %s", type(exc).__name__)
 
             _routing.align_voice(_route, _voice_mode, bool(_voice_context))
-            if (understand and is_owner_private and event_meta
+            if (understand and is_owner_private and event_meta and _understanding_turns
                     and not _routing.pending_request(_route, _understanding)):
                 try:
                     from astrbot.core.message.components import Plain
@@ -8462,7 +8352,7 @@ class XiaopMemory(Star):
                             reason = decision["reason"]
                         else:
                             quiet, reason = await judge(
-                                provider, text, _turn_understanding.dialogue_source(_understanding, turns))
+                                provider, text, _turn_understanding.dialogue_source(_understanding, _understanding_turns))
                         if quiet:
                             if _route is not None:
                                 _route["status"] = "quiet"
@@ -8596,7 +8486,8 @@ class XiaopMemory(Star):
                 self,
                 event,
                 text,
-                turns,
+                turns if group_id else scene_window.for_writer(
+                    turns, _understanding, event_meta, _turn_started_at, text),
                 provider,
                 new_image=bool(image_note),
                 choices=_route["selected"] if _route and _route["mode"] == "selected" else (),
@@ -8807,7 +8698,7 @@ class XiaopMemory(Star):
                 cfg,
                 draft=draft,
                 kind="private" if event.is_private_chat() else "group",
-                extra_hint=waited_hint,
+                extra_hint="",
                 event_key=event_key,
                 event_meta=event_meta,
                 room_scene=getattr(event, "_novira_scene", ""),
@@ -8866,7 +8757,7 @@ class XiaopMemory(Star):
                         turns,
                         cfg,
                         kind="private" if event.is_private_chat() else "group",
-                        extra_hint=waited_hint,
+                        extra_hint="",
                         event_key=event_key,
                         event_meta=event_meta,
                         room_scene=getattr(event, "_novira_scene", ""),

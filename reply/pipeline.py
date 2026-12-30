@@ -750,6 +750,12 @@ async def reply(
         render_now = started
     # 本轮用户原话固定住：后面任何循环变量都不许再叫 text
     user_text = text
+    timing_turns = turns
+    if kind == "private":
+        from . import scene_window
+        turns = scene_window.for_writer(turns, understanding, event_meta, render_now, text)
+        if len(turns) < len(timing_turns):
+            understanding = scene_window.trim_facts(understanding, turns)
     try:
         from .trace_local import record as _trace
         from .trace_local import request_id as _req_id
@@ -1005,11 +1011,12 @@ async def reply(
     # 时间块以前是绕过预算单独塞进提示词的，既不占字数也没人追踪。
     # 现在它和记忆、情绪一样是一个注入单元，由同一份预算决定保留还是淘汰。
     prompt_turns = _turns_to_prompt(turns, speaker)
+    timing_rows = prompt_turns if timing_turns is turns else _turns_to_prompt(timing_turns, speaker)
     # 上一条可核验交流：用归一化后的历史，且在追加本轮之前取，
     # 避免把当前输入当成上一轮。
     last_exchange_ts = None
     _last_role = ""
-    for _prev in reversed(prompt_turns):
+    for _prev in reversed(timing_rows):
         try:
             _pv = float((_prev or {}).get("ts") or 0)
         except (TypeError, ValueError):
@@ -1022,7 +1029,7 @@ async def reply(
     # 两边的最后说话时间都算出来：只给一边，她分不清是谁在等谁
     _last_other_ts = None
     _last_self_ts = None
-    for _prev in reversed(prompt_turns):
+    for _prev in reversed(timing_rows):
         try:
             _pv = float((_prev or {}).get("ts") or 0)
         except (TypeError, ValueError):
@@ -2046,7 +2053,8 @@ async def reply(
                    and not extra_hint and not (action_media or {}).get("context")
                    and routing.local_exchange(understanding, user_text))
     if route is not None:
-        route["history_total"] = len(prompt_turns) - 1
+        route["history_total"] = len(timing_turns)
+        route["history_retired"] = len(timing_turns) - len(turns)
         route["compact"] = compact
     limit, window_reason = routing.reply_window(
         understanding, user_text, prompt_turns[:-1], render_now, sources=turns, meta=event_meta) if kind == "private" else (0, "")

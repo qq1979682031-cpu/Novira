@@ -1,14 +1,8 @@
-"""Time-aware waiting emotion for 你.
-
-A proactive message starts an unresolved episode. While the user is silent the
-emotion escalates; a reply resolves it by appraisal (busy vs. distraction).
-This module stores state only; message sending stays with the contact plugin.
-"""
+"""Track outbound attempts separately from confirmed private contacts."""
 
 from __future__ import annotations
 
 import datetime
-import json
 import sqlite3
 import sys as _sys
 from contextlib import closing
@@ -52,13 +46,11 @@ class WaitingAffect:
             if "target" not in cols:
                 c.execute("ALTER TABLE affect_waiting ADD COLUMN target TEXT NOT NULL DEFAULT ''")
 
-    def _interval(self, now=None):
-        """等待间隔（秒）。必须带 self。
+            if "follow_sent" not in cols:
+                c.execute("ALTER TABLE affect_waiting ADD COLUMN follow_sent INTEGER NOT NULL DEFAULT 0")
 
-        这里原来写成 `def _interval(now)`，调用处却是 `self._interval(now)`，
-        每次都抛 TypeError: takes 1 positional argument but 2 were given，
-        「她发完消息我没回的追问」整条路就断在这儿，日志里只有一行 WARN。
-        """
+    def _interval(self, now=None):
+        """Configured retry interval in seconds."""
         return wait_interval()
 
 
@@ -67,8 +59,8 @@ class WaitingAffect:
         with closing(sqlite3.connect(self.path, timeout=10)) as c, c:
             c.execute(
                 "UPDATE affect_waiting SET status='superseded',updated_at=? "
-                "WHERE scope_key=? AND status='waiting'",
-                (now, scope_key),
+                "WHERE scope_key=? AND status IN ('waiting','paused') AND target=?",
+                (now, scope_key, str(target or "")),
             )
             cur = c.execute(
                 "INSERT INTO affect_waiting(scope_key,target,text,sent_at,due_at,updated_at) VALUES(?,?,?,?,?,?)",
@@ -76,28 +68,14 @@ class WaitingAffect:
             )
             return cur.lastrowid
 
-    def pause(self, scope_key, now=None):
+    def pause(self, scope_key, now=None, *, row_id=None):
         now = float(now or datetime.datetime.now(TZ).timestamp())
         with closing(sqlite3.connect(self.path, timeout=10)) as c, c:
             c.execute(
-                "UPDATE affect_waiting SET status='paused',updated_at=? WHERE scope_key=? AND status='waiting'",
-                (now, scope_key),
+                "UPDATE affect_waiting SET status='paused',updated_at=? WHERE scope_key=? AND status='waiting' "
+                "AND (? IS NULL OR id=?)",
+                (now, scope_key, row_id, row_id),
             )
-
-    def tick(self, scope_key, now=None):
-        now = float(now or datetime.datetime.now(TZ).timestamp())
-        with closing(sqlite3.connect(self.path, timeout=10)) as c, c:
-            c.row_factory = sqlite3.Row
-            row = c.execute(
-                "SELECT * FROM affect_waiting WHERE scope_key=? AND status='waiting' ORDER BY id DESC LIMIT 1",
-                (scope_key,),
-            ).fetchone()
-        if not row or now < float(row["due_at"]):
-            return ""
-        return (
-            f"你主动发过消息，到现在还没回。你已经等了 {int((now-float(row['sent_at']))//60)} 分钟，"
-            f"心里是{row['emotion']}，强度{float(row['intensity']):.2f}。不要编原因；最多再追问一次、总共不超过3条追问（不含第一条）。"
-        )
 
     def due(self, now=None):
         now = float(now or datetime.datetime.now(TZ).timestamp())
@@ -111,60 +89,57 @@ class WaitingAffect:
             ).fetchall()
             for row in rows:
                 attempts = int(row["attempts"]) + 1
-                intensity = min(1.0, 0.2 + attempts * 0.08)
-                if attempts <= 2:
-                    emotion = {1: "worry", 2: "anxiety"}[attempts]
-                elif attempts <= 6:
-                    emotion = "anger"
-                else:
-                    emotion = "complicated"
-                due = now + self._interval(now)
-                c.execute(
-                    "UPDATE affect_waiting SET attempts=?,intensity=?,emotion=?,due_at=?,updated_at=? WHERE id=?",
-                    (attempts, intensity, emotion, due, now, row["id"]),
+                changed = c.execute(
+                    "UPDATE affect_waiting SET attempts=?,due_at=?,updated_at=? "
+                    "WHERE id=? AND status='waiting' AND attempts=? AND due_at<=?",
+                    (attempts, now + self._interval(now), now, row["id"], row["attempts"], now),
                 )
-                item = dict(row)
-                item.update({"attempts": attempts, "intensity": intensity, "emotion": emotion})
-                out.append(item)
+                if changed.rowcount:
+                    out.append(dict(row, attempts=attempts))
         return out
 
-    def resolve(self, scope_key, explanation, now=None):
+    def record_follow(self, row, now=None):
+        """Only a confirmed delivery still belonging to this episode can add affect."""
         now = float(now or datetime.datetime.now(TZ).timestamp())
-        text = str(explanation or "")
-        busy = any(w in text for w in ("忙", "开会", "加班", "工作", "没看手机", "手机没电", "睡着了"))
-        game = any(w in text for w in ("游戏", "打游戏", "忘了", "刷视频", "没注意"))
+        with closing(sqlite3.connect(self.path, timeout=10)) as c, c:
+            return bool(c.execute(
+                "UPDATE affect_waiting SET follow_sent=follow_sent+1,emotion=?,intensity=?,updated_at=? "
+                "WHERE id=? AND status='waiting' AND attempts=? AND follow_sent=?",
+                (row["emotion"], row["intensity"], now, row["id"], row["attempts"], row["follow_sent"]),
+            ).rowcount)
+
+    def finish(self, scope_key, target="", now=None):
+        """End once and return facts for this inbound event only, without old text."""
+        now = float(now or datetime.datetime.now(TZ).timestamp())
         with closing(sqlite3.connect(self.path, timeout=10)) as c, c:
             c.row_factory = sqlite3.Row
+            c.execute("BEGIN IMMEDIATE")
             row = c.execute(
-                "SELECT * FROM affect_waiting WHERE scope_key=? AND status IN ('waiting','paused') ORDER BY id DESC LIMIT 1",
-                (scope_key,),
+                "SELECT * FROM affect_waiting WHERE scope_key=? AND status IN ('waiting','paused') "
+                "AND (target=? OR target='' OR ?='') AND sent_at<=? ORDER BY id DESC LIMIT 1",
+                (scope_key, target, target, now),
             ).fetchone()
             if not row:
-                return ""
-            intensity = float(row["intensity"])
-            if busy:
-                intensity = max(0.05, intensity * 0.5)
-                feeling = "担心降了一半，还留一点委屈"
-            elif game:
-                intensity = max(0.15, intensity * 0.75)
-                feeling = "有点生气，觉得被排在后面，不会马上没事"
-            else:
-                intensity = max(0.1, intensity * 0.8)
-                feeling = "先听着，没有完全放下"
+                return None
             c.execute(
-                "UPDATE affect_waiting SET status='resolved',intensity=?,emotion=?,resolution=?,resolved_at=?,updated_at=? WHERE id=?",
-                (intensity, "relief" if busy else "anger" if game else "complicated", text[:500], now, now, row["id"]),
+                "UPDATE affect_waiting SET status='resolved',resolved_at=?,updated_at=? "
+                "WHERE scope_key=? AND (target=? OR target='') AND id<=? AND status IN ('waiting','paused')",
+                (now, now, scope_key, row["target"], row["id"]),
             )
-            return f"刚才你一直没回，现在回了。你的判断：{feeling}。先接他的话，不要立刻归零，也不要审讯。"
+            return dict(minutes=int((now-row["sent_at"])//60), sent=1+row["follow_sent"])
 
-    def current(self, scope_key):
+    def resolve(self, scope_key, explanation, now=None):
+        snap = self.finish(scope_key, now=now)
+        return f"主动联系后约{snap['minutes']}分钟，对方回话了。" if snap else ""
+
+    def current(self, scope_key, target=""):
         with closing(sqlite3.connect(self.path, timeout=10)) as c, c:
             c.row_factory = sqlite3.Row
             return c.execute(
                 "SELECT * FROM affect_waiting WHERE scope_key=? "
-                "AND COALESCE(status,'') IN ('waiting','paused') "
+                "AND COALESCE(status,'') IN ('waiting','paused') AND (?='' OR target=?) "
                 "ORDER BY id DESC LIMIT 1",
-                (scope_key,),
+                (scope_key, target, target),
             ).fetchone()
 
 
