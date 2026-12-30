@@ -1566,6 +1566,7 @@ class XiaopMemory(Star):
         anchor = getattr(response, "_novira_correction", None)
         if isinstance(anchor, str) and anchor and anchor in user and _co.learning(cfg):
             turn["observed_correction"] = anchor
+            response._novira_correction_bound = True
         source_turn = self._affect_turn(event)
         if receipt:
             turn["assistant_origin"] = "adapter_sent"
@@ -1951,35 +1952,20 @@ class XiaopMemory(Star):
                 + "一二三四五六日"[now_dt.weekday()]
             )
             prompt = (
-                "现在是 %s。下面是他最近说的话。理解下面几件事：\n"
-                "1 他是不是马上要离开、一段时间不能回了"
-                "（说要去忙、要出门、要开会、先去干活）？\n"
-                "   注意：如果你们正在聊天、只是提到工作内容、或者说的是别的事，"
-                "都不算。只有他明确表示要暂停对话才算。\n"
-                "2 他有没有让你到某个时间叫他？有就换算成 24 小时的 HH:MM"
-                "（「一小时后」这种没有具体钟点，就把 at 留空，用分钟数）。\n"
-                "3 大概忙多久、忙什么（十个字以内）。\n"
-                "4 他有没有在要求你改说话方式（太长、太文艺、太客服、别用某个词）？"
-                "包括新增禁用、补充范围、允许使用和撤回旧限制；语气平和也可能是明确要求。"
-                "根据本轮原意判断，不能把否定、假设、引用讨论或角色自己的建议记成新禁令。"
-                "recent仅用于理解指代：如说‘这个词以后别用了’，要还原究竟指哪个词。"
-                "有就完整保留受限词语、谁对谁、场景及允许的例外，不以30字截短；style_evidence写本轮逐字依据。\n\n"
-                "5 当前这句是否明确表示已经忙完或取消暂停？抽空回一句、确认安排、转述、假设不算回来。\n"
-                "6 当前本人是否真实要求下一条消息只静默一次？否定、引用、假设、讨论这种说法都不执行。\n"
-                "7 是否明确交代长期场景称呼或群聊禁提事项？只提取本轮本人新增的明确要求。对既有误解的否认或纠正不是新增称呼要求，scene_rules为空；value只能是原话中的具体称呼或事项，不得填否定句、动作说明或自拟称呼。\n"
-                "8 联系状态 contact_state 只按本人当前真实意图：自己要睡/回去睡为sleep，明确不希望被打扰为quiet，"
-                "暂离去忙为away，已经回来或已醒并恢复交谈为back，其余unchanged。只祝对方晚安、问对方是否睡、转述、举例、"
-                "假设、否定不是自己要睡。结合前文区分临时补一句和真的恢复对话。sleep和quiet不算busy。"
-                "contact_quote抄本轮逐字依据，pause_minutes只填明确给出的暂停时长（分钟），未指定为0。"
-                "只有本人明确要求定时叫醒或提醒才把call_me设为true，call_quote抄本轮逐字原话，明确取消提醒用cancel_call。\n"
-                "每项命令附本轮逐字原话。recent只帮助理解指代，不能把旧话当新命令。\n"
-                "他说：%s\n\n"
-                '只输出 JSON：{"busy": true/false, "call_me": true/false, '
-                '"contact_state":"unchanged","contact_quote":"","pause_minutes":0,"call_quote":"","cancel_call":false, '
-                '"at": "HH:MM 或 空", "minutes": 数字, "reason": "十个字以内", '
-                '"style_rule": "完整要求或 空", "style_evidence": "本轮逐字依据或空", "returned": false, '
-                '"skip_next": false, "command_evidence": "本轮原话", '
-                '"scene_rules": [{"scene":"private或group","kind":"address或forbid","value":"称呼或事项","evidence":"本轮原话"}]}'
+                "现在%s。只判断current中本人真实的新要求。recent仅解指代，旧话、假设、否定、转述、讨论、角色建议都不当命令。"
+                "只输出JSON，无变化返回{}，仅输出命中项。所有quote和evidence须逐字摘自current。\n"
+                "联系变化填contact_state、contact_quote。自己要睡或回去睡sleep，明确免打扰quiet，"
+                "暂离去忙away，明确回来或已醒并恢复交谈back。祝别人晚安、问睡否不算自己睡；"
+                "抽空回一句或确认不等于回来。pause_minutes只填明确暂停分钟。"
+                "明确暂停去忙才加busy=true、reason(十字内)、minutes，聊工作和sleep/quiet不算。"
+                "明确忙完或取消暂停填returned=true和command_evidence。"
+                "本人明确要求定时叫醒或提醒才填call_me=true、call_quote、reason及at(24小时HH:MM，"
+                "相对时间改填minutes)；明确取消提醒用cancel_call=true和call_quote。\n"
+                "明确要求下条静默一次填skip_next=true和command_evidence。"
+                "要求改说话方式（含平和提出、禁用、补充范围、允许、撤回）才填style_rule和style_evidence，"
+                "还原所指词语，完整保留谁对谁、场景、例外和许可，不截短。"
+                "明确新增长期场景称呼或群聊禁提才填scene_rules数组，每项含scene(private/group)、"
+                "kind(address/forbid)、value(原话中的具体称呼或事项)、evidence。否认误解、动作或自拟称呼不填。\n%s"
             ) % (stamp, context)
             provider = self.context.get_using_provider()
             if provider is None:
@@ -2052,9 +2038,10 @@ class XiaopMemory(Star):
 
                 # Preserve complete, current-turn wording feedback and its scope.
                 _style_rule = str(data.get("style_rule") or "").strip()
-                if _style_rule:
-                    # The event already supplies the exact utterance; do not depend on
-                    # the model reproducing its punctuation to retain real feedback.
+                _style_quote = data.get("style_evidence")
+                if (_style_rule and isinstance(_style_quote, str) and _style_quote.strip()
+                        and _style_quote in text):
+                    # The exact utterance remains the source, not the model's paraphrase.
                     try:
                         await asyncio.to_thread(
                             self.store.add,
@@ -3142,64 +3129,18 @@ class XiaopMemory(Star):
                 )
             await asyncio.sleep(3)
 
-    async def _touch_used_memories(self, reply_text: str) -> None:
-        """她这句真的用到了哪几条记忆：用到的才算想起，才涨权重。"""
-        ids = [int(x) for x in (getattr(self, "_pending_hit_ids", None) or [])]
-        self._pending_hit_ids = []
-        if not ids or not str(reply_text or "").strip():
-            return
-        try:
-            placeholders = ",".join("?" for _ in ids)
-            con = self.store._conn()
-            try:
-                con.row_factory = sqlite3.Row
-                rows = con.execute(
-                    "SELECT id, substr(text,1,60) t FROM memories WHERE id IN (%s)"
-                    % placeholders,
-                    ids,
-                ).fetchall()
-            finally:
-                con.close()
-            if not rows:
-                return
-            listing = "\n".join(
-                "%s. #%s %s" % (i + 1, r["id"], r["t"]) for i, r in enumerate(rows)
-            )
-            prompt = (
-                "下面是这轮可能用到的记忆，和她刚才回的那句话。\n"
-                "判断：她这句话里哪些记忆真的被用到了（提到、顺着说、或明显照它回的）？"
-                "只是摆在那儿没用到的不要算。\n\n"
-                "记忆：\n" + listing + "\n\n她刚才说：" + str(reply_text)[:300] + "\n\n"
-                '只输出 JSON：{"used": [记忆编号, ...]}，没用到就给空数组。'
-            )
-            provider = self.context.get_using_provider()
-            if provider is None:
-                return
-            try:
-                import judge_usage as _ju3
+    async def _touch_used_memories(self, capture, delivered, text, turns, route):
+        from .reply.recall_selection import delivered_matches
 
-                _ju3.record("记忆核对", len(prompt) + 120)
-            except Exception:
-                pass
-            resp = await provider.text_chat(
-                prompt=prompt,
-                contexts=[],
-                system_prompt=(_pc_header() + "你只判断有没有用到，只输出紧凑 JSON。"),
-            )
-            raw = str(getattr(resp, "completion_text", "") or "")
-            match = re.search(r"\{.*\}", raw, re.S)
-            if not match:
-                return
-            used = json.loads(match.group(0)).get("used") or []
-            valid = {int(r["id"]) for r in rows}
-            picked = sorted(
-                {int(x) for x in used if str(x).isdigit() and int(x) in valid}
-            )
-            if picked:
-                self.store.touch(picked)
-                logger.info("[novira] 这轮真用到的记忆：%s" % picked)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug(f"[novira] touch used failed: {type(exc).__name__}")
+        candidates = capture.get("recall_candidates") or []
+        if not candidates or not any(delivered):
+            return
+        if route is not None:
+            route["checked_count"] = len(candidates)
+        echoed = [text] + [r.get("text") or r.get("content") for r in turns if isinstance(r, dict)]
+        used = await asyncio.to_thread(delivered_matches, self.store, candidates, delivered, echoed)
+        if route is not None:
+            route["used_count"] = len(used)
 
     async def _rule_has_opportunity(
         self, rule: dict, user_text: str, reply_text: str
@@ -4364,7 +4305,6 @@ class XiaopMemory(Star):
                 except Exception:
                     _receipts["eid"] = None
                     _receipts["motive"] = None
-            minutes = int(row.get("idle_seconds") or 0) // 60
             recent_lines: list[str] = []
             try:
                 from .proactive.engine import recent_sent
@@ -4395,18 +4335,18 @@ class XiaopMemory(Star):
                 )
             elif private and row.get("owner_sleep_overdue"):
                 opener = (
-                    f"对方之前说准备睡觉，距上次说话约 {minutes // 60} 小时。不能确定是否已醒。"
+                    "对方之前说准备睡觉，不能确定是否真的睡过或已醒。"
                     "不要假定对方已醒，也不要重复催问。\n"
                 )
             else:
-                opener = f"距本会话上一次交流约 {minutes} 分钟。\n"
+                opener = "现在可以主动联系，不必交代等待时长。不要推测对方去了哪里、睡着或刚醒。\n"
             try:
                 hist = self._turn_history(_sharing.resolve(self)) if history_on else None
-                recent_chat = contact.chat_lines(hist, row, owner)
+                recent_chat = await asyncio.to_thread(contact.chat_lines, hist, row, owner, now=time.time())
             except Exception:
                 recent_chat = []
             recent_block = (
-                "最近聊天（只作背景；上面我说的旧话是当时说的，不代表现在刚做过）：\n"
+                "最近聊天（只作背景，旧话不代表现在；可自然接续对方确实说过的事，不把过去的状态当成现在）：\n"
                 + "\n".join(recent_chat[-8:])
                 + "\n"
                 if recent_chat
@@ -6176,7 +6116,7 @@ class XiaopMemory(Star):
                         "有值得留的用 diary_write 写今天，没有就跳过。",
                     }
                 )
-        if not shared or _co.uses(shared["config"], "interaction"):
+        if event.is_private_chat() and (not shared or _co.uses(shared["config"], "interaction")):
             try:
                 notes = await asyncio.to_thread(
                     self.experiences.select, raw_text, str(event.get_sender_id())
@@ -7666,6 +7606,8 @@ class XiaopMemory(Star):
                 group_id = ""
             # 这一轮从什么时候开始：画图记号要跟它比
             _turn_started_at = time.time()
+            _start_clock = time.monotonic()
+            _busy_ms = None
             logger.info(
                 f"[novira] reply_handler entered: sender={event.get_sender_id()} "
                 f"group={group_id} private={not group_id} text={text[:24]!r}"
@@ -7733,7 +7675,9 @@ class XiaopMemory(Star):
             if is_owner_private and ("interaction" not in off or "proactive" not in off):
                 self._contact_pending = getattr(self, "_contact_pending", 0) + 1
                 try:
+                    _busy_start = time.monotonic()
                     await self._detect_busy_window(text, selected=selected)
+                    _busy_ms = round((time.monotonic() - _busy_start) * 1000)
                 except Exception as exc:
                     logger.warning("Contact decision unavailable: %s", type(exc).__name__)
                 finally:
@@ -8183,6 +8127,8 @@ class XiaopMemory(Star):
                         _routing.begin, text, is_owner_private, _turn_started_at, _understanding_turns
                     )
                     _route["room"] = "group" if group_id else "private"
+                    if _busy_ms is not None:
+                        _route["busy_ms"] = _busy_ms
                     if prefix:
                         _route["revised_from"] = prefix.stage
                     _understanding["route"] = _route
@@ -8680,7 +8626,7 @@ class XiaopMemory(Star):
                         "Interaction understanding context unavailable: %s",
                         type(exc).__name__,
                     )
-            if "interaction" not in off:
+            if is_owner_private and "interaction" not in off:
                 try:
                     _notes = await asyncio.to_thread(
                         self.experiences.select, text, str(event.get_sender_id())
@@ -8911,6 +8857,7 @@ class XiaopMemory(Star):
                     + "\n本轮要求生成新绘图，但本条消息尚无已送达的生成记录。请用你自己的画图工具处理原请求，不要用旧图或表情代替；若工具已报告额度、生成或发送失败，如实说明，不重复提交。"
                 )
                 if not _media_state.get("draw_attempted"):
+                    _retry_capture = {}
                     _fix = await pipeline.reply(
                         self.store,
                         provider,
@@ -8932,6 +8879,7 @@ class XiaopMemory(Star):
                         agent=_agent_chat,
                         understanding=_understanding,
                         now_ts=_turn_started_at,
+                        capture=_retry_capture,
                         media_context=_retry_context,
                         action_receipts=_media_state["receipts"],
                         action_media=_media_state,
@@ -8939,6 +8887,7 @@ class XiaopMemory(Star):
                     )
                     if _media.refresh_drawing(event):
                         result = _fix
+                        _behavior_capture = _retry_capture
                 if not _media.refresh_drawing(event):
                     result["text"] = action_status.explain(["draw"], _media_state)
                     result["bubbles"] = [{"text": result["text"], "delay": 0}]
@@ -9070,6 +9019,7 @@ class XiaopMemory(Star):
                 try:
                     if draft and draft.revise("before_voice", _route, _media_state):
                         return
+                    _voice_start = time.monotonic()
                     event._novira_voice_window = draft
                     await voice_choice.deliver(
                         self.speak_aloud, event, result, _media_state["receipts"], MAX_CHARS
@@ -9078,6 +9028,8 @@ class XiaopMemory(Star):
                     logger.warning("Voice unavailable, using original text: %s", type(exc).__name__)
                 finally:
                     event._novira_voice_window = None
+                    if _route is not None:
+                        _route["voice_ms"] = round((time.monotonic() - _voice_start) * 1000)
                 if draft and draft.stage:
                     if _route is not None:
                         _route.update(status="superseded", revised_at=draft.stage)
@@ -9091,6 +9043,7 @@ class XiaopMemory(Star):
                         body = body.replace(fragment, "", 1)
                 body = body.strip(" ，,、；;。！!？?\n") or action_status.explain(["voice"], _media_state)
                 result.update(text=body, bubbles=[{"text": body, "delay": 0.5}])
+            _send_start = time.monotonic()
             sent_parts = []
             for bubble in result["bubbles"]:
                 await asyncio.sleep(float(bubble.get("delay") or 0.5))
@@ -9125,6 +9078,9 @@ class XiaopMemory(Star):
                     logger.warning(
                         f"[novira] reply send failed: {type(exc).__name__}"
                     )
+            if _route is not None:
+                _route["send_ms"] = round((time.monotonic() - _send_start) * 1000)
+                _route["total_ms"] = round((time.monotonic() - _start_clock) * 1000)
             result["text"] = "\n".join(sent_parts)
             if group_id and sent_parts:
                 self._room_sent_at = getattr(self, "_room_sent_at", {})
@@ -9228,9 +9184,22 @@ class XiaopMemory(Star):
             try:
                 captured = type("_Resp", (), {"completion_text": captured_content})()
                 captured._novira_local = True
-                if _route and _route.get("_feedback") and _route.get("_spoken") and not _route.get("fallback"):
-                    captured._novira_correction = _route["_feedback"]
+                if (is_owner_private and _route and not result.get("fallback")
+                        and not _media_failures and captured_content and len(sent_parts) == len(result["bubbles"])
+                        and _co.learning(selected)):
+                    correction = _turn_understanding.learning_evidence(
+                        _understanding, text, getattr(event, "_novira_action_scope", ""))
+                    if correction:
+                        captured._novira_correction = correction
+                    elif _route.get("_feedback") and _route.get("_spoken") and not _route.get("fallback"):
+                        captured._novira_correction = _route["_feedback"]
+                batch = getattr(event, "_xiaop_batch_events", ())
+                anchor = getattr(captured, "_novira_correction", "")
+                if batch and anchor and sum(anchor in str(o.message_str or "") for o in batch) != 1:
+                    captured._novira_correction = None
                 await self.capture_turn(event, captured)
+                if _route and getattr(captured, "_novira_correction_bound", False):
+                    _route["correction_review"] = True
                 # 群里他说的话也进抽取（只筛他本人的，不会把别人算成他）
                 if not event.is_private_chat():
                     self._capture_group_turn(event, result["text"])
@@ -9336,11 +9305,14 @@ class XiaopMemory(Star):
                 f"fallback={result['fallback']} attempts={result['attempts']}"
             )
             # 记忆：只有她真用到的才涨权重
-            if "memory" not in off:
+            if "memory" not in off and not result.get("fallback") and not _media_failures:
                 try:
-                    await self._touch_used_memories(str(result.get("text") or ""))
-                except Exception:
-                    pass
+                    delivered = list(sent_parts)
+                    if _media_state["receipts"].get("voice") is True:
+                        delivered.append(getattr(event, "_nebula_voice_delivery_text", ""))
+                    await self._touch_used_memories(_behavior_capture, delivered, text, turns, _route)
+                except Exception as exc:
+                    logger.debug("Memory use check unavailable: %s", type(exc).__name__)
 
             # 她回了话：把"连续没回"的计数归零，下次睡着才重新开始算
             if "sleep" not in off:
@@ -9473,11 +9445,6 @@ class XiaopMemory(Star):
                         selection=bound["behavior_ids"],
                         experience_ids=bound["experience_ids"],
                     )
-                # 只是"带进来了"不等于她想起来了。
-                # 先记下这轮进了哪些记忆，等她回完再看真正用到了哪几条。
-                self._pending_hit_ids = sorted(
-                    set(bound["hit_ids"]) | set(getattr(self, "_pending_hit_ids", []))
-                )
             self._capture_final_context(
                 req, raw, bound.get("hit_ids", []), bound.get("person_ids", [])
             )

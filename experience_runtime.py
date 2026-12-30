@@ -306,6 +306,8 @@ class ExperienceRuntime:
                 )
                 + ((datetime.now(timezone.utc) - timedelta(days=180)).isoformat(),),
             ).fetchall()
+        if not rows:
+            return self.store.inherited(identity, str(query))
         for row in rows:
             p = json.loads(row["payload"])
             if (
@@ -369,7 +371,7 @@ class ExperienceRuntime:
             note
             for note in self.store.contextual(ids, **identity)
             if response_material(note)
-        ]
+        ] or self.store.inherited(identity, str(query))
 
     def adjustments(self, query, session_id=_owner_id(), *, understanding=None):
         """Offer an existing expression choice for the understood interaction.

@@ -188,6 +188,10 @@
     const outer=el('div','mi-grid mi-tools'), material=box('送入回复的材料'), actions=box('能力与回执');
     const m=Object.entries(r.materials||{});
     material.append(el('p','mi-mini',when(r)+'  ·  '+summary(r)));
+    if(r.material_status==='incomplete')material.append(item('选材核对','字段不全，保留常规检索'));
+    if(r.material_status==='explicit')material.append(item('选材核对','明确要求回忆，保留检索'));
+    if(r.checked_count)material.append(item('记忆原文核对',r.used_count==null?'核对未完成':
+      '已送达的回复中可核实 '+r.used_count+' / '+r.checked_count+' 条，仅计独有原文，意译不计'));
     material.append(item('理解选材',describe(r.focus,'未指定')),item('普通记忆',r.retrieved==null?'—':r.retrieved?r.hits+' 条候选':'跳过'),item('旧对话',label(r.archive)));
     if(m.length){
       const counts=el('div','mi-counts');
@@ -195,6 +199,7 @@
       material.append(counts);
     }
     material.append(el('p','mi-mini','选入材料只表示已提供给回复模型。'));
+    if(r.tool_issue)actions.append(item('工具选择',r.tool_issue==='missing'?'本轮未返回工具列表，沿用常规配置':'工具列表格式有误，沿用常规配置'));
     actions.append(item('调度',label(r.mode)),item('理解建议',r.selected?describe(r.selected):'未指定'),
       item('备选工具',describe(r.available)),item('调用记录',describe(r.calls)));
     if(r.delivery)actions.append(item('表达选择',[label(r.delivery),r.delivery_focus].filter(Boolean).join(' · ')));
@@ -244,7 +249,10 @@
     else if(r.partial_usage)actions.append(item('已知用量合计','暂无服务商回执'));
     const timings=[['理解',r.judge_ms],['规划',r.plan_ms],['记忆筛选',r.rerank_ms],['正文',r.reply_ms]].filter(([,ms])=>Number.isFinite(ms));
     if(timings.length)actions.append(item('模型等待',timings.map(([k,v])=>k+' '+(v/1000).toFixed(1)+' 秒').join(' · ')));
-    if(Number.isFinite(r.elapsed_ms))actions.append(item('本轮耗时',(r.elapsed_ms/1000).toFixed(1)+' 秒 · 从理解开始到记录结果'));
+    const stages=[['联系判断',r.busy_ms],['语音',r.voice_ms],['分段与发送',r.send_ms]].filter(([,ms])=>Number.isFinite(ms));
+    if(stages.length)actions.append(item('其他阶段',stages.map(([k,v])=>k+' '+(v/1000).toFixed(1)+' 秒').join(' · ')));
+    if(Number.isFinite(r.total_ms))actions.append(item('处理至发送结束',(r.total_ms/1000).toFixed(1)+' 秒 · 不含排队和设备接收'));
+    else if(Number.isFinite(r.elapsed_ms))actions.append(item('本轮耗时',(r.elapsed_ms/1000).toFixed(1)+' 秒 · 从理解开始到记录结果'));
     if(r.reply_requests>1)actions.append(item('正文请求',r.reply_requests+' 次 · 已汇总返回的用量'));
     if(r.plan_estimate!=null)actions.append(item('规划估算','约 '+r.plan_estimate+' tokens · 无服务计数'));
     actions.append(el('p','mi-mini','发送接口成功不代表对方已读。估算与服务计数分开，其他辅助请求、工具往返可能另计。'),link('查看后台用量','/budget'));
@@ -356,13 +364,22 @@
         rows.forEach(o=>pick.add(new Option(when(o)+'　'+summary(o).slice(0,34),o.id,false,o===r)));
         pick.onchange=()=>{selectTurn(pick.value);render();};root.append(pick);
       }
-      const timed=rows.filter(o=>o.private&&Number.isFinite(o.elapsed_ms));
+      const privateRows=rows.filter(o=>o.private);
+      const counts=privateRows.filter(o=>Number.isFinite(o.used_count));
+      const correction=privateRows.filter(o=>o.correction_review).length;
+      const events=privateRows.flatMap(o=>o.inner_events||[]);
+      if(counts.length||correction||events.length||privateRows.some(o=>o.practice)){
+        root.append(el('p','mi-mini','近期私聊 · '+counts.length+' 轮核对记忆，'+counts.filter(o=>o.used_count>0).length+
+          ' 轮有原文依据 · 纠正线索 '+correction+' 轮 · 参考调整 '+privateRows.filter(o=>o.practice?.[0]==='本轮参考').length+
+          ' 轮 · 留下心事 '+events.filter(x=>['待核','惦记'].includes(x[1])).length+' 条'));
+      }
+      const timed=privateRows.filter(o=>Number.isFinite(o.elapsed_ms));
       if(timed.length){
         const times=timed.map(o=>o.elapsed_ms).sort((a,b)=>a-b);
         const pct=p=>(times[Math.ceil(times.length*p)-1]/1000).toFixed(1);
         const planned=timed.filter(o=>Number.isFinite(o.plan_ms)).length;
         const extra=timed.filter(o=>o.reply_requests>1).length;
-        root.append(el('p','mi-mini','近期有计时的 '+times.length+' 轮私聊 · 中位 '+pct(.5)+' 秒 · 90% 在 '+pct(.9)+' 秒内 · 额外规划 '+planned+' 轮 · 多次请求正文 '+extra+' 轮'));
+        root.append(el('p','mi-mini','从理解到记录结果 · '+times.length+' 轮私聊 · 中位 '+pct(.5)+' 秒 · 90% 在 '+pct(.9)+' 秒内 · 额外规划 '+planned+' 轮 · 多次请求正文 '+extra+' 轮'));
       }
       root.append(tools(r));
     }else{

@@ -34,7 +34,7 @@ def assemble(*, identity, understanding_context, expression_requirements, label,
             + closing_instruction
             + voice_choice.instruction(voice_context, voice_mood)
             + (routing.tool_guide(off) if route and route["prefs"]["tools"] else "")
-            + "旧事、偏好、约定和个人事实必查，recall_query≤160字不猜答案。现场够用填空串，material_focus填[]。"
+            + "必填recall_query和material_focus，现场够用也写\"recall_query\":\"\",\"material_focus\":[]。旧事、偏好、约定和个人事实必查，查询≤160字不猜答案。"
             "recall_origin回忆群聊填group，否则any。material_focus选memory旧事偏好、self自身活动、daynote日记、profile人物、commitment约定、affect情绪来源。"
             "self补activity_period(today/yesterday/recent)、activity_topic主题，想过≠做过。"
             "必填exchange：settled(应答亲近)、sharing(分享倾诉)、open(提问选择)、repair(纠错)、task(操作计算)。answered是否确实回答前问或邀约。"

@@ -24,7 +24,7 @@ GROUPS = {
     "voice": ("speak_aloud",),
 }
 PROMPT = (
-    "仅本人要查私聊原话/证据才填archive_request=true。tools数组默认[]，按需选web联网、"
+    "仅本人要查私聊原话/证据才填archive_request=true。必填tools数组，无需工具填[]，按需选web联网、"
     "cross_chat跨会话、busy标忙、voice未定形式、draw绘图、meme发表情/重发、save收藏查图、persona经本人同意改人设。"
     "转述、假设、取消不执行。"
 )
@@ -39,7 +39,7 @@ def tool_guide(off):
                 "draw":"绘图", "meme":"发表情/重发", "save":"收藏查图", "persona":"经本人同意改人设"}
     names = [key + title for key, title in families.items() if TOOLS[GROUPS[key][0]] not in off]
     archive = "仅本人要查私聊原话/证据才填archive_request=true。" if "memory" not in off else ""
-    return archive + ("tools数组默认[]，按需选" + "、".join(names) + "。转述、假设、取消不执行。"
+    return archive + ("必填tools数组，无需工具填[]，按需选" + "、".join(names) + "。转述、假设、取消不执行。"
                       if names else "tools填[]。")
 
 
@@ -261,6 +261,8 @@ def accept(route, data, digest):
         if route["private"] and data.get("archive_request") is True and "history" not in selected:
             selected.append("history")
         route["selected"] = selected
+    elif route.get("prefs", {}).get("tools"):
+        route["tool_issue"] = "missing" if "tools" not in data else "invalid"
     route["valid"] = True
     route["plan_requested"] = data.get("needs_plan") is True
 
@@ -277,7 +279,7 @@ def settle(state, text):
     if not r:
         return
     r["sealed"] = True
-    if r["sha"] != signature(text) or not state.get("meaning") or not r.get("valid"):
+    if r["sha"] != signature(text) or not state.get("meaning") or not r.get("valid") or r.get("timed_out") or r.get("unverified"):
         r["unverified"] = True
         r.setdefault("grounding_error", "deadline" if r.get("timed_out") else "unavailable")
         r.pop("selected", None)
@@ -293,17 +295,32 @@ def settle(state, text):
         "settled", "sharing", "open", "repair", "task"
     ):
         r["exchange"] = e["exchange"]
-    if not r["private"] or not (q.get("text_sha") == e.get("text_sha") == r["sha"]
-            and q.get("focus_complete") is True and isinstance(q.get("focus"), list)
-            and isinstance(q.get("query"), str) and len(q["query"]) <= 160
-            and e.get("exchange") in ("settled", "sharing", "open", "repair", "task")):
+    if not r["private"]:
         return
+    # An absent expression label cannot invalidate independently verified material.
+    # A conflicting signature is still a hard stop.
+    if not (q.get("text_sha") == r["sha"] and e.get("text_sha", r["sha"]) == r["sha"]
+            and q.get("focus_complete") is True and isinstance(q.get("focus"), list)
+            and isinstance(q.get("query"), str) and len(q["query"]) <= 160):
+        r["material_status"] = "incomplete"
+        return
+    r["material_status"] = "verified"
     r["focus"] = q["focus"]
     if not r["prefs"]["recall"]:
         return
     # An empty but validated request is different from a missing decision.
     r["skip"] = not (q["query"] or "memory" in q["focus"] or q.get("group_origin")
                      or "history" in r.get("selected", []))
+    if r["skip"]:
+        if __package__:
+            from .reply.recall_selection import _recall_intent
+            from .recall_entry import parse_recall_query
+        else:
+            from reply.recall_selection import _recall_intent
+            from recall_entry import parse_recall_query
+        if _recall_intent(text) or parse_recall_query(text)["explicit"]:
+            r["skip"] = False
+            r["material_status"] = "explicit"
 
 
 def pending_request(route, state):
@@ -411,6 +428,7 @@ def persist(state, media):
         "at", "private", "recent", "text", "mode", "status", "identity", "selected", "exchange",
         "focus", "retrieved", "hits", "materials", "available", "calls", "schema", "archive",
         "delivery", "sent", "tokens", "judge_tokens", "judge_ms", "reply_ms", "reply_requests",
+        "tool_issue", "correction_review", "checked_count", "used_count", "material_status", "busy_ms", "voice_ms", "send_ms", "total_ms",
         "recall_ms", "recall_partial", "rerank", "rerank_tokens", "rerank_ms",
         "partial_usage", "history_total", "history_used", "compact", "window_reason", "timed_out", "fallback", "room", "plan", "revised_at", "revised_from"
     ) if k in r}

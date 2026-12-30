@@ -230,45 +230,38 @@ def check_assembly() -> dict:
             "detail": "最近没有回复记录",
             "hint": "",
         }
-    # 这几类属于"每次普通回复都该带上"的；约定要看当时有没有到期的，
-    # 所以只统计、不判失败，免得天天误报。
-    wanted = ["time"]
-    if _count("SELECT COUNT(*) FROM profile_facts"):
-        wanted.append("profile")
-    if _count("SELECT COUNT(*) FROM memories WHERE status='active'"):
-        wanted.append("memory")
-    if health.config().get("inject_diary", True) and _count("SELECT COUNT(*) FROM diary WHERE date=date('now','localtime','-1 day')"):
-        wanted.append("daynote")
-    missing = [k for k in wanted if not kinds.get(k)]
+    # Only hold a turn accountable for optional material it requested and had.
+    optional = {"profile": "画像", "memory": "记忆", "daynote": "日记"}
+    checked, absent, dropped = set(), set(), set()
+    for row in reversed(rows):
+        if not isinstance(row.get("requested"), list) or not isinstance(row.get("candidates"), list):
+            continue
+        for key in optional:
+            if key not in row["requested"] or key in checked:
+                continue
+            if any(isinstance(u, dict) and u.get("kind") == key for u in row["kept"]):
+                checked.add(key)
+            elif key in row["candidates"]:
+                checked.add(key)
+                dropped.add(key)
+            else:
+                absent.add(key)
     summary = "、".join("%s %d" % (k, v) for k, v in sorted(kinds.items(), key=lambda x: -x[1]))
-    stale = (time.time() - newest) > STALE_SECONDS if newest else True
-    if missing and not stale:
-        return {
-            "name": "真的进了提示词",
-            "state": "fail",
-            "detail": "最近 %d 条里缺：%s｜实际：%s" % (len(rows), "、".join(missing), summary),
-            "hint": "数据和代码都在，但没进提示词——这轮就是这种毛病",
-        }
-    # 黄灯只留给真问题。
-    # 原来"六小时内没人聊天"也算警告，于是主人通宵睡一觉起来就看到一项黄着——
-    # 可画像、昨天、记忆、时间四类明明都在，只是没得验。现在这种只写说明，不改灯。
     notes = []
-    hours = (time.time() - newest) / 3600.0 if newest else 0.0
-    if stale:
-        notes.append("最近 %.1f 小时没有新对话，这次没得验" % hours)
-    if missing:
-        notes.append("缺：" + "、".join(missing))
-    state = "warn" if (missing and not stale) else "ok"
-    return {
-        "name": "真的进了提示词",
-        "state": state,
-        "detail": ("｜".join(notes) + "｜" if notes else "")
-        + ("本轮应有的常驻材料已载入｜" if not missing else "")
-        + summary,
-        "hint": "缺的那几类可能是条件没触发（比如没人问爱好），也可能就是没接上"
-        if state != "ok"
-        else "",
-    }
+    if newest and time.time() - newest > STALE_SECONDS:
+        notes.append("最近没有新对话，以下为历史记录")
+    if not kinds.get("time"):
+        return {"name": "真的进了提示词", "state": "fail", "detail": "近期回复都缺少时间材料｜" + summary,
+                "hint": "检查时间材料装配与预算。"}
+    if dropped:
+        notes.append("有候选但未送入：" + "、".join(optional[k] for k in optional if k in dropped))
+    if absent - checked:
+        notes.append("暂无合适候选：" + "、".join(optional[k] for k in optional if k in absent - checked))
+    if not checked and not absent:
+        notes.append("暂无按需选材样本")
+    return {"name": "真的进了提示词", "state": "warn" if dropped else "ok",
+            "detail": "｜".join(notes + ["已送入 " + summary]),
+            "hint": "查看注入追踪中的预算、去重与安全过滤原因。" if dropped else ""}
 
 
 def check_web() -> dict:

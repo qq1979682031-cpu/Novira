@@ -360,6 +360,83 @@ class ExperienceLearning:
                     break
         return out
 
+    @staticmethod
+    def _reuse_key(row, identity):
+        # Pin consent to this exact source revision and target prompt, never the display name.
+        body = [identity, row["id"], row["source_key"], row["persona_sha256"], row["payload"]]
+        return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+
+    def reuse_options(self, identity, *, approved_only=False):
+        if not identity or not all(identity.get(k) for k in
+                ("persona_id", "persona_sha256", "owner_id", "session_id")):
+            return {}
+        if identity["session_id"] != identity["owner_id"]:
+            return {}
+        with self.connection() as c:
+            exists = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='experience_reuse'").fetchone()
+            if approved_only and not exists:
+                return {}
+            # Use the panel's exact window. A note can never stay active after
+            # falling out of the list where the user could withdraw consent.
+            rows = c.execute(
+                "SELECT * FROM (SELECT * FROM shared_experiences WHERE persona_id=? AND owner_id=? "
+                "AND session_id=? ORDER BY id DESC LIMIT 100) WHERE persona_sha256<>? AND state='current' "
+                "AND created_at>=? ORDER BY id DESC",
+                (identity["persona_id"], identity["owner_id"], identity["session_id"],
+                 identity["persona_sha256"], (datetime.now(timezone.utc)-timedelta(days=180)).isoformat())
+            ).fetchall()
+            decisions = {x[0] for x in c.execute("SELECT token FROM experience_reuse")} if exists else set()
+        options = {}
+        for row in rows:
+            token = self._reuse_key(row, identity)
+            if not row["source_key"] or not row["persona_sha256"] or (approved_only and token not in decisions):
+                continue
+            try:
+                old = dict(identity, persona_sha256=row["persona_sha256"])
+                found = self.contextual([row["id"]], **old)
+                if not found:
+                    continue
+                note = found[0]
+                kind = note.get("learning_kind")
+                if (note.get("learning_origin") != "dedicated_source_bound"
+                        or note.get("learning_applicability") != "tentative"
+                        or kind not in ("lexicon", "relationship")
+                        or kind == "relationship" and note["relationship_context"]["horizon"] != "ongoing"
+                        or not 0.65 <= float(note["confidence"]) <= 1):
+                    continue
+                sources = note["sources"]
+                if not sources or not all(s.get("speaker") == "user" and s.get("message_id")
+                        and s.get("quote") and str(s.get("session_id")) == identity["session_id"] for s in sources):
+                    continue
+                if not isinstance(note.get("cue_terms"), list):
+                    continue
+                cues = [t for t in note["cue_terms"] if isinstance(t, str) and len(t.strip()) >= 2
+                        and any(t in s["quote"] for s in sources)]
+                if cues:
+                    options[row["id"]] = dict(token=token, approved=token in decisions, cues=cues, note=note)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+        return options
+
+    def set_reuse(self, identity, mid, token, enabled):
+        if type(enabled) is not bool or type(mid) is not int:
+            raise ValueError("invalid decision")
+        choice = self.reuse_options(identity).get(mid)
+        if not choice or choice["token"] != token:
+            raise ValueError("review expired")
+        with self.connection() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS experience_reuse(token TEXT PRIMARY KEY)")
+            if enabled:
+                c.execute("INSERT OR IGNORE INTO experience_reuse VALUES (?)", (token,))
+            else:
+                c.execute("DELETE FROM experience_reuse WHERE token=?", (token,))
+
+    def inherited(self, identity, query):
+        for option in self.reuse_options(identity, approved_only=True).values():
+            if any(term in query for term in option["cues"]):
+                return [option["note"]]
+        return []
+
     def chose(self, eid, request_key, choice):
         if choice not in CHOICES or not request_key:
             raise ValueError("invalid_choice")

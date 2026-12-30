@@ -147,3 +147,35 @@ async def select(candidates, query, provider, conf, route, scope, usage_module, 
     index = {x["id"]: x for x in pool[:20]}
     stats["hits"] = len(picked)
     return [x for x in candidates if x["kind"] != "memory"] + [index[mid] for mid in picked]
+
+
+def delivered_matches(store, candidates, delivered, echoed):
+    """Conservative evidence only. Never count prompt presence or duplicated quotations."""
+    def spans(value):
+        # No cross-bubble matches, and no matches invented by deleting punctuation.
+        text = str(value or "")[:4096].casefold()
+        return {text[i:i+8] for i in range(len(text)-7)
+                if text[i:i+8].isalnum() and len(set(text[i:i+8])) >= 5}
+
+    observed = set().union(*(spans(part) for part in delivered if part))
+    if not observed:
+        return []
+    for part in echoed:
+        observed.difference_update(spans(part))
+    found, repeated = {}, set()
+    for mid, original, rendered in candidates:
+        overlap = observed & spans(original) & spans(rendered)
+        for word in overlap:
+            if found.setdefault(word, mid) != mid:
+                repeated.add(word)
+    winners = {found[w] for w in found.keys() - repeated}
+    used = set()
+    for mid, original, _ in candidates:
+        if mid in winners:
+            row = store.get(mid)
+            if (row and row.get("status") == "active" and row.get("text") == original
+                    and store.injectable(mid)):
+                used.add(mid)
+    if used:
+        store.touch(sorted(used))
+    return sorted(used)

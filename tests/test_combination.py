@@ -1156,6 +1156,163 @@ class Modules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(waiters),int(condition=="safe"))
             self.assertEqual(len(ctx.pending),int(condition!="safe"))
 
+    def test_persona_reuse_requires_current_consent_and_original_source(self):
+        from test_novira.experience_runtime import ExperienceRuntime
+        from datetime import datetime, timezone
+        runtime = ExperienceRuntime(Path(sandbox.name) / "review.db", enabled=True)
+        identity = dict(persona_id="p", owner_id="12", session_id="12", persona_sha256="new")
+        runtime.identity = lambda: identity
+        store = runtime.store
+        source = dict(speaker="user", message_id="42", session_id="12", quote="海盐指的是小猫")
+        payload = dict(learning_origin="dedicated_source_bound", learning_kind="lexicon",
+                       confidence=.9, learning_applicability="tentative", cue_terms=["海盐"], sources=[source])
+        with store.connection() as db:
+            for i, note in enumerate([payload, dict(payload, learning_kind="response_style"),
+                                      dict(payload, learning_applicability="observe_only"),
+                                      dict(payload, cue_terms=["捏造"]),
+                                      dict(payload, sources=[dict(source, session_id="23")])], 1):
+                db.execute("INSERT INTO shared_experiences(id,persona_id,owner_id,session_id,persona_sha256,"
+                           "state,payload,source_key,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                           (i,"p","12","12","old","current",json.dumps(note),str(i),datetime.now(timezone.utc).isoformat()))
+        transport = Mock()
+        def select():
+            return runtime.select("海盐呢", "12", transport)
+        self.assertFalse(select())
+        options = store.reuse_options(identity)
+        self.assertEqual(list(options), [1])
+        token = options[1]["token"]
+        with self.assertRaises(ValueError):
+            store.set_reuse(dict(identity, persona_sha256="changed"), 1, token, True)
+        store.set_reuse(identity, 1, token, True)
+        self.assertEqual([x["id"] for x in select()], [1])
+        self.assertFalse(runtime.select("海盐", "23", transport))
+        self.assertFalse(runtime.select("下雨", "12", transport))
+        self.assertFalse(store.inherited(dict(identity, persona_id="different"), "海盐"))
+        self.assertFalse(store.inherited(dict(identity, persona_sha256="other"), "海盐"))
+        store.set_reuse(identity, 1, token, False)
+        self.assertFalse(select())
+        store.set_reuse(identity, 1, token, True)
+        with store.connection() as db:
+            db.execute("UPDATE shared_experiences SET state='superseded' WHERE id=1")
+        self.assertFalse(select())
+        transport.post.assert_not_called()
+
+    def test_verified_correction_is_reviewed_without_writing_a_rule(self):
+        from test_novira import turn_understanding as basis, dialogue_learning
+        from test_novira.experience_learning import ExperienceLearning
+        from datetime import datetime, timezone
+        text = "明明是你刚睡醒"
+        prev = dict(text="你刚醒吗", role="assistant", action_scope="a")
+        data = dict(turn_ref="T1", relation="correct", prior_index=1)
+        state = dict(owner_private=True, route=dict(private=True,sealed=True,valid=True),
+                     evidence=basis.ground(data,text,[prev],expected_ref="T1"), _recent=[prev])
+        self.assertEqual(basis.learning_evidence(state,text,"a"), text)
+        self.assertIsNone(basis.learning_evidence(state,text,"b"))
+        self.assertIsNone(basis.learning_evidence(dict(state, _recent=[prev,prev]),text,"a"))
+        self.assertIsNone(basis.learning_evidence(dict(state, owner_private=False),text,"a"))
+        self.assertIsNone(basis.learning_evidence(dict(state,route=dict(state["route"],timed_out=True)),text,"a"))
+        store = ExperienceLearning(Path(sandbox.name) / "correct.db")
+        store.initialize()
+        identity = dict(persona_id="p", owner_id="12", session_id="12", persona_sha256="new")
+        learner = dialogue_learning.DialogueLearner(Obj(enabled=True, store=store, identity=lambda:identity))
+        turn = dict(user=text, assistant="我弄反了", user_msg_id="1", captured_at=datetime.now(timezone.utc).isoformat(),
+                    session_kind="private",session_id="12",user_sender_id="12",observed_correction=text)
+        key = learner.enqueue([turn])
+        self.assertTrue(key)
+        self.assertEqual(learner.enqueue([turn]),key)
+        with store.connection() as db:
+            rows = db.execute("SELECT state,reason FROM dialogue_learning_jobs").fetchall()
+            self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0]["state"],"queued")
+            self.assertIn("grounded_correction", rows[0]["reason"])
+            self.assertFalse(db.execute("SELECT 1 FROM shared_experiences").fetchone())
+
+    async def test_memory_candidates_reach_delivery_from_the_real_prompt(self):
+        from test_novira.reply import scope
+        cfg = dict(_novira_off=tuple(co.disabled(options("compose","memory"))),_novira_energy=False)
+        word = "麦田旁的蓝色玻璃花房"
+        store = Obj(get=lambda mid:dict(id=mid,status="active",text=word),
+                    db_path=self.app.store.db_path,hidden_group_members=lambda ids:set(),
+                    injectable=lambda mid:True,eval_of=lambda mid:{},note_recall=Mock())
+        provider = Obj(text_chat=AsyncMock(return_value=Obj(completion_text=word)))
+        capture = {}
+        with (patch.object(pipeline,"semantic",return_value=[(8,word)]),
+              patch.object(pipeline,"recall",return_value=[]),
+              patch.object(pipeline,"recall_recent",return_value=[]),
+              patch.object(pipeline,"plugin_conf",return_value={}),
+              patch.object(scope,"usable_in",return_value=(True,""))):
+            await pipeline.reply(store,provider,"12","咱们上次去了哪里",[],cfg,capture=capture,
+                                 event_meta={"sender_id":"12"})
+        self.assertIn(word, str(provider.text_chat.call_args))
+        self.assertEqual([x[0] for x in capture["recall_candidates"]],[8])
+
+    async def test_delivered_evidence_only_no_cross_turn_state(self):
+        app = self.app
+        app.store = Mock()
+        word = "香草冰淇淋配海盐奶盖"
+        app.store.get.return_value = dict(text=word,status="active")
+        candidates = [(4,word,word)]
+        async def check(delivered, user="", rows=None):
+            r = {}
+            await main.XiaopMemory._touch_used_memories(app, dict(recall_candidates=rows or candidates),
+                                                        delivered,user,[],r)
+            return r.get("used_count")
+        self.assertEqual(await check(["无关内容"]),0)
+        self.assertEqual(await check([word],word),0)
+        self.assertEqual(await check([word],rows=candidates+[(5,word,word)]),0)
+        self.assertEqual(await check([word[:5],word[5:]]),0)
+        self.assertIsNone(await check([]))
+        app.store.touch.assert_not_called()
+        self.assertEqual(await asyncio.gather(check([word,word]), check(["旁边会话"])),[1,0])
+        app.store.touch.assert_called_once_with([4])
+        app.store.get.return_value = dict(text=word,status="deleted")
+        self.assertEqual(await check([word]),0)
+
+    def test_material_verified_even_when_expression_invalid(self):
+        from test_novira import turn_understanding as basis, understanding_route as route
+        def run(text, **updates):
+            r = dict(sha=route.signature(text),private=True,prefs=route.DEFAULT)
+            state = dict(owner_private=True, route=r, meaning="分享", evidence=dict(binding="current",relation="new"))
+            data = dict(understanding="分享",relation="new",exchange="settled",expression_context="casual",
+                        material_focus=[],tools=[])
+            data.update(updates)
+            route.accept(r,data,r["sha"])
+            basis.bind_material(state,data,text,r["sha"],{})
+            route.settle(state,text)
+            return r
+        self.assertTrue(run("早安")["skip"])
+        self.assertTrue(run("早安",expression_context="bad",recall_query="")["skip"])
+        self.assertFalse(run("你还记得吗",recall_query="")["skip"])
+        self.assertFalse(run("早安",recall_query="地点")["skip"])
+        self.assertNotIn("skip",run("早安",material_focus=None))
+        self.assertNotIn("skip",run("早安",recall_query=None))
+        self.assertNotIn("skip",run("早安",tools=["web"]))
+
+    def test_conditional_assembly_and_required_voice(self):
+        import selfcheck
+        path = Path(sandbox.name)/"assembly.jsonl"
+        def check(**options):
+            row = dict(stage="ordinary_reply",at=time.time(),kept=[dict(kind="time")])
+            row.update(options)
+            path.write_text(json.dumps(row),encoding="utf8")
+            with patch.object(selfcheck, "TRACE_HINT", path):
+                return selfcheck.check_assembly()["state"]
+        self.assertEqual(check(),"ok")
+        self.assertEqual(check(requested=["memory"],candidates=[]),"ok")
+        self.assertEqual(check(requested=["profile"],candidates=["profile"]),"warn")
+        self.assertEqual(check(requested=["profile"],candidates=["profile"],
+                               kept=[dict(kind="time"),dict(kind="profile")]),"ok")
+        self.assertEqual(check(voice_expected=True),"fail")
+        self.assertEqual(check(kept=[]),"fail")
+
+    def test_proactive_time_context_with_scoped_history(self):
+        from test_novira.proactive import context
+        row = dict(umo="one:FriendMessage:12",session_id="12",session_kind="private")
+        hist = Mock()
+        hist.turns.return_value = [dict(role="user",text="旧事",at=10),dict(role="user",text="回来啦",at=900000),
+                                   dict(role="user",text="别处",at=900000,umo="two:FriendMessage:12")]
+        self.assertEqual(context.chat_lines(hist,row,"12",now=900001),["- 对方刚才：回来啦"])
+
     async def test_temporary_batch(self):
         from reply import config
         from reply.turn_queue import combine

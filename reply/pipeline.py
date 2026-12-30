@@ -950,8 +950,11 @@ async def reply(
         except Exception:
             pass
 
-    # 相关记忆
+    # Keep the original revision only for this request, before formatting and ranking.
+    _source_texts = {}
     for _mid, _mem_text in merged_hits:
+        if _mid is not None:
+            _source_texts[_mid] = _mem_text
         if not str(_mem_text or "").strip():
             continue
         candidates.append(
@@ -2038,7 +2041,8 @@ async def reply(
     time_block = next((u["text"] for u in kept_units if u.get("kind") == "time"), "")
     # Only shorten older dialogue for a verified, self-contained exchange.
     # Keep time anchors, context retrieval, privacy gates and raw history intact.
-    compact = bool(kind == "private" and not media_context and not conversation_context
+    compact = bool(kind == "private" and not (event_meta or {}).get("reply_to_user_msg_id")
+                   and not media_context and not conversation_context
                    and not extra_hint and not (action_media or {}).get("context")
                    and routing.local_exchange(understanding, user_text))
     if route is not None:
@@ -2213,6 +2217,12 @@ async def reply(
             pass
     if isinstance(capture, dict):
         try:
+            capture["recall_candidates"] = [
+                (u["id"], _source_texts[u["id"]], u.get("meaning_text", u["text"])) for u in kept_units
+                if u.get("kind") == "memory" and u.get("id") in _source_texts
+                and u.get("meaning_text", u.get("text"))
+                and any(u.get("meaning_text", u["text"]) in str(m.get("content") or "") for m in messages[:2])
+            ]
             capture["messages"] = messages
             capture["understanding"] = _understanding_text
             capture["mood"] = mood_material
@@ -2272,6 +2282,8 @@ async def reply(
             "session_id": str(session_id),
             "message_id": str((event_meta or {}).get("message_id") or ""),
             "chars": int(sum(len(str(m.get("content") or "")) for m in messages) or 0),
+            "requested": sorted(focused_kinds),
+            "candidates": sorted({u["kind"] for u in ordered if u.get("kind") and u.get("text")}),
             "voice_expected": bool(kind == "private" and (understanding or {}).get("voice_context")),
             "kept": [{"kind": u.get("kind"), "id": u.get("id")} for u in kept_units]
             + ([{"kind": "voice", "id": _voice["id"]}] if _voice and _voice_note in messages[0]["content"] else []),

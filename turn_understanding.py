@@ -153,8 +153,8 @@ def bind_material(state, data, text, digest, references):
         return
     context = _label(data.get("expression_context"), CONTEXT_LABELS)
     reference = _label(data.get("expression_reference"), LESSON_LABELS)
+    exchange = data.get("exchange")
     if context or reference in references:
-        exchange = data.get("exchange")
         question = data.get("feelings_question")
         state["expression"] = {
             "answered": data.get("answered") is True,
@@ -165,6 +165,15 @@ def bind_material(state, data, text, digest, references):
             "reference": reference if reference in references else "",
         }
     query, focus = data.get("recall_query"), data.get("material_focus")
+    # Only infer an omitted empty query for a fully grounded, self-contained social turn.
+    if ("recall_query" not in data and focus == [] and data.get("tools") == []
+            and context in ("casual", "praise") and exchange == "settled"
+            and data.get("relation") == "new" and not data.get("archive_request")
+            and not data.get("needs_plan") and not data.get("answered")
+            and data.get("recall_origin") != "group" and not state.get("burst")
+            and not state.get("question") and not state.get("last_action")
+            and (state.get("evidence") or {}).get("binding") == "current"):
+        query = ""
     if isinstance(query, str) and len(query.strip()) <= 160:
         kinds = [k for k in focus if isinstance(k, str) and k in MATERIAL] if isinstance(focus, list) else []
         topic, period = data.get("activity_topic"), data.get("activity_period")
@@ -394,6 +403,24 @@ def linked_rows(state, recent):
         return []
     rows = [r for r in list(recent or [])[-10:] if isinstance(r, dict) and row_key(r) == key]
     return rows if len(rows) == 1 else []
+
+
+def learning_evidence(state, text, channel):
+    """A verified correction can request a review, never set a preference directly."""
+    route = state.get("route") or {}
+    ev = state.get("evidence") or {}
+    anchor = ev.get("anchor")
+    if not (channel and state.get("owner_private") and route.get("private")
+            and route.get("sealed") and route.get("valid") and not route.get("unverified")
+            and not route.get("timed_out") and ev.get("role") == "assistant"
+            and ev.get("relation") == "correct" and ev.get("prior")
+            and isinstance(anchor, str) and anchor.strip() and anchor in text):
+        return None
+    rows = linked_rows(state, state.get("_recent"))
+    if (rows and rows[0].get("action_scope") == channel and rows[0].get("role") == "assistant"
+            and ev["prior"] in str(rows[0].get("text") or "")):
+        return anchor
+    return None
 
 
 def dialogue_source(state, recent):

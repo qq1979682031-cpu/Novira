@@ -1319,15 +1319,43 @@ app.include_router(build_router(store))
 
 @app.get("/learning")
 def learning_page():
-    """Serve the read-only interaction learning view.
+    """Serve the interaction learning view.
 
     Returns:
-        Local learning page; no approval or model calls.
+        Local learning page without model calls.
     """
     return FileResponse(
         Path(__file__).parent / "web" / "learning.html",
         headers={"Cache-Control": "no-store"},
     )
+
+
+def _learning_target(config):
+    import hashlib
+    from identity_who import persona_id
+    pid = str(config.get("experience_persona_id") or persona_id() or "")
+    owner = _current_owner()
+    if not pid or not owner or not _co.learning(config):
+        return None
+    with closing(sqlite3.connect(Path(PERSONA_DB).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        row = conn.execute("SELECT system_prompt FROM personas WHERE persona_id=?", (pid,)).fetchone()
+    if not row or not str(row[0] or "").strip():
+        return None
+    return dict(owner_id=owner, session_id=owner, persona_id=pid,
+                persona_sha256=hashlib.sha256(row[0].strip().encode()).hexdigest())
+
+
+@app.post("/api/learning/reuse")
+def learning_reuse(body: dict):
+    config = json.loads(_canonical_paths.PLUGIN_CONFIG.read_text(encoding="utf-8-sig"))
+    target = _learning_target(config)
+    if not target:
+        raise HTTPException(409, "当前人设或相处学习不可用")
+    try:
+        ExperienceLearning(DB).set_reuse(target, body.get("id"), body.get("token"), body.get("enabled"))
+    except ValueError:
+        raise HTTPException(409, "人设或记录已变化，请刷新后重新选择") from None
+    return {"ok": True}
 
 
 @app.get("/api/learning")
@@ -1365,8 +1393,8 @@ def learning_list():
         ).fetchone():
             return {"enabled": False, "items": []}
         rows = con.execute(
-            "SELECT id,state,revision,previous_id,payload,created_at FROM shared_experiences "
-            "WHERE owner_id=? AND session_id=? AND persona_id=? ORDER BY id DESC LIMIT 50",
+            "SELECT id,state,revision,previous_id,payload,created_at,persona_sha256 FROM shared_experiences "
+            "WHERE owner_id=? AND session_id=? AND persona_id=? ORDER BY id DESC LIMIT 100",
             (_current_owner(), _current_owner(), persona),
         ).fetchall()
         ready = bool(
@@ -1374,6 +1402,11 @@ def learning_list():
                 "SELECT 1 FROM sqlite_master WHERE name='experience_feedback_checks'"
             ).fetchone()
         )
+    try:
+        target = _learning_target(config)
+        options = reader.reuse_options(target)
+    except (OSError, sqlite3.Error, ValueError):
+        target, options = None, {}
     items = []
     for row in rows:
         payload = json.loads(row["payload"])
@@ -1382,6 +1415,11 @@ def learning_list():
         item = {
             k: row[k] for k in ("id", "state", "revision", "previous_id", "created_at")
         }
+        if target and row["persona_sha256"] != target["persona_sha256"]:
+            item["historical"] = True
+            option = options.get(row["id"])
+            if option:
+                item["reuse"] = {k: option[k] for k in ("approved", "token")}
         item["payload"] = {
             k: payload.get(k)
             for k in (
@@ -1413,7 +1451,7 @@ def learning_list():
             _co.learning(config)
         ),
         "items": items,
-        "read_only": True,
+        "read_only": not bool(options),
         "automatic": True,
     }
 

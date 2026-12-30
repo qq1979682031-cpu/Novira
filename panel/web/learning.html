@@ -49,7 +49,7 @@ window.setTimeout(function(){if(document.documentElement.classList.contains('noc
 <p id="error"></p><section id="items"></section>
 
 
-<footer>这里只查看理解、出处和表现记录。没有反馈时保持观察；明确否定的旧理解等待修订，不继续机械套用。旧版本保留作历史。</footer>
+<footer>沿用只对当前人设版本生效，可随时撤回。没有反馈时保持观察；明确否定的旧理解等待修订，不继续机械套用。旧版本保留作历史。</footer>
 
 
 </main><script src="/web/js/brand.js?v=1"></script><script>
@@ -66,12 +66,12 @@ function draw(items){
   for(const item of items){
     const p=item.payload||{}, g=item.progress||{}, f=g.feedback||{}, d=g.delivery||{};
     const card=el('article',undefined,'card');
-    card.append(el('span',label[item.state]||window.NebulaLabels?.text?.(item.state,'state')||'待观察','badge'),
+    card.append(el('span',item.historical?(item.reuse?.approved?'已沿用':'旧人设记录'):label[item.state]||window.NebulaLabels?.text?.(item.state,'state')||'待观察','badge'),
       el('span',label[g.status]||'正在观察','badge'+(g.status==='needs_revision'?' bad':'')),
       el('h2',p.topic||'相处理解'),el('p',p.understanding||'尚无结论'));
     const detail=el('details');
     detail.append(el('summary','适用范围、反馈与原话'),
-      el('span',label[p.learning_applicability]||'待观察','badge'));
+      el('span',item.historical&&!item.reuse?.approved?'仅作历史':label[p.learning_applicability]||'待观察','badge'));
     if(p.learning_kind==='relationship'){
       const rc=p.relationship_context||{};
       detail.append(el('span','相处与关系理解','badge'),
@@ -87,7 +87,25 @@ function draw(items){
     for(const source of p.sources||[]){
       detail.append(el('blockquote',source.quote||''),el('p','原消息 '+source.message_id+' · '+(source.occurred_at||source.captured_at||'时间未知'),'source'));
     }
-    card.append(detail);page.append(card);
+    card.append(detail);
+    if(item.reuse){
+      const next=!item.reuse.approved;
+      const btn=el('button',next?'沿用到当前人设':'撤回沿用');
+      btn.onclick=async()=>{
+        btn.disabled=true;
+        try{
+          const res=await fetch('/api/learning/reuse',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({id:item.id,token:item.reuse.token,enabled:next})});
+          if(!res.ok)throw Error();
+          item.reuse.approved=next;
+          const node=draw([item]).firstElementChild;
+          card.replaceWith(node);
+          node.querySelector('button')?.focus({preventScroll:true});
+        }catch(e){btn.disabled=false;btn.textContent='未保存，刷新后重试';}
+      };
+      card.append(el('p','只在本人私聊提到相关词、当前人设没有更合适的记录时参考。','muted'),btn);
+    }
+    page.append(card);
   }
   return page;
 }
@@ -99,7 +117,7 @@ async function load(){
     const response=await fetch('/api/learning',{cache:'no-store'});
     if(!response.ok)throw Error('暂时读不到成长记录，请稍后刷新。');
     const data=await response.json();
-    mode.textContent=data.enabled?'自动理解与反馈通道已启用 · 本页只读':'新理解通道当前未启用 · 旧记录仍保留';
+    mode.textContent=data.enabled?'相处学习已启用 · 旧人设记录默认不沿用':'新理解通道当前未启用 · 旧记录仍保留';
     const root=document.querySelector('#items');
     if(!data.items.length){root.replaceChildren(el('p','目前还没有可展示的相处理解。','empty'));return}
     NvPages.show(root,data.items,8,draw,'相处成长');
