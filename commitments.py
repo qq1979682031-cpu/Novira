@@ -166,6 +166,23 @@ async def resolve_dates(db_path, provider, today):
         return 0
 
 
+def actionable(text):
+    return not re.search(r"说话方式约定|说话方式[:：]|要求.{0,12}以后说|称呼约定|表达习惯", str(text))
+
+
+def completed(summary, quote, original):
+    if not actionable(summary) or not quote or quote not in original:
+        return False
+    if re.search(r"还没|没(?:有)?(?:做|买|去|拍|发|完成)|打算|准备|假如|如果|明天再|[?？]|[「“]",original):
+        return False
+    if re.search(r"别的|其他的|另一[个件份]|没能|没有|没买|没完成|没做|没去|未完成|不曾|还没",quote):
+        return False
+    if not (_content_chunks(summary) & _content_chunks(quote)):
+        return False
+    return _linked(summary, quote) and (_is_done_text(quote) or bool(
+        re.search(r"已经|办妥|完成|搞定|完毕|好了|到了|完了",quote)))
+
+
 def sync(db_path, today):
     """把约定类记忆同步进 commitments，返回新增条数。"""
     with closing(_con(db_path)) as con, con:
@@ -174,10 +191,12 @@ def sync(db_path, today):
             "SELECT id,text,importance FROM memories "
             "WHERE status='active' AND category='约定'"
         ).fetchall()
+        cols = {r[1] for r in con.execute("PRAGMA table_info(memories)")}
+        excluded = {r[0] for r in con.execute("SELECT id FROM memories WHERE source='style_correction'")} if "source" in cols else set()
         added = 0
         for row in rows:
             text = str(row["text"] or "")
-            if not any(h in text for h in PROMISE_HINTS):
+            if row["id"] in excluded or not actionable(text) or not any(h in text for h in PROMISE_HINTS):
                 continue
             due = _parse_due(text)
             if len(DATE_RE.findall(text)) > 1:
@@ -219,10 +238,10 @@ def due_list(db_path, today, limit=2, states=("pending",)):
         con.executescript(DDL)
         rows = con.execute(
             "SELECT * FROM commitments WHERE state IN (%s) "
-            "AND due_date <= ? ORDER BY due_date DESC, importance DESC LIMIT ?" % marks,
-            tuple(states) + (day, limit),
+            "AND due_date <= ? ORDER BY due_date DESC, importance DESC" % marks,
+            tuple(states) + (day,),
         ).fetchall()
-        return [dict(r) for r in rows]
+        return [dict(r) for r in rows if actionable(r["summary"])][:limit]
 
 
 def bump(db_path, commitment_id, now_ts):
@@ -539,7 +558,7 @@ async def assess_completion(db_path, turns, provider, *, owner, now_ts, sent_tex
             or ""
         )
         speaker = str(item.get("sender_id") or item.get("user_sender_id") or "")
-        if role == "user" and (not mid or speaker != str(owner)):
+        if item.get("session_kind") == "group" or (role == "user" and (not mid or speaker != str(owner))):
             continue
         text = str(
             item.get("original_text", item.get("text") or item.get("user") or "")
@@ -565,6 +584,7 @@ async def assess_completion(db_path, turns, provider, *, owner, now_ts, sent_tex
         rows = con.execute(
             "SELECT * FROM commitments WHERE state IN ('pending','mentioned') ORDER BY due_date,id LIMIT 20"
         ).fetchall()
+    rows = [r for r in rows if actionable(r["summary"])]
     snapshots = {r["id"]: dict(r) for r in rows}
     if not snapshots:
         return []
@@ -628,6 +648,8 @@ async def assess_completion(db_path, turns, provider, *, owner, now_ts, sent_tex
                 if len(matches) != 1:
                     continue
                 source = matches[0]
+                if not completed(row["summary"], quote, source["text"]):
+                    continue
                 new_state = "fulfilled"
                 kind = "completion"
             else:

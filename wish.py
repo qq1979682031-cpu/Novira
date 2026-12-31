@@ -92,6 +92,13 @@ async def mark_fulfilled(db, owner_text: str, provider, *, recent=None) -> list[
                 or evidence not in owner_text
             ):
                 continue
+            if __package__:
+                from .commitments import completed
+            else:
+                from commitments import completed
+            if not completed(wishes[mid], evidence, owner_text):
+                continue
+            con.execute("CREATE TABLE IF NOT EXISTS wish_receipts(memory_id INTEGER PRIMARY KEY,summary TEXT,quote TEXT)")
             changed = con.execute(
                 "UPDATE memories SET tags=trim(coalesce(tags,'') || ',已实现', ','), "
                 "importance=min(0.95,importance+0.05) WHERE id=? AND text=? "
@@ -99,5 +106,6 @@ async def mark_fulfilled(db, owner_text: str, provider, *, recent=None) -> list[
                 (mid, wishes[mid]),
             )
             if changed.rowcount:
+                con.execute("INSERT OR REPLACE INTO wish_receipts VALUES(?,?,?)",(mid,wishes[mid],evidence))
                 updated.append(mid)
     return updated

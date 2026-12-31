@@ -1408,6 +1408,38 @@ class Modules(unittest.IsolatedAsyncioTestCase):
         continuous=[dict(at=now-i*3600,role="user") for i in range(5,0,-1)]
         self.assertEqual(scene.for_writer(continuous,{},None,now),continuous)
 
+    async def test_address_direction_and_review(self):
+        from test_novira import scene_rules as scene
+        with tempfile.TemporaryDirectory() as d:
+            store = Obj(db_path=str(Path(d)/"demo.db"))
+            scene.save(store,[("private","address","小星")],1,"小星")
+            self.assertIsNone(scene.unit_for(store,"private"))
+            for line in ("小星","私下我叫你小星","群里叫我小星","私下他叫我小星","私下你叫我小星？","今天私下叫我小星"):
+                self.assertFalse(scene.address_ok("private","小星",line),line)
+            for at,name in enumerate(("小林","小雨","小林"),2):
+                line = "以后私下叫我"+name
+                rule = dict(value=name,kind="address",scene="private",evidence=line,direction="role_to_user",scope="lasting")
+                rows = scene.extract(line,dict(scene_rules=[rule]))
+                self.assertEqual(rows,[("private","address",name)])
+                scene.save(store,rows,at,line)
+            self.assertIn("小林",scene.unit_for(store,"private")["text"])
+            self.assertNotIn("小雨",scene.unit_for(store,"private")["text"])
+            self.assertIsNone(scene.unit_for(store,"private",owner=False))
+            self.assertIsNone(scene.unit_for(store,"group"))
+            turns = [dict(role="assistant",text="晚安，小星～"),dict(role="user",text="？？？"),dict(role="assistant",text="嗯？怎么啦")]
+            self.assertIn("小星",scene.address_review(turns,"谁是小星？？"))
+            self.assertFalse(scene.address_review(turns,"谁是小林？"))
+
+    async def test_scoped_style_and_completion(self):
+        from test_novira import scene_rules as scene, commitments as c
+        self.assertFalse(scene.style_ok("说话方式约定：空"))
+        self.assertFalse(scene.style_ok("今天说短点"))
+        self.assertTrue(scene.style_ok("以后少用形容词"))
+        self.assertFalse(c.actionable("说话方式约定：以后别说这句话"))
+        for line in ("草莓蛋糕还没买好","准备买草莓蛋糕了","已经吃饭了","买好了别的","买了苹果"):
+            self.assertFalse(c.completed("答应买草莓蛋糕",line,line))
+        self.assertTrue(c.completed("答应买草莓蛋糕","草莓蛋糕已经买好了","草莓蛋糕已经买好了"))
+
     async def test_temporary_batch(self):
         from reply import config
         from reply.turn_queue import combine

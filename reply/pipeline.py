@@ -1213,7 +1213,12 @@ async def reply(
         _scene = plugin_module("scene_rules")
 
         # Commands are persisted only by the owner-bound semantic decision.
-        _scene_unit = None if "interaction" in off else _scene.unit_for(store, "group" if kind == "group" else "private")
+        _owner_here = (understanding or {}).get("owner_private") is True or plugin_module("identity_who").is_owner((event_meta or {}).get("sender_id"))
+        _scene_unit = None if "interaction" in off else _scene.unit_for(store, "group" if kind == "group" else "private", owner=_owner_here)
+        if kind == "private" and "interaction" not in off:
+            review = _scene.address_review(turns, user_text)
+            if review:
+                candidates.append({"kind":"scene", "id":"scene:address_review", "text":review})
         if _scene_unit:
             candidates.append(_scene_unit)
         if kind == "group":
@@ -1221,7 +1226,7 @@ async def reply(
                 from identity_who import owner_label_group as _org
 
                 _gl = _org()
-                if _gl:
+                if _gl and _owner_here and "interaction" not in off and "群里叫他「" not in (_scene_unit or {}).get("text",""):
                     candidates.append(
                         {
                             "kind": "scene",
@@ -1834,9 +1839,11 @@ async def reply(
                             for fact in remaining_rows
                         ),
                     }
-            if unit.get("kind") == "memory" and unit.get("id") in understood_sources:
+            if unit.get("kind") == "memory" and (unit.get("id") in understood_sources
+                    or "说话方式约定" in str(unit.get("text") or "")):
                 row = store.get(unit["id"])
-                if row and row.get("source") == "style_correction":
+                if row and row.get("source") == "style_correction" and (
+                        unit["id"] in understood_sources or not plugin_module("scene_rules").style_ok(row.get("text"))):
                     dropped_info.append(
                         {
                             "id": unit["id"],

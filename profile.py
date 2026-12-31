@@ -211,10 +211,9 @@ def learn_taboo(db, session_id, now_ts):
         try:
             rows = con.execute(
                 "SELECT id,text FROM memories WHERE status='active' "
-                "AND category IN ('底线','相处','约定') "
-                "AND (text LIKE '%不许%' OR text LIKE '%不要%' OR text LIKE '%别%' "
-                "OR text LIKE '%讨厌%' OR text LIKE '%不喜欢%' OR text LIKE '%不能%') "
-                "ORDER BY id DESC LIMIT 2"
+                "AND category='底线' AND created_at>=? AND (subject_id IS NULL OR subject_id='' OR subject_id=?) "
+                "ORDER BY id DESC LIMIT 2",
+                (datetime.datetime.fromtimestamp(now_ts-3*86400).strftime("%Y-%m-%d %H:%M"),str(session_id)),
             ).fetchall()
         except sqlite3.Error:
             return None
@@ -272,17 +271,18 @@ def learn_style(db, session_id, now_ts):
         try:
             rows = con.execute(
                 "SELECT id,text FROM memories WHERE status='active' "
-                "AND category IN ('底线','约定','相处','喜好') "
+                "AND category IN ('底线','约定','相处','喜好') AND source='style_correction' "
+                "AND (subject_id IS NULL OR subject_id='' OR subject_id=?) "
                 "AND (text LIKE '%说话%' OR text LIKE '%语气%' "
                 "OR text LIKE '%称呼%' OR text LIKE '%怎么叫%' "
                 "OR text LIKE '%别用%' OR text LIKE '%不要用%') "
-                "ORDER BY id DESC LIMIT 10"
+                "ORDER BY id DESC LIMIT 10", (str(session_id),)
             ).fetchall()
         except sqlite3.Error:
             return None
     for row in rows:
         text = re.sub(r"\s+", "", str(row["text"] or ""))
-        if "你" not in text:
+        if not re.search("以后|每次|今后|平时|一直|长期",text):
             continue
         return {
             "value": text[:46],
@@ -305,16 +305,17 @@ def refresh(db, key, session_id, now_ts, manual_slots=()):
             results[slot] = got
     if not results:
         return {}
-    for slot, fn in (("在忙什么", learn_busy), ("喜欢她怎么说", learn_style)):
-        got = fn(db, session_id, now_ts)
-        if got:
-            results[slot] = got
-    # 雷点是从记忆里取的通则，不是"他自己"的证据；没有个人证据就不写，
-    # 否则换个人来也会被安上同一份雷点——那就成了"认错人"。
-    if results:
-        got = learn_taboo(db, session_id, now_ts)
-        if got:
-            results["雷点"] = got
+    if str(key) == _owner_key():
+        for slot, fn in (("在忙什么", learn_busy), ("喜欢她怎么说", learn_style)):
+            got = fn(db, session_id, now_ts)
+            if got:
+                results[slot] = got
+        # 雷点是从记忆里取的通则，不是"他自己"的证据；没有个人证据就不写，
+        # 否则换个人来也会被安上同一份雷点——那就成了"认错人"。
+        if results:
+            got = learn_taboo(db, session_id, now_ts)
+            if got:
+                results["雷点"] = got
     with closing(_con(db)) as con, con:
         con.executescript(DDL)
         for slot, got in results.items():
@@ -540,8 +541,9 @@ def unit_for(store, platform, sender_id, now_ts):
     if is_blocked(db, key):
         return None
     try:
-        refresh(db, key, sender_id, now_ts)
-        rows = facts(db, key)
+        fresh = refresh(db, key, sender_id, now_ts)
+        rows = [r for r in facts(db, key) if r.get("manual") or r["slot"] not in
+                ("在忙什么","喜欢她怎么说","雷点") or r["slot"] in fresh]
     except sqlite3.Error:
         return None
     if not rows:

@@ -110,6 +110,13 @@ def _inputs(db):
             if "memories" in tables and "memory_eval" in tables
             else []
         )
+        if __package__:
+            from .scene_rules import style_ok
+        else:
+            from scene_rules import style_ok
+        explicit = [r for r in explicit if style_ok(r["text"],r.get("evidence"))]
+        allowed = {r["id"] for r in explicit}
+        preferences = [r for r in preferences if r.get("source") != "style_correction" or r["id"] in allowed]
         for row in preferences:
             if row["source"] != "style_correction" or not row.get("evidence"):
                 continue

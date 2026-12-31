@@ -52,7 +52,8 @@ def mention_unit(db: str, user_text: str, now: float | None = None) -> dict | No
         with closing(sqlite3.connect(db)) as con:
             con.row_factory = sqlite3.Row
             rows = con.execute(
-                "SELECT id, text, tags FROM memories WHERE status='active' "
+                "SELECT id, text, tags FROM memories JOIN wish_receipts w ON w.memory_id=memories.id "
+                "AND w.summary=memories.text AND length(trim(w.quote))>0 WHERE status='active' "
                 "AND category='愿望' ORDER BY id DESC LIMIT 20"
             ).fetchall()
     except sqlite3.Error:
@@ -77,8 +78,8 @@ def mention_unit(db: str, user_text: str, now: float | None = None) -> dict | No
             "kind": "nudge",
             "id": "wish_fulfilled",
             "text": (
-                "【这件事他真办到了】\n"
-                "「%s」——他上次确实做了。要是话头正好碰到，可以自然带一句"
+                "【本人曾报告实现的愿望】\n"
+                "「%s」——仅按已核实的范围理解。要是话头正好碰到，可以自然带一句"
                 "（“你还真买了”“那次你买了”），不用夸他、别邀功；"
                 "没碰到就别硬提，也别拿这事跟他要东西。" % str(row["text"])[:60]
             ),

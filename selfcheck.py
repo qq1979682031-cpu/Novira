@@ -775,7 +775,20 @@ def check_memory_queue():
     return health.item(name, "ok", "没有发现搁置或结果未知的记忆请求" + queue.historical_note(counts))
 
 
+def check_rule_sources():
+    from contextlib import closing
+    scene = _local_checker("scene_rules")
+    with closing(sqlite3.connect(Path(DB).resolve().as_uri()+"?mode=ro", uri=True, timeout=2)) as con:
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        bad = sum(not scene.address_ok(*r) for r in con.execute(
+            "SELECT scene,value,evidence FROM scene_rules WHERE kind='address'")) if "scene_rules" in tables else 0
+        styles = sum(not scene.style_ok(r[0]) for r in con.execute(
+            "SELECT text FROM memories WHERE status='active' AND source='style_correction'")) if "source" in {r[1] for r in con.execute("PRAGMA table_info(memories)")} else 0
+    return health.item("称呼与表达依据", "ok", f"场景称呼跳过 {bad} 条，待核对表达记录 {styles} 条。历史原文保留。")
+
+
 CHECKS = (
+    check_rule_sources,
     check_memory_queue,
     check_compat,
     check_understanding,

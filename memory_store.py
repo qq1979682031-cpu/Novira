@@ -738,11 +738,14 @@ class MemoryStore:
         own_connection = con is None
         if own_connection:
             con = self._conn()
-        row = con.execute(
-            "SELECT m.status, m.mem_level, m.protected, m.category, e.* FROM memories m "
-            "LEFT JOIN memory_eval e ON e.memory_id=m.id WHERE m.id=?",
-            (memory_id,),
-        ).fetchone()
+        query = ("SELECT m.status, m.mem_level, m.protected, m.category, {} e.* FROM memories m "
+                 "LEFT JOIN memory_eval e ON e.memory_id=m.id WHERE m.id=?")
+        try:
+            row = con.execute(query.format("m.source AS origin_kind, m.text AS original_rule,"), (memory_id,)).fetchone()
+        except sqlite3.OperationalError as exc:
+            if "no such column: m." not in str(exc):
+                raise
+            row = con.execute(query.format("NULL AS origin_kind,"), (memory_id,)).fetchone()
         historical = None
         if row and row["state"] == "recovered":
             historical = self.retention_policy(con, memory_id, dict(row)).get(
@@ -753,6 +756,13 @@ class MemoryStore:
             con.close()
         if not row:
             return False
+        if row["origin_kind"] == "style_correction":
+            if __package__:
+                from .scene_rules import style_ok
+            else:
+                from scene_rules import style_ok
+            if not style_ok(row["original_rule"], dict(row).get("evidence")):
+                return False
         # core / 永久保留的记忆即使被归档，也要能被检索和带出：
         # 归档只说明它不进默认池，不说明"她该忘掉谁是谁"。
         _pinned_core = row["status"] == "archived" and (
@@ -814,8 +824,10 @@ class MemoryStore:
         floor, minimum = forgetting.hard_floor(), forgetting.min_half_life()
         cols = {x[1] for x in con.execute("PRAGMA table_info(memory_eval)")}
         expiry = "e.expires_at" if "expires_at" in cols else "NULL"
+        memory_cols = {x[1] for x in con.execute("PRAGMA table_info(memories)")}
+        source = "m.source" if "source" in memory_cols else "NULL"
         rows = con.execute(
-            f"SELECT m.id, m.protected, m.mem_level, e.state, e.retention, e.always_inject, {expiry} AS expires_at, "
+            f"SELECT {source} AS origin_kind, m.id, m.protected, m.mem_level, e.state, e.retention, e.always_inject, {expiry} AS expires_at, "
             "COALESCE(s.confirmed_count, 0) AS repeat_count, f.half_life, f.last_recall_at "
             "FROM memories m LEFT JOIN memory_eval e ON e.memory_id=m.id "
             "LEFT JOIN memory_strength f ON f.memory_id=m.id "
@@ -824,7 +836,7 @@ class MemoryStore:
             "(SELECT 1 FROM memory_split_containers c WHERE c.source_id=m.id)"
         )
         for row in rows:
-            if row["state"] == "recovered":
+            if row["state"] == "recovered" or row["origin_kind"] == "style_correction":
                 if self.injectable(row["id"], con=con):
                     yield row
             elif self._active_eligible(row, row, floor=floor, minimum=minimum):

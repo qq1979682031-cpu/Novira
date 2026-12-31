@@ -1967,7 +1967,7 @@ class XiaopMemory(Star):
                 "要求改说话方式（含平和提出、禁用、补充范围、允许、撤回）才填style_rule和style_evidence，"
                 "同时填style_scope，仅明确长期规则、修改或撤销用lasting，当次或今天用temporary，假设和不确定不填。还原所指词语，完整保留谁对谁、场景、例外和许可，不截短。"
                 "明确新增长期场景称呼或群聊禁提才填scene_rules数组，每项含scene(private/group)、"
-                "kind(address/forbid)、value(原话中的具体称呼或事项)、evidence。否认误解、动作或自拟称呼不填。\n%s"
+                "kind(address/forbid)、value(原话中的具体称呼或事项)、evidence含场景和指令的整句。称呼须填direction=role_to_user、scope=lasting，仅本人指定角色怎样称呼本人。呼唤角色不算。否认误解、动作或自拟称呼不填。\n%s"
             ) % (stamp, context)
             provider = self.context.get_using_provider()
             if provider is None:
@@ -2041,7 +2041,7 @@ class XiaopMemory(Star):
                 # Preserve complete, current-turn wording feedback and its scope.
                 _style_rule = str(data.get("style_rule") or "").strip()
                 _style_quote = data.get("style_evidence")
-                if (data.get("style_scope") == "lasting" and _style_rule and isinstance(_style_quote, str) and _style_quote.strip()
+                if (data.get("style_scope") == "lasting" and scene_rules.style_ok(_style_rule, text) and isinstance(_style_quote, str) and _style_quote.strip()
                         and _style_quote in text):
                     # The exact utterance remains the source, not the model's paraphrase.
                     try:
